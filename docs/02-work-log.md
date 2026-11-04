@@ -1,0 +1,95 @@
+﻿# สมุดบันทึกความคืบหน้า — SCP Talk
+
+อัปเดต 4 พฤศจิกายน 2569 · ทำต่อจาก Claude และคำสั่ง “ทำทั้งหมดเลย”
+
+## สถานะปัจจุบัน
+
+ทำฟีเจอร์ที่เหลือในขอบเขตแอปแล้ว และเตรียมส่วนเชื่อมบริการภายนอกตามที่ผู้ใช้เลือก “ยังไม่มี เตรียมระบบตั้งค่าให้” ยังไม่มีบัญชี SMS/Firebase/Jitsi จริง และยังไม่ได้ deploy ไปยังเซิร์ฟเวอร์องค์กร
+
+| ส่วน | ผลล่าสุด |
+|---|---|
+| Go server | go test ./..., go vet ./..., go build ผ่าน (SQLite) |
+| client_core | E2E 10 เคส + crypto unit 2 เคส ผ่าน รวม 12 |
+| Flutter UI | widget tests 10 เคสผ่าน |
+| วิเคราะห์โค้ด | app และ client_core ไม่มี issues หลังแก้ lint |
+| Windows | build Debug/Release สำเร็จ และทดลองเปิด Release ทำงานได้ |
+| Android | build debug APK สำเร็จ ยังไม่ได้ทดสอบบนอุปกรณ์จริง |
+| PostgreSQL | โค้ด/migration รองรับ แต่ยังไม่ได้รันกับ PostgreSQL จริงรอบนี้ |
+
+ไฟล์ส่งมอบและวิธีใช้: [คู่มือติดตั้งและบริการ](03-setup-and-services.md)
+
+## ฟีเจอร์ที่เพิ่มแล้ว
+
+### จากรอบแรกที่รับต่อ Claude
+- ส่งต่อข้อความ รูป และไฟล์ไป 1–20 ห้อง พร้อมตรวจสิทธิ์ทุกห้องใน transaction; สำเนาไฟล์เปิดได้แม้ต้นฉบับถูกดึงกลับ
+- ค้นหาเนื้อหาตามสิทธิ์สมาชิก จัดกลุ่มผลตามห้อง เปิดบริบทและไฮไลต์ข้อความ
+- DING พร้อมผู้รับ ณ เวลาส่ง, แบนเนอร์เก่ากว่าหน้าประวัติล่าสุด, ยืนยัน/ดูผู้รับ, read barrier และ realtime ack
+- แก้ ChatEngine.catchUp ที่คืน Future ตัวเองจาก whenComplete จนซิงก์ค้าง
+
+### จากรอบ “ทำทั้งหมด”
+- TOTP MFA: secret ห่อด้วย AES-GCM บน server, ตรวจ replay ของ counter, recovery codes ใช้ครั้งเดียว, หน้าเปิด/ปิด MFA และช่องยืนยันตอน login
+- QR login: secret อนุมัติและ secret รับ session แยกกัน อายุสองนาที ใช้ครั้งเดียว ตรวจเซิร์ฟเวอร์/ชื่ออุปกรณ์ก่อนอนุมัติ พร้อมยืนยันรหัสผ่านและ MFA
+- ปลดล็อก session ในอุปกรณ์ด้วย local_auth: fingerprint/ใบหน้า/PIN/Windows Hello ตามอุปกรณ์ รองรับล็อกเมื่อเปิดแอปใหม่
+- SMS enrollment/login: เบอร์ที่ยืนยันแล้วเท่านั้น, OTP ห้านาที, จำกัด attempts/อัตราส่ง, MFA ยังบังคับ; เตรียม HTTP adapter contract และตัวอย่าง Twilio ไว้แล้ว ยังไม่ส่งจริง
+- Push: FCM HTTP v1 ฝั่ง Go, queue/retry/ลบ token ที่ใช้ไม่ได้, ผูก token กับ session; Android native service รับ notification เมื่อแอป background/ปิด และนำทางเมื่อแตะ ไม่ส่งเนื้อหาแชตหรือกุญแจให้ FCM รอตั้งค่าบัญชีจริง
+- แชตเข้ารหัส text: AES-256-GCM, nonce ใหม่ทุกข้อความ, AAD ผูกห้อง, กุญแจอยู่ใน OS secure storage แชร์ผ่านช่องทางอื่น ไม่มี plaintext ใน outbox
+- ตั้งเวลาลบข้อความใหม่: หนึ่งนาทีถึงเจ็ดวัน/ปิด; API ซ่อนเมื่อหมดอายุ worker ล้าง body/สิทธิ์ไฟล์ทุกห้าวินาที
+- ปฏิทินเดือน/เลือกวัน: สร้าง/แก้/ลบกิจกรรมส่วนตัว และรวมการประชุมที่ได้รับเชิญ
+- ไฟล์องค์กร: อัปโหลด/ค้นหา/ดาวน์โหลด/เปลี่ยนชื่อ/ลบ ตรวจสมาชิกปัจจุบัน ผู้ส่งหรือ admin จัดการได้
+- ตอบกลับ/อ้างอิงใน UI: เมนูข้อความ, preview ใน composer และ bubble, ส่ง replyTo ห้องเดียวกัน
+- Jitsi connector: ผู้จัดสร้างชื่อห้องสุ่มในนัดและเปิดเข้าร่วมเสียง/วิดีโอผ่าน browser/แอปประชุม รอตั้งค่า media server ภายนอก
+
+## ผลตรวจสำคัญ
+
+- API tests: MFA/รหัสสำรอง/QR/SMS ป้องกัน replay, QR secret แยกหน้าที่, SMS provider mock และไม่เปิดเผยเบอร์ที่ไม่มีบัญชี, สิทธิ์ปฏิทิน/ไฟล์/ห้องเข้ารหัส, expiry, rollback forward และไฟล์หลัง recall
+- Crypto tests: RFC 6238 vector, การห่อ secret, AES-GCM roundtrip, nonce ต่างกัน, กุญแจผิด/ข้อความถูกแก้/ข้ามห้องถอดไม่ได้ และแยกกุญแจตามบัญชี
+- Push transport mock: ตรวจไม่ส่งข้อมูลแชต, DING channel, transient retry cap และลบ UNREGISTERED token ไม่มีการติดต่อ Firebase จริง
+- Widget tests: login validation, ห้อง/ค้นหา, DING บนมือถือ 390px, highlight, forward, reply, MFA setup, calendar validation และกุญแจสร้างในอุปกรณ์
+
+## การแก้เครื่องมือ build
+
+- ติดตั้ง ATL ให้ Visual Studio 2019 ที่มีอยู่แล้วสำเร็จ
+- เพิ่ม app/NuGet.Config เฉพาะโครงการ เพราะ NuGet config ของเครื่องไม่มี source
+- เปลี่ยน Gradle wrapper จาก 9.7.1 เป็น 8.12 ตาม Flutter SDK 3.32.5, compile SDK 36, NDK 27.0.12077973
+- ปิด Kotlin incremental เพราะ Pub cache บน C: กับโครงการ F: ทำให้ relative-path cache ล้มเหลว
+- WindowsApps มี pwsh alias ที่ใช้ไม่ได้ สคริปต์ใช้ Dart/Flutter snapshot โดยตรง และตัด alias ออกจาก PATH เฉพาะ process
+- การติดตั้ง VS2022 ถูก automatic approval policy ปฏิเสธ จึงใช้ VS2019 และแยก FCM ไปเป็น Android native ได้ build ผ่านโดยไม่ต้องติดตั้ง VS2022
+
+## ข้อจำกัดที่ต้องรักษาไว้ให้ชัด
+
+- SMS/FCM/วิดีโอเป็นส่วนเชื่อมต่อที่พร้อมตั้งค่า ยังไม่ได้ทดสอบบริการจริงหรือสร้างบัญชี/ค่าใช้จ่าย
+- แชตเข้ารหัสรองรับ text/ตอบกลับเท่านั้น ไม่รองรับไฟล์/DING/ส่งต่อ ไม่มี forward secrecy, การหมุนกุญแจ/แจกกุญแจอัตโนมัติ หรือการกู้คืนกุญแจ metadata ยังอยู่บน server
+- ข้อความหมดอายุไม่ลบภาพหน้าจอ สำเนาที่ผู้รับบันทึก หรือ backup เก่า
+- ปฏิทินยังไม่มี recurrence/ปฏิทินร่วม; Drive ยังไม่มีโฟลเดอร์/version history/public link (อยู่นอกงานรอบนี้)
+- Android APK ที่ส่งมอบเป็น debug สำหรับทดสอบ ต้องใช้ signing key ขององค์กรก่อนเผยแพร่จริง
+- กล้อง QR และการยืนยันอุปกรณ์ต้องตรวจบน hardware ที่รองรับ; Android จริงและ PostgreSQL ยังไม่ตรวจรอบนี้
+- โครงการยังไม่เป็น Git repository ไม่มี commit/remote ในรอบนี้
+
+## ไฟล์และคำสั่งหลัก
+
+- server/: Go API, migrations 0001–0003, binary server/bin/scptalk-server.exe
+- client_core/: Dart API/models/engine/secret_chat และ tests
+- app/: Flutter Windows/Android พร้อม services และหน้าจอใหม่
+- tools/verify.ps1: ตรวจครบทุกชั้น
+- tools/build.ps1: build Windows Release และ Android debug ลง dist/<timestamp>/
+- tools/start-server.ps1: เริ่ม server และสร้าง secret/config สำหรับ loopback ครั้งแรก
+- server/.env.example, app/firebase.example.json: ตัวอย่างตั้งค่าบริการ ไม่มี credentials จริง
+- tools/sms_twilio_adapter.py: ตัวอย่าง adapter ที่จะส่ง SMS เฉพาะเมื่อผู้ใช้ตั้งค่าและเรียกใช้งาน
+
+Migration ทำอัตโนมัติเมื่อเริ่ม server ใช้ตารางเพิ่มและคอลัมน์ default เพื่อรักษาข้อมูลเดิม สำรองฐานข้อมูลและไฟล์ก่อนย้ายระบบจริง
+
+## ทดสอบ Android Emulator (4 พฤศจิกายน 2569)
+- ติดตั้ง APK ใน Medium_Phone_API_36.0 (emulator-5554) ด้วย adb สำเร็จ
+- เปิดแอปและตรวจหน้าล็อกอิน ภาษาไทย/โลโก้แสดงปกติ ไม่พบ fatal error ใน AndroidRuntime/flutter log ที่ตรวจ
+- เปิด server รุ่นล่าสุดด้วย tools/start-server.ps1 เฉพาะ loopback 127.0.0.1:8080 ใช้ server/.env.local และข้อมูล server/data/ ไม่ใช้ฐานข้อมูลจริงขององค์กร
+- จาก emulator ใช้ http://10.0.2.2:8080 กดทดสอบการเชื่อมต่อแล้วแสดง ✓ SCP Talk v1.0.0 · เปิดรับสมัคร
+- เปิดหน้าล็อกอินและตัวจำลองค้างไว้ให้ผู้ใช้ ไม่ได้สร้างบัญชีหรือส่งข้อมูลจริง
+- ยังไม่ได้ทดสอบกล้อง/ชีวมิติ/FCM/SMS/วิดีโอจริงบน emulator รอบนี้
+
+## แผนพัฒนารอบถัดไป (4 พฤศจิกายน 2569)
+- ผู้ใช้ขอวางแผนทำตามลำดับหลังตรวจเว็บไซต์ DingTalk
+- บันทึกแผนใน docs/05-development-roadmap.md ครอบคลุมระยะ 0–12 พร้อม dependencies/เกณฑ์ตรวจรับและรหัสช่องว่าง Meeting
+- เริ่มจาก baseline/สำรอง และพิสูจน์ media SDK บน Windows + Android ก่อนพัฒนาห้องประชุมเต็มรูปแบบ
+- LiveKit self-hosted เป็นตัวเลือกแรกสำหรับทดลอง ยังไม่ย้ายจาก Jitsi connector จนกว่าจะผ่าน spike จริง
+- ลำดับส่งมอบ: Meeting → โทรจากแชต/Push → แชร์จอ/ร่วมประชุม → ปฏิทิน/Drive/บันทึก → AI/Docs → Workflow/AI Table/โมดูลขยาย
+- รอบนี้เป็นการจัดทำแผนเท่านั้น ยังไม่ได้เริ่ม implementation ของระยะใหม่ ไม่สร้างบัญชีบริการหรือ deploy

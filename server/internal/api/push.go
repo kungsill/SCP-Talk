@@ -1,0 +1,184 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/jwt"
+)
+
+func (s *Server) initPush() {
+	if s.Cfg.FCMProject == "" || s.Cfg.FCMCredentials == "" {
+		return
+	}
+	b, err := os.ReadFile(s.Cfg.FCMCredentials)
+	if err != nil {
+		s.Log.Error("FCM credentials unavailable")
+		return
+	}
+	var key struct {
+		Email      string `json:"client_email"`
+		PrivateKey string `json:"private_key"`
+	}
+	if json.Unmarshal(b, &key) != nil || key.Email == "" || key.PrivateKey == "" {
+		s.Log.Error("FCM credentials invalid")
+		return
+	}
+	conf := &jwt.Config{Email: key.Email, PrivateKey: []byte(key.PrivateKey), Scopes: []string{"https://www.googleapis.com/auth/firebase.messaging"}, TokenURL: "https://oauth2.googleapis.com/token"}
+	s.fcmHTTP = oauth2.NewClient(context.Background(), conf.TokenSource(context.Background()))
+	s.fcmHTTP.Timeout = 15 * time.Second
+}
+func (s *Server) registerPush(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if len(in.Token) < 20 || len(in.Token) > 4096 {
+		return badRequest("โทเคนไม่ถูกต้อง")
+	}
+	if r.Method == "DELETE" {
+		_, err := s.DB.Exec(r.Context(), `DELETE FROM push_tokens WHERE token = ? AND session_id = ?`, in.Token, sessionID(r))
+		if err != nil {
+			return err
+		}
+	} else {
+		_, err := s.DB.Exec(r.Context(), `INSERT INTO push_tokens (token,user_id,session_id,updated_at) VALUES (?,?,?,?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, session_id = excluded.session_id, updated_at = excluded.updated_at`, in.Token, userID(r), sessionID(r), now())
+		if err != nil {
+			return err
+		}
+	}
+	w.WriteHeader(204)
+	return nil
+}
+func (s *Server) queuePush(ctx context.Context, users []string, title, body string, data map[string]string) {
+	if s.fcmHTTP == nil {
+		return
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	for _, uid := range users {
+		if _, err := s.DB.Exec(ctx, `INSERT INTO push_jobs (id,user_id,title,body,data,next_at) VALUES (?,?,?,?,?,?)`, newID(), uid, title, body, string(raw), now()); err != nil {
+			s.Log.Error("queue push failed", "err", err)
+		}
+	}
+}
+func (s *Server) pushMessage(ctx context.Context, m *messageDTO, members []string) {
+	var users []string
+	for _, uid := range members {
+		if m.SenderID != nil && uid == *m.SenderID {
+			continue
+		}
+		var muted bool
+		if err := s.DB.QueryRow(ctx, `SELECT muted FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`, m.ConversationID, uid).Scan(&muted); err != nil || muted && !m.Ding {
+			continue
+		}
+		users = append(users, uid)
+	}
+	title := "SCP Talk"
+	if m.Ding {
+		title = "DING · SCP Talk"
+	}
+	// Never send clinical content, encryption material or sender names to FCM.
+	s.queuePush(ctx, users, title, "คุณมีข้อความใหม่", map[string]string{"conversationId": m.ConversationID, "ding": fmt.Sprint(m.Ding)})
+}
+func (s *Server) RunPush(ctx context.Context) {
+	if s.fcmHTTP == nil {
+		return
+	}
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		s.pushOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+func (s *Server) pushOnce(ctx context.Context) {
+	ids, err := queryStrings(ctx, s.DB, `SELECT id FROM push_jobs WHERE next_at <= ? ORDER BY next_at LIMIT 20`, now())
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		// Claim with a lease. Failed requests are retried at most five times.
+		var uid, title, body, data string
+		var attempts int
+		err := s.DB.QueryRow(ctx, `UPDATE push_jobs SET next_at = ?, attempts = attempts + 1 WHERE id = ? AND next_at <= ? RETURNING user_id,title,body,data,attempts`, now()+60000, id, now()).Scan(&uid, &title, &body, &data, &attempts)
+		if err != nil {
+			continue
+		}
+		tokens, err := queryStrings(ctx, s.DB, `SELECT p.token FROM push_tokens p JOIN sessions s ON s.id = p.session_id JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.disabled = FALSE`, uid, now())
+		if err != nil {
+			continue
+		}
+		var fields map[string]string
+		if json.Unmarshal([]byte(data), &fields) != nil {
+			_, _ = s.DB.Exec(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
+			continue
+		}
+		if conv := fields["conversationId"]; conv != "" {
+			if _, _, err := convMembership(ctx, s.DB, conv, uid); err != nil {
+				_, _ = s.DB.Exec(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
+				continue
+			}
+		}
+		failed := false
+		for _, token := range tokens {
+			channel := "messages"
+			if fields["ding"] == "true" {
+				channel = "ding"
+			}
+			payload, _ := json.Marshal(map[string]any{"message": map[string]any{"token": token, "notification": map[string]string{"title": title, "body": body}, "data": fields, "android": map[string]any{"priority": "high", "notification": map[string]string{"channel_id": channel, "sound": "default"}}}})
+			req, _ := http.NewRequestWithContext(ctx, "POST", "https://fcm.googleapis.com/v1/projects/"+url.PathEscape(s.Cfg.FCMProject)+"/messages:send", bytes.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := s.fcmHTTP.Do(req)
+			if err != nil {
+				failed = true
+				continue
+			}
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+			resp.Body.Close()
+			if resp.StatusCode == 404 {
+				var e struct {
+					Error struct {
+						Details []struct {
+							ErrorCode string `json:"errorCode"`
+						} `json:"details"`
+					} `json:"error"`
+				}
+				if json.Unmarshal(raw, &e) == nil {
+					for _, d := range e.Error.Details {
+						if d.ErrorCode == "UNREGISTERED" {
+							_, _ = s.DB.Exec(ctx, `DELETE FROM push_tokens WHERE token = ?`, token)
+						}
+					}
+				}
+			}
+			if resp.StatusCode >= 500 || resp.StatusCode == 429 || resp.StatusCode == 401 {
+				failed = true
+			}
+			if resp.StatusCode >= 400 {
+				s.Log.Warn("FCM delivery rejected", "status", resp.StatusCode)
+			}
+		}
+		if !failed || attempts >= 5 {
+			_, _ = s.DB.Exec(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
+		} else {
+			_, _ = s.DB.Exec(ctx, `UPDATE push_jobs SET next_at = ? WHERE id = ?`, now()+int64(attempts*attempts)*30000, id)
+		}
+	}
+}

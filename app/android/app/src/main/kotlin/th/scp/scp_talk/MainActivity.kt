@@ -1,0 +1,53 @@
+package th.scp.scp_talk
+
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import android.content.Intent
+import com.google.firebase.messaging.FirebaseMessaging
+
+class MainActivity : FlutterFragmentActivity() {
+    private var pushChannel: MethodChannel? = null
+    private var pendingTarget: String? = null
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        pendingTarget = targetOf(intent)
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "th.scp.talk/push")
+        pushChannel = channel
+        ScpMessagingService.channel = channel
+        channel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "initialize" -> {
+                        val values = call.arguments as? Map<*, *> ?: error("Missing configuration")
+                        ScpApplication.configure(applicationContext, values)
+                        result.success(null)
+                    }
+                    "initialTarget" -> { result.success(pendingTarget); pendingTarget = null }
+                    "getToken" -> FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                        if (task.isSuccessful) result.success(task.result) else result.error("token_failed", "FCM token unavailable", null)
+                    }
+                    "deleteToken" -> FirebaseMessaging.getInstance().deleteToken().addOnCompleteListener { task ->
+                        if (task.isSuccessful) result.success(null) else result.error("token_failed", "FCM token deletion failed", null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (_: Exception) { result.error("push_unavailable", "Push configuration unavailable", null) }
+        }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        targetOf(intent)?.let { pushChannel?.invokeMethod("opened", it) }
+    }
+    private fun targetOf(intent: Intent?): String? {
+        val conv = intent?.getStringExtra("conversationId")
+        val meeting = intent?.getStringExtra("meetingId")
+        return if (conv != null) "conv:$conv" else if (meeting != null) "meeting:$meeting" else null
+    }
+    override fun onDestroy() {
+        if (ScpMessagingService.channel === pushChannel) ScpMessagingService.channel = null
+        pushChannel = null
+        super.onDestroy()
+    }
+}

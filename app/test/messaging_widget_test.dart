@@ -1,0 +1,376 @@
+import 'package:client_core/client_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:scp_talk/services/notifier.dart';
+import 'package:scp_talk/state/app_state.dart';
+import 'package:scp_talk/ui/chat_list_page.dart';
+import 'package:scp_talk/ui/chat_page.dart';
+import 'package:scp_talk/ui/login_page.dart';
+import 'package:scp_talk/ui/message_search_page.dart';
+import 'package:scp_talk/ui/calendar_page.dart';
+import 'package:scp_talk/ui/security_page.dart';
+import 'package:scp_talk/ui/secret_keys_page.dart';
+
+final _time = DateTime(2026, 11, 4, 10);
+Conversation room(String id, String name) => Conversation(
+  id: id,
+  type: 'group',
+  name: name,
+  lastSeq: 1,
+  lastReadSeq: 0,
+  unread: 1,
+  muted: false,
+  myRole: 'member',
+  memberCount: 2,
+  updatedAt: _time,
+);
+Message message(String id, String conv, String body, {bool ding = false}) =>
+    Message(
+      id: id,
+      conversationId: conv,
+      seq: 1,
+      type: 'text',
+      body: body,
+      ding: ding,
+      senderId: 'sender',
+      senderName: 'พยาบาล',
+      createdAt: _time,
+    );
+
+class FakeApi extends ScpApi {
+  FakeApi()
+    : super(
+        baseUrl: 'http://localhost',
+        store: MemorySessionStore(),
+        platform: 'windows',
+        deviceName: 'test',
+      );
+  List<Message> searchResults = [];
+  List<Message> pending = [];
+  List<Message> history = [];
+  List<String>? forwardedTo;
+  String? query;
+  int ackCount = 0;
+  bool mfaEnabled = false;
+  CalendarEvent? savedEvent;
+  String? repliedTo;
+  @override
+  Future<Map<String, dynamic>> securityState() async => {
+    'mfaEnabled': mfaEnabled,
+    'smsConfigured': false,
+    'verifiedPhone': '',
+  };
+  @override
+  Future<Map<String, dynamic>> setupMfa(String password) async => {
+    'secret': 'JBSWY3DPEHPK3PXP',
+    'uri': 'otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP',
+  };
+  @override
+  Future<List<String>> enableMfa(String code) async {
+    mfaEnabled = true;
+    return ['backup-code-one'];
+  }
+
+  @override
+  Future<CalendarEvent> saveCalendar(CalendarEvent e) async {
+    savedEvent = e;
+    return e;
+  }
+
+  @override
+  Future<Message> sendMessage(
+    String convId, {
+    required String clientMsgId,
+    String type = 'text',
+    String body = '',
+    String? fileId,
+    String? replyTo,
+    bool ding = false,
+  }) async {
+    repliedTo = replyTo;
+    return Message(
+      id: 'sent',
+      clientMsgId: clientMsgId,
+      conversationId: convId,
+      seq: 2,
+      type: type,
+      body: body,
+      replyTo: replyTo,
+      senderId: 'me',
+      createdAt: _time,
+      ding: ding,
+    );
+  }
+
+  @override
+  User get me => User(id: 'me', email: 'me@example.test', displayName: 'ฉัน');
+  @override
+  Future<List<Message>> searchMessages(String q, {int limit = 100}) async {
+    query = q;
+    return searchResults;
+  }
+
+  @override
+  Future<Conversation> conversation(String id) async => room(id, 'ทีมเวร');
+  @override
+  Future<List<Message>> messages(
+    String convId, {
+    int? before,
+    int? after,
+    int limit = 50,
+  }) async => history;
+  @override
+  Future<List<Conversation>> conversations() async => [
+    room('one', 'ทีมเวร'),
+    room('two', 'เภสัชกรรม'),
+  ];
+  @override
+  Future<(List<AppNotification>, int)> notifications({
+    bool unreadOnly = false,
+  }) async => (<AppNotification>[], 0);
+  @override
+  Future<List<Message>> forwardMessage(String id, List<String> to) async {
+    forwardedTo = to;
+    return [];
+  }
+
+  @override
+  Future<List<Message>> pendingDings(String convId) async => List.of(pending);
+  @override
+  Future<void> ackDing(String id) async {
+    ackCount++;
+    pending.removeWhere((m) => m.id == id);
+  }
+
+  @override
+  Future<void> markRead(String id, int seq) async {}
+}
+
+void main() {
+  late AppState state;
+  late FakeApi api;
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await initializeDateFormatting('th');
+    api = FakeApi();
+    state = AppState(
+      prefs: await SharedPreferences.getInstance(),
+      notifier: Notifier(),
+      sessionStore: MemorySessionStore(),
+    )..api = api;
+    state.engine = ChatEngine(api, RealtimeClient(api), MemoryKeyValueStore());
+  });
+  tearDown(() {
+    state.dispose();
+    api.close();
+  });
+  Future<void> show(WidgetTester tester, Widget page) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: MaterialApp(home: page),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('login validates required fields before submitting', (
+    tester,
+  ) async {
+    await show(tester, const LoginPage());
+    await tester.ensureVisible(find.byKey(const Key('submit')));
+    await tester.tap(find.byKey(const Key('submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('กรุณาระบุที่อยู่เซิร์ฟเวอร์'), findsOneWidget);
+    expect(find.text('อีเมลไม่ถูกต้อง'), findsOneWidget);
+    expect(find.text('กรุณาระบุรหัสผ่าน'), findsOneWidget);
+  });
+
+  testWidgets('chat list filters rooms and opens the selected room', (
+    tester,
+  ) async {
+    state.engine!.adopt(room('one', 'ทีมพยาบาล'));
+    state.engine!.adopt(room('two', 'เภสัชกรรม'));
+    String? opened;
+    await show(tester, ChatListPage(onOpen: (id) => opened = id));
+    await tester.enterText(find.byType(TextField), 'เภสัช');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('conv-one')), findsNothing);
+    await tester.tap(find.byKey(const Key('conv-two')));
+    expect(opened, 'two');
+  });
+
+  testWidgets('search groups messages by room and handles no matches', (
+    tester,
+  ) async {
+    state.engine!.adopt(room('one', 'ทีมพยาบาล'));
+    state.engine!.adopt(room('two', 'เภสัชกรรม'));
+    api.searchResults = [
+      message('a', 'one', 'ผลตรวจ 100%'),
+      message('b', 'two', 'ยา 100%'),
+    ];
+    await show(tester, const MessageSearchPage(initialQuery: '100%'));
+    expect(api.query, '100%');
+    expect(find.text('ทีมพยาบาล (1)'), findsOneWidget);
+    expect(find.text('เภสัชกรรม (1)'), findsOneWidget);
+    api.searchResults = [];
+    await tester.enterText(
+      find.byKey(const Key('message-search-query')),
+      'missing',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('ไม่พบข้อความ'), findsOneWidget);
+  });
+
+  testWidgets(
+    'pending DING outside loaded history stays visible until explicit acknowledgement',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      api.pending = [message('old-ding', 'one', 'ยืนยันเวร', ding: true)];
+      state.engine!.adopt(room('one', 'ทีมเวร'));
+      state.engine!.changes.listen((_) => state.notifyListeners());
+      await show(tester, const ChatPage(conversationId: 'one'));
+      expect(find.textContaining('DING รอยืนยัน 1'), findsOneWidget);
+      expect(api.ackCount, 0);
+      await tester.tap(find.byKey(const Key('ding-ack')));
+      await tester.pumpAndSettle();
+      expect(api.ackCount, 1);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('ding-ack')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'search result opens the matching message with a highlight and latest-message action',
+    (tester) async {
+      final found = message('found', 'one', 'ผลตรวจที่ค้นหา');
+      api.searchResults = [found];
+      api.history = [found];
+      state.engine!.adopt(room('one', 'ทีมเวร'));
+      await show(tester, const MessageSearchPage(initialQuery: 'ผลตรวจ'));
+      await tester.tap(find.byKey(const Key('search-found')));
+      await tester.pumpAndSettle();
+      expect(find.text('ตำแหน่งข้อความจากผลการค้นหา'), findsOneWidget);
+      expect(find.byKey(const Key('msg-found')), findsOneWidget);
+      await tester.tap(find.text('กลับข้อความล่าสุด'));
+      await tester.pumpAndSettle();
+      expect(find.text('ตำแหน่งข้อความจากผลการค้นหา'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('message menu forwards to selected destination rooms', (
+    tester,
+  ) async {
+    api.history = [message('forward-me', 'one', 'ส่งต่อข้อความนี้')];
+    state.engine!.adopt(room('one', 'ทีมเวร'));
+    state.engine!.adopt(room('two', 'เภสัชกรรม'));
+    await show(tester, const ChatPage(conversationId: 'one'));
+    await tester.tap(find.byKey(const Key('message-menu-forward-me')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งต่อ...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เภสัชกรรม'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งต่อ (1)'));
+    await tester.pumpAndSettle();
+    expect(api.forwardedTo, ['two']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reply menu passes the source message to the composer and API', (
+    tester,
+  ) async {
+    api.history = [message('source', 'one', 'ต้นฉบับ')];
+    state.engine!.adopt(room('one', 'ทีมเวร'));
+    await show(tester, const ChatPage(conversationId: 'one'));
+    await tester.tap(find.byKey(const Key('message-menu-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ตอบกลับ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ตอบกลับ พยาบาล'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('composer')), 'รับทราบ');
+    await tester.tap(find.byKey(const Key('send')));
+    await tester.pumpAndSettle();
+    expect(api.repliedTo, 'source');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('MFA setup shows one-time backup codes and configured status', (
+    tester,
+  ) async {
+    await show(tester, const SecurityPage());
+    expect(find.text('MFA ยังไม่เปิด'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('security-password')),
+      'Passw0rd!',
+    );
+    await tester.tap(find.text('เริ่มเปิด MFA'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('security-code')), '123456');
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('ยืนยันเปิด MFA'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ยืนยันเปิด MFA'));
+    await tester.pumpAndSettle();
+    expect(api.mfaEnabled, isTrue);
+    await tester.scrollUntilVisible(
+      find.text('backup-code-one'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('backup-code-one'), findsOneWidget);
+  });
+
+  testWidgets('personal calendar validates title before saving event', (
+    tester,
+  ) async {
+    await show(tester, CalendarEditPage(day: DateTime(2026, 11, 4)));
+    await tester.ensureVisible(find.byKey(const Key('calendar-save')));
+    await tester.tap(find.byKey(const Key('calendar-save')));
+    await tester.pumpAndSettle();
+    expect(api.savedEvent, isNull);
+    expect(
+      find.text('กรุณาระบุชื่อและเวลาสิ้นสุดหลังเวลาเริ่ม'),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const Key('calendar-title')),
+      'นัดติดตาม',
+    );
+    await tester.ensureVisible(find.byKey(const Key('calendar-save')));
+    await tester.tap(find.byKey(const Key('calendar-save')));
+    await tester.pumpAndSettle();
+    expect(api.savedEvent!.title, 'นัดติดตาม');
+    expect(api.savedEvent!.end.isAfter(api.savedEvent!.start), isTrue);
+  });
+
+  testWidgets(
+    'secret room generates a key locally and never displays it before opt-in',
+    (tester) async {
+      state.secrets = SecretChat(MemoryKeyValueStore(), 'test-user');
+      await show(tester, const SecretKeysPage(conversationId: 'secret'));
+      expect(await state.secrets!.exportKey('secret'), isNull);
+      await tester.tap(find.text('สร้างกุญแจใหม่สำหรับห้องนี้'));
+      await tester.pumpAndSettle();
+      final key = await state.secrets!.exportKey('secret');
+      expect(key, isNotNull);
+      expect(find.text(key!), findsNothing);
+      expect(find.text('อุปกรณ์นี้มีกุญแจแล้ว'), findsOneWidget);
+    },
+  );
+}

@@ -1,0 +1,390 @@
+// Data models mirroring the SCP Talk REST API (camelCase JSON).
+
+int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
+String _str(dynamic v) => v == null ? '' : '$v';
+DateTime _ms(dynamic v) => DateTime.fromMillisecondsSinceEpoch(_int(v));
+
+class User {
+  final String id;
+  final String email;
+  final String displayName;
+  final String phone;
+  final String title;
+  final bool online;
+  User({required this.id, required this.email, required this.displayName, this.phone = '', this.title = '', this.online = false});
+  factory User.fromJson(Map<String, dynamic> j) => User(
+        id: _str(j['id']),
+        email: _str(j['email']),
+        displayName: _str(j['displayName']),
+        phone: _str(j['phone']),
+        title: _str(j['title']),
+        online: j['online'] == true,
+      );
+  Map<String, dynamic> toJson() => {'id': id, 'email': email, 'displayName': displayName, 'phone': phone, 'title': title};
+}
+
+class Org {
+  final String id;
+  final String name;
+  final String? inviteCode;
+  final String myRole;
+  final int memberCount;
+  Org({required this.id, required this.name, this.inviteCode, required this.myRole, required this.memberCount});
+  bool get isAdmin => myRole == 'admin' || myRole == 'owner';
+  factory Org.fromJson(Map<String, dynamic> j) => Org(
+        id: _str(j['id']),
+        name: _str(j['name']),
+        inviteCode: j['inviteCode'] as String?,
+        myRole: _str(j['myRole']),
+        memberCount: _int(j['memberCount']),
+      );
+}
+
+class Member {
+  final String userId;
+  final String displayName;
+  final String email;
+  final String phone;
+  final String title;
+  final String role;
+  final String? departmentId;
+  final String? departmentName;
+  bool online;
+  Member({
+    required this.userId,
+    required this.displayName,
+    required this.email,
+    this.phone = '',
+    this.title = '',
+    required this.role,
+    this.departmentId,
+    this.departmentName,
+    this.online = false,
+  });
+  factory Member.fromJson(Map<String, dynamic> j) => Member(
+        userId: _str(j['userId']),
+        displayName: _str(j['displayName']),
+        email: _str(j['email']),
+        phone: _str(j['phone']),
+        title: _str(j['title']),
+        role: _str(j['role']),
+        departmentId: j['departmentId'] as String?,
+        departmentName: j['departmentName'] as String?,
+        online: j['online'] == true,
+      );
+}
+
+class Department {
+  final String id;
+  final String? parentId;
+  final String name;
+  final int memberCount;
+  Department({required this.id, this.parentId, required this.name, this.memberCount = 0});
+  factory Department.fromJson(Map<String, dynamic> j) =>
+      Department(id: _str(j['id']), parentId: j['parentId'] as String?, name: _str(j['name']), memberCount: _int(j['memberCount']));
+}
+
+class FileInfo {
+  final String? uploaderId;
+  final String id;
+  final String name;
+  final String mime;
+  final int size;
+  FileInfo({required this.id, required this.name, required this.mime, required this.size, this.uploaderId});
+  bool get isImage => mime.startsWith('image/');
+  factory FileInfo.fromJson(Map<String, dynamic> j) => FileInfo(id: _str(j['id']), name: _str(j['name']), mime: _str(j['mime']), size: _int(j['size']), uploaderId: j['uploaderId'] as String?);
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'mime': mime, 'size': size};
+}
+
+enum SendState { sent, sending, failed }
+
+class Message {
+  final String id;
+  final String conversationId;
+  final int seq;
+  final String? senderId;
+  final String senderName;
+  final String? clientMsgId;
+  final String type; // text | file | image | system
+  final String body;
+  final FileInfo? file;
+  final String? replyTo;
+  final DateTime createdAt;
+  final bool recalled;
+  final bool ding;
+  final String forwardedFrom;
+  final DateTime? expiresAt;
+  final SendState state;
+  final String? error;
+
+  Message({
+    required this.id,
+    required this.conversationId,
+    required this.seq,
+    this.senderId,
+    this.senderName = '',
+    this.clientMsgId,
+    required this.type,
+    this.body = '',
+    this.file,
+    this.replyTo,
+    required this.createdAt,
+    this.recalled = false,
+    this.ding = false,
+    this.forwardedFrom = '',
+    this.expiresAt,
+    this.state = SendState.sent,
+    this.error,
+  });
+
+  bool get isSystem => type == 'system';
+  bool get isExpired => expiresAt != null && !expiresAt!.isAfter(DateTime.now());
+  bool get isPending => state != SendState.sent;
+
+  factory Message.fromJson(Map<String, dynamic> j) => Message(
+        id: _str(j['id']),
+        conversationId: _str(j['conversationId']),
+        seq: _int(j['seq']),
+        senderId: j['senderId'] as String?,
+        senderName: _str(j['senderName']),
+        clientMsgId: j['clientMsgId'] as String?,
+        type: _str(j['type']),
+        body: _str(j['body']),
+        file: j['file'] is Map ? FileInfo.fromJson((j['file'] as Map).cast<String, dynamic>()) : null,
+        replyTo: j['replyTo'] as String?,
+        createdAt: _ms(j['createdAt']),
+        recalled: j['recalled'] == true,
+        ding: j['ding'] == true,
+        forwardedFrom: _str(j['forwardedFrom']),
+        expiresAt: j['expiresAt'] == null ? null : _ms(j['expiresAt']),
+      );
+
+  Message copyWith({bool? recalled, String? body, SendState? state, String? error, FileInfo? file}) => Message(
+        id: id,
+        conversationId: conversationId,
+        seq: seq,
+        senderId: senderId,
+        senderName: senderName,
+        clientMsgId: clientMsgId,
+        type: type,
+        body: body ?? this.body,
+        file: recalled == true ? null : (file ?? this.file),
+        replyTo: replyTo,
+        createdAt: createdAt,
+        recalled: recalled ?? this.recalled,
+        ding: ding,
+        forwardedFrom: forwardedFrom,
+        expiresAt: expiresAt,
+        state: state ?? this.state,
+        error: error,
+      );
+}
+
+class DingRecipient {
+  final String userId;
+  final String displayName;
+  final DateTime? ackedAt;
+  DingRecipient({required this.userId, required this.displayName, this.ackedAt});
+  factory DingRecipient.fromJson(Map<String, dynamic> j) => DingRecipient(
+    userId: _str(j['userId']), displayName: _str(j['displayName']),
+    ackedAt: j['ackedAt'] == null ? null : _ms(j['ackedAt']),
+  );
+}
+
+class ConvMember {
+  final String userId;
+  final String displayName;
+  final String role;
+  int lastReadSeq;
+  bool online;
+  ConvMember({required this.userId, required this.displayName, required this.role, this.lastReadSeq = 0, this.online = false});
+  factory ConvMember.fromJson(Map<String, dynamic> j) => ConvMember(
+        userId: _str(j['userId']),
+        displayName: _str(j['displayName']),
+        role: _str(j['role']),
+        lastReadSeq: _int(j['lastReadSeq']),
+        online: j['online'] == true,
+      );
+}
+
+class Conversation {
+  final bool secret;
+  final int retentionSeconds;
+  final String id;
+  final String type; // direct | group
+  final String? orgId;
+  String name;
+  final String? peerId;
+  int lastSeq;
+  int lastReadSeq;
+  int unread;
+  bool muted;
+  String myRole;
+  int memberCount;
+  DateTime updatedAt;
+  Message? lastMessage;
+  List<ConvMember>? members;
+
+  Conversation({
+    this.secret = false,
+    this.retentionSeconds = 0,
+    required this.id,
+    required this.type,
+    this.orgId,
+    required this.name,
+    this.peerId,
+    required this.lastSeq,
+    required this.lastReadSeq,
+    required this.unread,
+    required this.muted,
+    required this.myRole,
+    required this.memberCount,
+    required this.updatedAt,
+    this.lastMessage,
+    this.members,
+  });
+
+  bool get isGroup => type == 'group';
+  bool get isAdmin => myRole == 'owner' || myRole == 'admin';
+
+  factory Conversation.fromJson(Map<String, dynamic> j) => Conversation(
+        secret: j['secret'] == true,
+        retentionSeconds: _int(j['retentionSeconds']),
+        id: _str(j['id']),
+        type: _str(j['type']),
+        orgId: j['orgId'] as String?,
+        name: _str(j['name']),
+        peerId: j['peerId'] as String?,
+        lastSeq: _int(j['lastSeq']),
+        lastReadSeq: _int(j['lastReadSeq']),
+        unread: _int(j['unread']),
+        muted: j['muted'] == true,
+        myRole: _str(j['myRole']),
+        memberCount: _int(j['memberCount']),
+        updatedAt: _ms(j['updatedAt']),
+        lastMessage: j['lastMessage'] is Map ? Message.fromJson((j['lastMessage'] as Map).cast<String, dynamic>()) : null,
+        members: j['members'] is List ? (j['members'] as List).map((e) => ConvMember.fromJson((e as Map).cast<String, dynamic>())).toList() : null,
+      );
+}
+
+class AppNotification {
+  final String id;
+  final String type;
+  final String title;
+  final String body;
+  final Map<String, dynamic> data;
+  final DateTime createdAt;
+  bool read;
+  AppNotification({required this.id, required this.type, required this.title, required this.body, required this.data, required this.createdAt, required this.read});
+  factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
+        id: _str(j['id']),
+        type: _str(j['type']),
+        title: _str(j['title']),
+        body: _str(j['body']),
+        data: j['data'] is Map ? (j['data'] as Map).cast<String, dynamic>() : <String, dynamic>{},
+        createdAt: _ms(j['createdAt']),
+        read: j['read'] == true,
+      );
+}
+
+class Participant {
+  final String userId;
+  final String displayName;
+  final String response;
+  Participant({required this.userId, required this.displayName, required this.response});
+  factory Participant.fromJson(Map<String, dynamic> j) =>
+      Participant(userId: _str(j['userId']), displayName: _str(j['displayName']), response: _str(j['response']));
+}
+
+class CalendarEvent {
+  final String id, title, description, location;
+  final DateTime start, end;
+  CalendarEvent({this.id = '', required this.title, this.description = '', this.location = '', required this.start, required this.end});
+  factory CalendarEvent.fromJson(Map<String, dynamic> j) => CalendarEvent(id: _str(j['id']), title: _str(j['title']), description: _str(j['description']), location: _str(j['location']), start: _ms(j['startAt']), end: _ms(j['endAt']));
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'description': description, 'location': location, 'startAt': start.millisecondsSinceEpoch, 'endAt': end.millisecondsSinceEpoch};
+}
+
+class Meeting {
+  final String id;
+  final String orgId;
+  final String organizerId;
+  final String organizerName;
+  final String title;
+  final String description;
+  final String location;
+  final String onlineUrl;
+  final DateTime startAt;
+  final DateTime endAt;
+  final String status;
+  final String myResponse;
+  final List<Participant> participants;
+  Meeting({
+    required this.id,
+    required this.orgId,
+    required this.organizerId,
+    required this.organizerName,
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.onlineUrl,
+    required this.startAt,
+    required this.endAt,
+    required this.status,
+    required this.myResponse,
+    required this.participants,
+  });
+  bool get cancelled => status == 'cancelled';
+  factory Meeting.fromJson(Map<String, dynamic> j) => Meeting(
+        id: _str(j['id']),
+        orgId: _str(j['orgId']),
+        organizerId: _str(j['organizerId']),
+        organizerName: _str(j['organizerName']),
+        title: _str(j['title']),
+        description: _str(j['description']),
+        location: _str(j['location']),
+        onlineUrl: _str(j['onlineUrl']),
+        startAt: _ms(j['startAt']),
+        endAt: _ms(j['endAt']),
+        status: _str(j['status']),
+        myResponse: _str(j['myResponse']),
+        participants: (j['participants'] as List? ?? []).map((e) => Participant.fromJson((e as Map).cast<String, dynamic>())).toList(),
+      );
+}
+
+class DeviceSession {
+  final String id;
+  final String deviceName;
+  final String platform;
+  final String ip;
+  final DateTime createdAt;
+  final DateTime lastUsedAt;
+  final bool current;
+  DeviceSession({required this.id, required this.deviceName, required this.platform, required this.ip, required this.createdAt, required this.lastUsedAt, required this.current});
+  factory DeviceSession.fromJson(Map<String, dynamic> j) => DeviceSession(
+        id: _str(j['id']),
+        deviceName: _str(j['deviceName']),
+        platform: _str(j['platform']),
+        ip: _str(j['ip']),
+        createdAt: _ms(j['createdAt']),
+        lastUsedAt: _ms(j['lastUsedAt']),
+        current: j['current'] == true,
+      );
+}
+
+class AuditEntry {
+  final String action;
+  final String actorName;
+  final String target;
+  final String detail;
+  final String ip;
+  final DateTime createdAt;
+  AuditEntry({required this.action, required this.actorName, required this.target, required this.detail, required this.ip, required this.createdAt});
+  factory AuditEntry.fromJson(Map<String, dynamic> j) => AuditEntry(
+        action: _str(j['action']),
+        actorName: _str(j['actorName']),
+        target: _str(j['target']),
+        detail: _str(j['detail']),
+        ip: _str(j['ip']),
+        createdAt: _ms(j['createdAt']),
+      );
+}

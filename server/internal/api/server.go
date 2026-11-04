@@ -1,0 +1,403 @@
+// Package api implements the SCP Talk REST API.
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"scptalk/server/internal/auth"
+	"scptalk/server/internal/config"
+	"scptalk/server/internal/db"
+	"scptalk/server/internal/realtime"
+)
+
+const Version = "1.0.0"
+
+type Server struct {
+	DB         *db.DB
+	Cfg        *config.Config
+	Signer     *auth.Signer
+	Pub        *realtime.Publisher
+	Hub        *realtime.Hub // nil when this process is API-only
+	Log        *slog.Logger
+	limiter    *rateLimiter
+	msgLimiter *rateLimiter
+	fcmHTTP    *http.Client
+}
+
+func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hub, log *slog.Logger) *Server {
+	s := &Server{
+		DB: d, Cfg: cfg, Pub: pub, Hub: hub, Log: log,
+		Signer:     auth.NewSigner(cfg.JWTSecret, cfg.AccessTTL),
+		limiter:    newRateLimiter(time.Minute),
+		msgLimiter: newRateLimiter(time.Minute),
+	}
+	s.initPush()
+	return s
+}
+
+type ctxKey int
+
+const (
+	ctxUser ctxKey = iota
+	ctxSession
+)
+
+func userID(r *http.Request) string    { v, _ := r.Context().Value(ctxUser).(string); return v }
+func sessionID(r *http.Request) string { v, _ := r.Context().Value(ctxSession).(string); return v }
+
+func now() int64    { return time.Now().UnixMilli() }
+func newID() string { return uuid.NewString() }
+
+// ---------- responses ----------
+
+type apiError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *apiError) Error() string { return e.Message }
+
+func errf(status int, code, msg string) *apiError { return &apiError{status, code, msg} }
+
+var (
+	errNotFound     = errf(404, "not_found", "ไม่พบข้อมูล")
+	errForbidden    = errf(403, "forbidden", "ไม่มีสิทธิ์ดำเนินการ")
+	errUnauthorized = errf(401, "unauthorized", "กรุณาเข้าสู่ระบบ")
+)
+
+func badRequest(msg string) *apiError { return errf(400, "bad_request", msg) }
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		writeJSON(w, ae.Status, map[string]any{"error": map[string]string{"code": ae.Code, "message": ae.Message}})
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		s.fail(w, r, errNotFound)
+		return
+	}
+	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	writeJSON(w, 500, map[string]any{"error": map[string]string{"code": "internal", "message": "เกิดข้อผิดพลาดภายในระบบ"}})
+}
+
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return badRequest("รูปแบบข้อมูลไม่ถูกต้อง: " + err.Error())
+	}
+	return nil
+}
+
+// handler adapts func(w,r) error to http.HandlerFunc.
+type handler func(w http.ResponseWriter, r *http.Request) error
+
+func (s *Server) h(fn handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := fn(w, r); err != nil {
+			s.fail(w, r, err)
+		}
+	}
+}
+
+// ---------- middleware ----------
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.Cfg.TrustProxy {
+		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+			return strings.TrimSpace(strings.Split(xf, ",")[0])
+		}
+		if xr := r.Header.Get("X-Real-IP"); xr != "" {
+			return xr
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// authenticate validates the bearer token and that the session is still live.
+func (s *Server) authenticate(ctx context.Context, tok string) (string, string, error) {
+	if tok == "" {
+		return "", "", errUnauthorized
+	}
+	c, err := s.Signer.Parse(tok)
+	if err != nil {
+		return "", "", errUnauthorized
+	}
+	var revoked sql.NullInt64
+	var expires int64
+	var disabled bool
+	err = s.DB.QueryRow(ctx, `SELECT s.revoked_at, s.expires_at, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?`, c.SessionID, c.Subject).Scan(&revoked, &expires, &disabled)
+	if err != nil || revoked.Valid || expires < now() || disabled {
+		return "", "", errUnauthorized
+	}
+	return c.Subject, c.SessionID, nil
+}
+
+// Authenticate is used by the WebSocket server.
+func (s *Server) Authenticate(ctx context.Context, tok string) (string, string, error) {
+	return s.authenticate(ctx, tok)
+}
+
+// ConversationMembers returns active members if uid is one of them.
+func (s *Server) ConversationMembers(ctx context.Context, convID, uid string) ([]string, error) {
+	if _, _, err := convMembership(ctx, s.DB, convID, uid); err != nil {
+		return nil, err
+	}
+	return activeMembers(ctx, s.DB, convID)
+}
+
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		uid, sid, err := s.authenticate(r.Context(), tok)
+		if err != nil {
+			s.fail(w, r, errUnauthorized)
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxUser, uid)
+		ctx = context.WithValue(ctx, ctxSession, sid)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(c int) { s.status = c; s.ResponseWriter.WriteHeader(c) }
+
+// Unwrap lets http.ResponseController / websocket hijack the underlying writer.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s *Server) logging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: 200}
+		defer func() {
+			if p := recover(); p != nil {
+				s.Log.Error("panic", "err", p, "stack", string(debug.Stack()))
+				http.Error(rec, `{"error":{"code":"internal","message":"internal error"}}`, 500)
+			}
+			if r.URL.Path != "/healthz" {
+				s.Log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
+			}
+		}()
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(rec, r)
+	})
+}
+
+// ---------- rate limiting (per key, fixed window) ----------
+
+// Per-IP limits are deliberately generous: hospital networks often put many
+// users behind one NAT address. Per-account limits do the real protection.
+const (
+	limitPerIP      = 300
+	limitPerAccount = 10
+	limitMessages   = 120
+)
+
+type rateLimiter struct {
+	mu     sync.Mutex
+	window time.Duration
+	hits   map[string]*rlEntry
+}
+
+type rlEntry struct {
+	count int
+	reset time.Time
+}
+
+func newRateLimiter(window time.Duration) *rateLimiter {
+	return &rateLimiter{window: window, hits: map[string]*rlEntry{}}
+}
+
+func (l *rateLimiter) allow(key string, limit int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := time.Now()
+	if len(l.hits) > 10000 {
+		for k, e := range l.hits {
+			if t.After(e.reset) {
+				delete(l.hits, k)
+			}
+		}
+	}
+	e, ok := l.hits[key]
+	if !ok || t.After(e.reset) {
+		l.hits[key] = &rlEntry{count: 1, reset: t.Add(l.window)}
+		return true
+	}
+	e.count++
+	return e.count <= limit
+}
+
+// ---------- audit ----------
+
+func (s *Server) audit(ctx context.Context, q db.Querier, r *http.Request, orgID, action, target, detail string) {
+	var org any
+	if orgID != "" {
+		org = orgID
+	}
+	actor := any(nil)
+	if r != nil && userID(r) != "" {
+		actor = userID(r)
+	}
+	ip := ""
+	if r != nil {
+		ip = s.clientIP(r)
+	}
+	if _, err := q.Exec(ctx, `INSERT INTO audit_logs (id, org_id, actor_id, action, target, detail, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		newID(), org, actor, action, target, detail, ip, now()); err != nil {
+		s.Log.Error("audit write failed", "err", err)
+	}
+}
+
+// ---------- routes ----------
+
+func (s *Server) Routes(ws http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	public := func(p string, fn handler) { mux.Handle(p, s.h(fn)) }
+	private := func(p string, fn handler) { mux.Handle(p, s.requireAuth(s.h(fn))) }
+
+	public("GET /healthz", func(w http.ResponseWriter, r *http.Request) error {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.DB.SQL.PingContext(ctx); err != nil {
+			writeJSON(w, 503, map[string]string{"status": "db_unavailable"})
+			return nil
+		}
+		writeJSON(w, 200, map[string]any{"status": "ok", "version": Version, "role": s.Cfg.Role, "db": s.DB.Driver})
+		return nil
+	})
+	public("GET /api/v1/server-info", func(w http.ResponseWriter, r *http.Request) error {
+		writeJSON(w, 200, map[string]any{
+			"name": "SCP Talk", "version": Version,
+			"registrationMode": s.Cfg.RegistrationMode,
+			"maxUploadBytes":   s.Cfg.MaxUploadBytes,
+			"realtime":         s.Cfg.Role != "api",
+			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
+		})
+		return nil
+	})
+
+	if s.Cfg.Role != "realtime" {
+		public("POST /api/v1/auth/register", s.register)
+		public("POST /api/v1/auth/login", s.login)
+		public("POST /api/v1/auth/qr", s.createQRLogin)
+		public("POST /api/v1/auth/qr/poll", s.pollQRLogin)
+		private("POST /api/v1/auth/qr/inspect", s.inspectQRLogin)
+		private("POST /api/v1/auth/qr/approve", s.approveQRLogin)
+		public("POST /api/v1/auth/sms", s.startSMS)
+		public("POST /api/v1/auth/sms/verify", s.verifySMS)
+		private("POST /api/v1/me/phone", s.startSMS)
+		private("POST /api/v1/me/phone/verify", s.verifySMS)
+		private("GET /api/v1/me/security", s.securityState)
+		private("POST /api/v1/me/mfa/setup", s.setupMFA)
+		private("POST /api/v1/me/mfa/enable", s.enableMFA)
+		private("POST /api/v1/me/mfa/disable", s.disableMFA)
+		private("POST /api/v1/me/push-token", s.registerPush)
+		private("DELETE /api/v1/me/push-token", s.registerPush)
+		public("POST /api/v1/auth/refresh", s.refresh)
+		private("POST /api/v1/auth/logout", s.logout)
+
+		private("GET /api/v1/me", s.getMe)
+		private("PATCH /api/v1/me", s.updateMe)
+		private("POST /api/v1/me/password", s.changePassword)
+		private("GET /api/v1/me/sessions", s.listSessions)
+		private("DELETE /api/v1/me/sessions/{id}", s.revokeSession)
+		private("GET /api/v1/users/{id}", s.getUser)
+
+		private("GET /api/v1/orgs", s.listOrgs)
+		private("POST /api/v1/orgs", s.createOrg)
+		private("POST /api/v1/orgs/join", s.joinOrg)
+		private("GET /api/v1/orgs/{id}", s.getOrg)
+		private("PATCH /api/v1/orgs/{id}", s.updateOrg)
+		private("POST /api/v1/orgs/{id}/invite-code", s.rotateInvite)
+		private("GET /api/v1/orgs/{id}/members", s.listMembers)
+		private("PATCH /api/v1/orgs/{id}/members/{uid}", s.updateMember)
+		private("DELETE /api/v1/orgs/{id}/members/{uid}", s.removeMember)
+		private("POST /api/v1/orgs/{id}/leave", s.leaveOrg)
+		private("GET /api/v1/orgs/{id}/departments", s.listDepartments)
+		private("POST /api/v1/orgs/{id}/departments", s.createDepartment)
+		private("PATCH /api/v1/orgs/{id}/departments/{did}", s.updateDepartment)
+		private("DELETE /api/v1/orgs/{id}/departments/{did}", s.deleteDepartment)
+		private("GET /api/v1/orgs/{id}/audit", s.listAudit)
+		private("GET /api/v1/orgs/{id}/files", s.listOrgFiles)
+		private("PATCH /api/v1/files/{id}", s.editOrgFile)
+		private("DELETE /api/v1/files/{id}", s.editOrgFile)
+		private("GET /api/v1/calendar", s.listCalendar)
+		private("POST /api/v1/calendar", s.saveCalendar)
+		private("PUT /api/v1/calendar/{id}", s.saveCalendar)
+		private("DELETE /api/v1/calendar/{id}", s.saveCalendar)
+
+		private("GET /api/v1/conversations", s.listConversations)
+		private("POST /api/v1/conversations/direct", s.openDirect)
+		private("POST /api/v1/conversations/group", s.createGroup)
+		private("GET /api/v1/conversations/{id}", s.getConversation)
+		private("PATCH /api/v1/conversations/{id}", s.updateConversation)
+		private("POST /api/v1/conversations/{id}/members", s.addConvMembers)
+		private("DELETE /api/v1/conversations/{id}/members/{uid}", s.removeConvMember)
+		private("PATCH /api/v1/conversations/{id}/members/{uid}", s.updateConvMember)
+		private("POST /api/v1/conversations/{id}/read", s.markRead)
+		private("POST /api/v1/conversations/{id}/mute", s.setMute)
+		private("POST /api/v1/conversations/{id}/retention", s.setRetention)
+		private("GET /api/v1/conversations/{id}/messages", s.listMessages)
+		private("POST /api/v1/conversations/{id}/messages", s.sendMessage)
+		private("POST /api/v1/messages/{id}/recall", s.recallMessage)
+		private("POST /api/v1/messages/{id}/forward", s.forwardMessage)
+		private("GET /api/v1/messages/search", s.searchMessages)
+		private("GET /api/v1/messages/{id}/ding", s.dingState)
+		private("POST /api/v1/messages/{id}/ding-ack", s.ackDing)
+		private("GET /api/v1/conversations/{id}/pending-dings", s.pendingDings)
+
+		private("POST /api/v1/files", s.uploadFile)
+		private("GET /api/v1/files/{id}", s.downloadFile)
+		private("GET /api/v1/files/{id}/meta", s.fileMeta)
+
+		private("GET /api/v1/notifications", s.listNotifications)
+		private("POST /api/v1/notifications/{id}/read", s.readNotification)
+		private("POST /api/v1/notifications/read-all", s.readAllNotifications)
+
+		private("GET /api/v1/meetings", s.listMeetings)
+		private("POST /api/v1/meetings", s.createMeeting)
+		private("GET /api/v1/meetings/{id}", s.getMeeting)
+		private("PATCH /api/v1/meetings/{id}", s.updateMeeting)
+		private("POST /api/v1/meetings/{id}/respond", s.respondMeeting)
+		private("POST /api/v1/meetings/{id}/cancel", s.cancelMeeting)
+		private("POST /api/v1/meetings/{id}/video", s.createVideo)
+	}
+	if ws != nil {
+		mux.Handle("GET /ws", ws)
+	}
+	return s.logging(mux)
+}
