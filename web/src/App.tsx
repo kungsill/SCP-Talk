@@ -1,0 +1,52 @@
+import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { useSession } from './lib/session';
+import { Layout } from './pages/Layout';
+import { LoginPage } from './pages/LoginPage';
+import { HandoffPage } from './pages/HandoffPage';
+import { MeetingsPage } from './pages/MeetingsPage';
+import { MeetingFormPage } from './pages/MeetingFormPage';
+import { MeetingDetailPage } from './pages/MeetingDetailPage';
+// The media SDK is large; load it only when entering a room.
+const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, ready } = useSession();
+  const loc = useLocation();
+  if (!ready) return <div className="center muted">กำลังโหลด…</div>;
+  if (!user) return <Navigate to={'/login?next=' + encodeURIComponent(loc.pathname + loc.search)} replace />;
+  return <>{children}</>;
+}
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/handoff" element={<HandoffPage />} />
+      <Route
+        path="/meet/:id"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<div className="center muted">กำลังเตรียมห้องประชุม…</div>}>
+              <MeetPage />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="/meetings" replace />} />
+        <Route path="/meetings" element={<MeetingsPage />} />
+        <Route path="/meetings/new" element={<MeetingFormPage />} />
+        <Route path="/meetings/:id" element={<MeetingDetailPage />} />
+        <Route path="/meetings/:id/edit" element={<MeetingFormPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

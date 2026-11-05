@@ -67,7 +67,7 @@ func validatePassword(pw string) error {
 
 type tokenResp struct {
 	AccessToken  string   `json:"accessToken"`
-	RefreshToken string   `json:"refreshToken"`
+	RefreshToken string   `json:"refreshToken,omitempty"` // empty for web sessions (cookie)
 	ExpiresAt    int64    `json:"expiresAt"`
 	SessionID    string   `json:"sessionId"`
 	User         *userDTO `json:"user"`
@@ -182,20 +182,32 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+type loginInput struct {
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	DeviceName string `json:"deviceName"`
+	Platform   string `json:"platform"`
+	Code       string `json:"code"`
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Email      string `json:"email"`
-		Password   string `json:"password"`
-		DeviceName string `json:"deviceName"`
-		Platform   string `json:"platform"`
-		Code       string `json:"code"`
-	}
+	var in loginInput
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	resp, err := s.passwordLogin(r, in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, resp)
+	return nil
+}
+
+// passwordLogin verifies credentials and MFA, then opens a session.
+func (s *Server) passwordLogin(r *http.Request, in loginInput) (*tokenResp, error) {
 	in.Email = normEmail(in.Email)
 	if !s.limiter.allow("login:"+s.clientIP(r), limitPerIP) || !s.limiter.allow("login:"+in.Email, limitPerAccount) {
-		return errf(429, "rate_limited", "พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาที")
+		return nil, errf(429, "rate_limited", "พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาที")
 	}
 	var uid, hash string
 	var disabled bool
@@ -203,28 +215,27 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err == sql.ErrNoRows {
 		auth.BurnPasswordCheck(in.Password)
 		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", "", in.Email)
-		return errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
+		return nil, errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !auth.CheckPassword(hash, in.Password) {
 		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", uid, in.Email)
-		return errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
+		return nil, errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
 	}
 	if disabled {
-		return errf(403, "account_disabled", "บัญชีนี้ถูกระงับการใช้งาน")
+		return nil, errf(403, "account_disabled", "บัญชีนี้ถูกระงับการใช้งาน")
 	}
 	if err := s.checkMFA(r, uid, in.Code); err != nil {
-		return err
+		return nil, err
 	}
 	resp, err := s.issueSession(r.Context(), s.DB, r, uid, in.DeviceName, in.Platform)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.audit(r.Context(), s.DB, r.WithContext(context.WithValue(r.Context(), ctxUser, uid)), "", "auth.login", resp.SessionID, in.Platform)
-	writeJSON(w, 200, resp)
-	return nil
+	return resp, nil
 }
 
 // refresh rotates the refresh token. Presenting an already-rotated token
@@ -236,21 +247,33 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if !s.limiter.allow("refresh:"+s.clientIP(r), limitPerIP*4) {
-		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
+	resp, err := s.rotateRefresh(r, in.RefreshToken)
+	if err != nil {
+		return err
 	}
-	h := auth.HashToken(in.RefreshToken)
+	writeJSON(w, 200, resp)
+	return nil
+}
+
+func (s *Server) rotateRefresh(r *http.Request, token string) (*tokenResp, error) {
+	if !s.limiter.allow("refresh:"+s.clientIP(r), limitPerIP*4) {
+		return nil, errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
+	}
+	if token == "" {
+		return nil, errUnauthorized
+	}
+	h := auth.HashToken(token)
 	ctx := r.Context()
 	// Reuse of an already-rotated token signals theft: revoke that session.
 	// Done outside the rotation transaction so the revocation is committed.
 	var reusedSid, reusedUid string
 	if s.DB.QueryRow(ctx, `SELECT id, user_id FROM sessions WHERE prev_refresh_hash = ?`, h).Scan(&reusedSid, &reusedUid) == nil {
 		if _, err := s.DB.Exec(ctx, `UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now(), reusedSid); err != nil {
-			return err
+			return nil, err
 		}
 		s.audit(ctx, s.DB, r, "", "auth.refresh_reuse_detected", reusedSid, reusedUid)
 		s.Pub.KickSession(ctx, reusedUid, reusedSid)
-		return errUnauthorized
+		return nil, errUnauthorized
 	}
 	var resp *tokenResp
 	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
@@ -291,10 +314,9 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	writeJSON(w, 200, resp)
-	return nil
+	return resp, nil
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {

@@ -2,3 +2,10 @@
 meet.REPLACE_WITH_DOMAIN {
     reverse_proxy REPLACE_WITH_PRIVATE_MEDIA_HOST:7880
 }
+
+# SCP Talk website + API + realtime on one origin (web-first, docs/07).
+# Server env: SCP_PUBLIC_URL=https://talk.REPLACE_WITH_DOMAIN, SCP_WEB_DIR=<web/dist>,
+# SCP_TRUST_PROXY=true, SCP_LIVEKIT_URL=wss://meet.REPLACE_WITH_DOMAIN plus key/secret.
+talk.REPLACE_WITH_DOMAIN {
+    reverse_proxy REPLACE_WITH_SCP_SERVER_HOST:8080
+}

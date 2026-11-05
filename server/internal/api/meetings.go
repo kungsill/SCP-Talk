@@ -483,5 +483,6 @@ func (s *Server) cleanup(ctx context.Context) {
 		s.removeStoredFile(ctx, id)
 	}
 	_, _ = s.DB.Exec(ctx, `DELETE FROM qr_logins WHERE expires_at < ?`, now())
+	_, _ = s.DB.Exec(ctx, `DELETE FROM web_handoffs WHERE expires_at < ?`, now())
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sms_challenges WHERE expires_at < ?`, now())
 }

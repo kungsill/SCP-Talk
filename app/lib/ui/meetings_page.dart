@@ -106,11 +106,31 @@ class MeetingDetailPage extends StatefulWidget {
 
 class _MeetingDetailPageState extends State<MeetingDetailPage> {
   Meeting? _m;
+  bool _webMeeting = false; // server has the web meeting room (LiveKit) configured
+  bool _opening = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    context.read<AppState>().api.serverInfo().then((i) {
+      if (mounted) setState(() => _webMeeting = i['meetingConfigured'] == true);
+    }).catchError((_) {});
+  }
+
+  /// Phase 1 connector: the meeting room runs on the website; the app hands
+  /// the signed-in session over with a one-time code instead of a second login.
+  Future<void> _openWebRoom(Meeting m) async {
+    setState(() => _opening = true);
+    try {
+      final uri = await context.read<AppState>().api.webHandoff('/meet/${m.id}');
+      if (!['https', 'http'].contains(uri.scheme)) throw 'ลิงก์ห้องประชุมไม่ถูกต้อง';
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) showError(context, 'เปิดเบราว์เซอร์ไม่สำเร็จ');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
   }
 
   Future<void> _load() async {
@@ -155,7 +175,16 @@ class _MeetingDetailPageState extends State<MeetingDetailPage> {
         const SizedBox(height: 12),
         ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.schedule), title: Text(meetingTime(m))),
         if (m.location.isNotEmpty) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.place_outlined), title: Text(m.location)),
-        if (organizer && !m.cancelled && m.onlineUrl.isEmpty) OutlinedButton.icon(
+        if (_webMeeting && !m.cancelled && DateTime.now().isBefore(m.endAt.add(const Duration(minutes: 30))))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: FilledButton.icon(
+              onPressed: _opening ? null : () => _openWebRoom(m),
+              icon: const Icon(Icons.open_in_browser),
+              label: Text(_opening ? 'กำลังเปิด…' : 'เข้าประชุมผ่านเว็บ'),
+            ),
+          ),
+        if (organizer && !m.cancelled && m.onlineUrl.isEmpty && !_webMeeting) OutlinedButton.icon(
           onPressed: () async {
             try { await st.api.createVideo(m.id); await _load(); }
             catch(e) { if (context.mounted) showError(context,e); }

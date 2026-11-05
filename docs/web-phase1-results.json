@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-05",
+  "scope": "localhost, Chrome fake camera/microphone, LiveKit 1.13.11 lab server; not real hardware or cross-network",
+  "server_tests": "go test ./... pass (TestWebCookieSession, TestWebHandoff, TestMeetingJoinToken, TestMeetingJoinUnconfigured, TestWebStaticServing)",
+  "web_unit_tests": 9,
+  "e2e": {
+    "two_accounts_av_screen_reconnect_leave": "pass",
+    "schedule_ui_and_phone_layout": "pass",
+    "app_handoff_single_use": "pass",
+    "cancelled_meeting_blocked": "pass",
+    "uninvited_member_blocked": "pass"
+  },
+  "soak_15_min": {
+    "passed": true,
+    "frames_alice_from_bob": {
+      "start": 39,
+      "minute_15": 18544
+    },
+    "frames_bob_from_alice": {
+      "start": 41,
+      "minute_15": 18563
+    },
+    "approx_fps": 20.6,
+    "remote_audio_live_each_minute": true
+  },
+  "screen_share_frames_received": 15
+}

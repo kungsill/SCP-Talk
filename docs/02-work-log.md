@@ -129,3 +129,12 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - กด Stop sharing แล้ว Windows ได้ track_unsubscribed ในวินาทีเดียวกัน และไม่มี mediaProjection foreground service ค้าง
 - verify_meeting_extended.py ให้ android_screen_to_windows verified = true; ผลอยู่ใน docs/phase0-extended-results.json
 - ยังเหลือไมค์/กล้องบนโทรศัพท์จริง และทดสอบข้ามเครือข่ายด้วยเซิร์ฟเวอร์/โดเมนจริง รวม TURN/TLS
+
+## เว็บก่อน: ห้องประชุมบนเว็บ W0–W5 (5 พฤศจิกายน 2569)
+
+- ผู้ใช้ปรับทิศทางให้ใช้งานผ่านเว็บก่อน แอปเป็นตัวเชื่อม เพราะยังไม่มีโทรศัพท์จริง; โครงสร้างอยู่ใน docs/07-web-first-architecture.md
+- Server: ล็อกอินเว็บด้วย refresh cookie HttpOnly, รหัสส่งต่อจากแอปใช้ครั้งเดียว 60 วินาที, POST /meetings/{id}/join ออก token LiveKit 10 นาทีหลังตรวจสิทธิ์, เสิร์ฟ web/dist พร้อม CSP; Go tests ผ่านทั้งหมด
+- Web: web/ (React + TypeScript + LiveKit) ล็อกอิน นัด/แก้/ยกเลิก/ตอบรับ ประชุมทันที หน้าเตรียมเข้า และห้องประชุม; dependencies pin และ npm audit 0
+- App: ปุ่ม "เข้าประชุมผ่านเว็บ" ผ่าน ScpApi.webHandoff; analyze/test ของ client_core 12 และ app 10 ผ่าน; ยังไม่ได้ build ลง dist/
+- ทดสอบด้วยฐานข้อมูลแยก .local/webdev บนพอร์ต 8088 (8080 มีโปรแกรมอื่นใช้) และ LiveKit ของ Meeting Lab; Playwright 4 กรณีผ่าน รวมเน็ตหลุด/แชร์จอ/คนไม่ได้รับเชิญ/handoff
+- รันสองบัญชีต่อเนื่อง 15 นาทีผ่าน เฟรมเพิ่มทุกนาที ~20 fps ทั้งสองทิศทาง; เป็นอุปกรณ์จำลอง ไม่ใช่หลักฐานคุณภาพเสียง/ภาพจริง

@@ -25,3 +25,10 @@ try {
     & $dartExecutable analyze; if ($LASTEXITCODE) { throw 'App analysis failed' }
     & $dartExecutable $flutterSnapshot test; if ($LASTEXITCODE) { throw 'Widget tests failed' }
 } finally { Pop-Location }
+Push-Location (Join-Path $projectRoot 'web')
+try {
+    if (-not (Test-Path node_modules)) { & npm ci; if ($LASTEXITCODE) { throw 'npm ci failed' } }
+    & npm run typecheck; if ($LASTEXITCODE) { throw 'Web typecheck failed' }
+    & npm test; if ($LASTEXITCODE) { throw 'Web unit tests failed' }
+    & npx vite build; if ($LASTEXITCODE) { throw 'Web build failed' }
+} finally { Pop-Location }

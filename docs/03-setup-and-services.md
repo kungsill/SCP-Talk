@@ -1,4 +1,4 @@
-# ติดตั้ง ทดสอบ และตั้งค่าบริการ SCP Talk
+https://www.dingtalk.io/# ติดตั้ง ทดสอบ และตั้งค่าบริการ SCP Talk
 
 ## ไฟล์ส่งมอบ
 
@@ -84,6 +84,16 @@ Push ส่งข้อความทั่วไปว่า “คุณม�
 FCM Android ใช้ native service จึงไม่มี dependency Firebase Desktop บน Windows ยังไม่ได้ตรวจ closed-app delivery จริงเพราะไม่มี Firebase project/อุปกรณ์ทดสอบ
 
 อ้างอิง: [FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api), [Android FCM client](https://firebase.google.com/docs/cloud-messaging/android/get-started)
+
+## ห้องประชุมบนเว็บ (LiveKit)
+
+ห้องประชุมหลักทำงานบนเว็บ SCP Talk ที่ Go server เสิร์ฟเอง ดู [โครงสร้างแบบเว็บก่อน](07-web-first-architecture.md) และ [web/README.md](../web/README.md)
+
+- ทดลองในเครื่อง: เปิด `python tools/meeting_lab.py --reuse-key` แล้วรัน `powershell -File tools/start-web-dev.ps1` เปิด <http://localhost:8088/> สคริปต์นี้ใช้ฐานข้อมูลทดสอบแยกใน `.local/webdev` ไม่แตะ `server/data`
+- ตั้งค่าจริง: `SCP_PUBLIC_URL`, `SCP_WEB_DIR` (โฟลเดอร์ `web/dist` ที่ build แล้ว), `SCP_LIVEKIT_URL` (`wss://`), `SCP_LIVEKIT_KEY`, `SCP_LIVEKIT_SECRET` (32 ตัวอักษรขึ้นไป) และ `SCP_TRUST_PROXY=true` เมื่ออยู่หลัง Caddy เว็บต้องเป็น HTTPS เบราว์เซอร์จึงจะให้ใช้ไมค์/กล้อง
+- server ออก token เข้าห้องอายุ 10 นาทีให้เฉพาะผู้เข้าร่วมนัดที่ยังเป็นสมาชิกองค์กร นัดไม่ถูกยกเลิก และอยู่ในช่วง 15 นาทีก่อนเริ่มถึง 30 นาทีหลังจบ secret ของ LiveKit ไม่ส่งไปที่เบราว์เซอร์หรือแอป
+- แอปมีปุ่ม "เข้าประชุมผ่านเว็บ" เมื่อ server ตั้งค่า LiveKit แล้ว ปุ่มขอรหัสใช้ครั้งเดียวอายุ 60 วินาที แล้วเปิดเบราว์เซอร์เข้าห้องโดยไม่ต้องล็อกอินซ้ำ
+- ถ้ายังไม่ตั้ง LiveKit หน้าเว็บจะแจ้งว่ายังไม่ได้ตั้งค่าเซิร์ฟเวอร์ประชุม และแอปยังใช้ Jitsi connector ด้านล่างได้ตามเดิม
 
 ## ประชุมเสียง/วิดีโอ: เตรียมเชื่อม Jitsi ขององค์กรแล้ว
 

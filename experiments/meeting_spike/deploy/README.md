@@ -14,6 +14,7 @@ The topology deliberately separates signaling HTTPS 443 from TURN/TLS 443:
 
 | DNS | Destination | Purpose |
 |---|---|---|
+| talk.<domain> | TLS proxy/LB TCP 443 | SCP Talk website, API and realtime (Go server) |
 | meet.<domain> | TLS proxy/LB TCP 443 | WSS, proxies to media host private TCP 7880 |
 | turn.<domain> | Media host TCP 443 | TURN/TLS with public certificate |
 | Media public IP | TCP 7881, UDP 7882 | ICE/TCP and ICE/UDP mux |
@@ -28,7 +29,9 @@ Before accepting phase 0 externally:
 
 1. Verify DNS and certificate hostname/chain without bypassing TLS errors.
 2. Configure WSS endpoint and server credentials, then check membership-based
-   join authorization. Keep API secrets off every client.
+   join authorization. Keep API secrets off every client. The Go server now issues
+   room tokens itself (`POST /api/v1/meetings/{id}/join`); set the same key/secret
+   in its `SCP_LIVEKIT_*` variables and never run the lab broker externally.
 3. Test Windows ↔ physical Android on different networks, including mobile data.
 4. Verify selected candidate paths for direct UDP, ICE/TCP, TURN/UDP and TURN/TLS.
 5. Block client UDP in an isolated test network and verify TURN/TLS still carries

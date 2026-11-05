@@ -395,6 +395,14 @@ class ScpApi {
   Future<void> deleteOrgFile(String id) => _send('DELETE', '/api/v1/files/$id');
   Future<String> createVideo(String id) async => ((await _send('POST', '/api/v1/meetings/$id/video')) as Map)['url'] as String;
 
+  /// One-time link (valid 60 s) that opens [next] on the SCP Talk website
+  /// already signed in as this user. The code travels in the URL fragment.
+  Future<Uri> webHandoff(String next) async {
+    final j = ((await _send('POST', '/api/v1/web-handoff', body: {'next': next})) as Map).cast<String, dynamic>();
+    final url = j['url'] as String?;
+    return Uri.parse(url != null && url.isNotEmpty ? url : '$_baseUrl${j['path']}');
+  }
+
   Future<List<Message>> messages(String convId, {int? before, int? after, int limit = 50}) async => ((await _send('GET', '/api/v1/conversations/$convId/messages', query: {
         if (before != null) 'before': '$before',
         if (after != null) 'after': '$after',

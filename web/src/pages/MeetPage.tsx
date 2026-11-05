@@ -1,0 +1,133 @@
+import '@livekit/components-styles';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { LiveKitRoom, PreJoin, VideoConference, type LocalUserChoices } from '@livekit/components-react';
+import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client';
+import { api, errorMessage, type JoinGrant, type Meeting } from '../lib/api';
+import { useSession } from '../lib/session';
+import { canJoin, formatRange, meetingPhase } from '../lib/time';
+
+type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped';
+
+/** Pre-join device check, then the LiveKit room. Microphone and camera start
+ * off; the browser asks for permission only when the user turns one on. */
+export function MeetPage() {
+  const { id = '' } = useParams();
+  const { user } = useSession();
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [stage, setStage] = useState<Stage>('prejoin');
+  const [grant, setGrant] = useState<JoinGrant | null>(null);
+  const [choices, setChoices] = useState<LocalUserChoices | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .meeting(id)
+      .then(setMeeting)
+      .catch((e) => setError(errorMessage(e)));
+  }, [id]);
+
+  const join = useCallback(
+    async (c: LocalUserChoices) => {
+      setError('');
+      setChoices(c);
+      setStage('connecting');
+      try {
+        setGrant(await api.join(id)); // fresh short-lived token on every (re)join
+      } catch (e) {
+        setError(errorMessage(e));
+        setStage('prejoin');
+      }
+    },
+    [id],
+  );
+
+  const options = useMemo<RoomOptions>(
+    () => ({
+      adaptiveStream: true,
+      dynacast: true,
+      videoCaptureDefaults: { deviceId: choices?.videoDeviceId || undefined, resolution: VideoPresets.h720.resolution },
+      audioCaptureDefaults: { deviceId: choices?.audioDeviceId || undefined, echoCancellation: true, noiseSuppression: true },
+    }),
+    [choices],
+  );
+
+  const onDisconnected = useCallback((reason?: DisconnectReason) => {
+    setGrant(null);
+    setStage(reason === DisconnectReason.CLIENT_INITIATED ? 'left' : 'dropped');
+  }, []);
+
+  const phase = meeting ? meetingPhase(meeting, Date.now()) : null;
+
+  if (grant && choices && (stage === 'connecting' || stage === 'room')) {
+    return (
+      <div className="meet" data-lk-theme="default">
+        <LiveKitRoom
+          serverUrl={grant.serverUrl}
+          token={grant.token}
+          connect
+          audio={choices.audioEnabled}
+          video={choices.videoEnabled}
+          options={options}
+          onConnected={() => setStage('room')}
+          onDisconnected={onDisconnected}
+          onError={(e) => setError(e.message)}
+          onMediaDeviceFailure={() => setError('เปิดไมค์หรือกล้องไม่ได้ ตรวจสอบการอนุญาตในเบราว์เซอร์ หรืออุปกรณ์ถูกโปรแกรมอื่นใช้อยู่')}
+        >
+          <div className="meet-bar">
+            <Link to={`/meetings/${id}`} className="meet-title">
+              {meeting?.title ?? 'ห้องประชุม'}
+            </Link>
+            {stage === 'connecting' && <span className="muted small">กำลังเชื่อมต่อ…</span>}
+            {error && (
+              <span className="error small" role="alert">
+                {error}
+              </span>
+            )}
+          </div>
+          <VideoConference />
+        </LiveKitRoom>
+      </div>
+    );
+  }
+
+  return (
+    <div className="meet prejoin-page" data-lk-theme="default">
+      <div className="prejoin-head">
+        <Link to={`/meetings/${id}`} className="btn ghost small">
+          ← กลับ
+        </Link>
+        {meeting && (
+          <div>
+            <h1>{meeting.title}</h1>
+            <p className="muted small">{formatRange(meeting.startAt, meeting.endAt)}</p>
+          </div>
+        )}
+      </div>
+      {stage === 'left' && <p className="notice">คุณออกจากห้องแล้ว เข้าร่วมใหม่ได้ด้านล่าง</p>}
+      {stage === 'dropped' && <p className="notice warn">การเชื่อมต่อหลุด ตรวจสอบเครือข่ายแล้วกดเข้าร่วมอีกครั้ง</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {meeting && phase && !canJoin(phase) ? (
+        <p className="notice">{phase === 'cancelled' ? 'การประชุมนี้ถูกยกเลิกแล้ว' : phase === 'ended' ? 'การประชุมนี้สิ้นสุดแล้ว' : 'ห้องประชุมจะเปิดก่อนเวลาเริ่ม 15 นาที'}</p>
+      ) : (
+        <div className="prejoin-box">
+          <PreJoin
+            defaults={{ username: user?.displayName ?? '', audioEnabled: false, videoEnabled: false }}
+            persistUserChoices={false}
+            onSubmit={join}
+            onError={(e) => setError('ตรวจอุปกรณ์ไม่สำเร็จ: ' + e.message)}
+            joinLabel={stage === 'connecting' ? 'กำลังเข้าร่วม…' : 'เข้าร่วมประชุม'}
+            micLabel="ไมโครโฟน"
+            camLabel="กล้อง"
+            userLabel="ชื่อ"
+          />
+          <p className="muted small">ไมค์และกล้องเริ่มปิดเสมอ กดเปิดเพื่อทดสอบก่อนเข้าห้อง เบราว์เซอร์จะขออนุญาตเมื่อเปิดครั้งแรก</p>
+        </div>
+      )}
+    </div>
+  );
+}

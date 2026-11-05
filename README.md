@@ -8,6 +8,8 @@
 2. แตก `dist/SCP-Talk-Windows.zip` แล้วเปิด `scp_talk.exe` หรือใช้ `dist/SCP-Talk-Android-debug.apk` สำหรับทดสอบ Android
 3. ใส่ URL ของเซิร์ฟเวอร์ในหน้าเข้าสู่ระบบ สมัครบัญชี และสร้างองค์กรแรก
 
+ห้องประชุมเสียง/วิดีโอใช้ผ่านเว็บ (`web/`, LiveKit) โดยแอปเป็นตัวเชื่อมเปิดเว็บ ดู [โครงสร้างแบบเว็บก่อน](docs/07-web-first-architecture.md) และ [web/README.md](web/README.md)
+
 อ่าน [คู่มือติดตั้งและตั้งค่าบริการ](docs/03-setup-and-services.md) และ [สถานะการพัฒนาล่าสุด](docs/02-work-log.md)
 
 รายการพัฒนาถัดไป: [แผนงานตามลำดับและเกณฑ์ตรวจรับ](docs/05-development-roadmap.md)

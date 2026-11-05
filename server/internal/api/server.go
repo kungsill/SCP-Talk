@@ -306,6 +306,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"maxUploadBytes":   s.Cfg.MaxUploadBytes,
 			"realtime":         s.Cfg.Role != "api",
 			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
+			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
 		})
 		return nil
 	})
@@ -395,9 +396,19 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/meetings/{id}/respond", s.respondMeeting)
 		private("POST /api/v1/meetings/{id}/cancel", s.cancelMeeting)
 		private("POST /api/v1/meetings/{id}/video", s.createVideo)
+		private("POST /api/v1/meetings/{id}/join", s.joinMeeting)
+
+		public("POST /api/v1/auth/web/login", s.webLogin)
+		public("POST /api/v1/auth/web/refresh", s.webRefresh)
+		public("POST /api/v1/auth/web/logout", s.webLogout)
+		public("POST /api/v1/auth/web/handoff", s.exchangeHandoff)
+		private("POST /api/v1/web-handoff", s.createHandoff)
 	}
 	if ws != nil {
 		mux.Handle("GET /ws", ws)
+	}
+	if s.Cfg.WebDir != "" && s.Cfg.Role != "realtime" {
+		mux.Handle("GET /", s.webHandler())
 	}
 	return s.logging(mux)
 }

@@ -35,6 +35,12 @@ type Config struct {
 	FCMProject       string
 	FCMCredentials   string
 	VideoURL         string
+	// Web-first meetings.
+	PublicURL     string // e.g. https://talk.example.org; used for links handed to apps
+	WebDir        string // built web client (web/dist); empty disables serving
+	LiveKitURL    string // wss://media.example.org (ws:// only for loopback)
+	LiveKitKey    string
+	LiveKitSecret string
 }
 
 // LoadDotEnv reads KEY=VALUE lines from path into the process environment.
@@ -172,5 +178,29 @@ func Load() (*Config, error) {
 	if c.Role != "all" && c.Broker != "postgres" {
 		return nil, fmt.Errorf("SCP_ROLE=%s (split API/realtime) requires the postgres broker", c.Role)
 	}
+	c.PublicURL = strings.TrimRight(env("SCP_PUBLIC_URL", ""), "/")
+	c.WebDir = env("SCP_WEB_DIR", "")
+	c.LiveKitURL = strings.TrimRight(env("SCP_LIVEKIT_URL", ""), "/")
+	c.LiveKitKey = env("SCP_LIVEKIT_KEY", "")
+	c.LiveKitSecret = env("SCP_LIVEKIT_SECRET", "")
+	if c.PublicURL != "" {
+		u, e := url.Parse(c.PublicURL)
+		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+			return nil, fmt.Errorf("SCP_PUBLIC_URL must be https (http only for localhost)")
+		}
+	}
+	if c.LiveKitURL != "" || c.LiveKitKey != "" || c.LiveKitSecret != "" {
+		u, e := url.Parse(c.LiveKitURL)
+		if e != nil || u.Host == "" || u.User != nil || (u.Scheme != "wss" && !(u.Scheme == "ws" && isLoopback(u.Hostname()))) {
+			return nil, fmt.Errorf("SCP_LIVEKIT_URL must be wss:// (ws:// only for localhost)")
+		}
+		if c.LiveKitKey == "" || len(c.LiveKitSecret) < 32 {
+			return nil, fmt.Errorf("SCP_LIVEKIT_KEY and SCP_LIVEKIT_SECRET (32+ characters) must be set with SCP_LIVEKIT_URL")
+		}
+	}
 	return c, nil
+}
+
+func isLoopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }

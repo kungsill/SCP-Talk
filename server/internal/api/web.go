@@ -1,0 +1,61 @@
+package api
+
+import (
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// webCSP limits the page to its own scripts and to the configured media server.
+func (s *Server) webCSP() string {
+	connect := "'self'"
+	if u, err := url.Parse(s.Cfg.LiveKitURL); err == nil && u.Host != "" {
+		httpScheme := "https"
+		if u.Scheme == "ws" {
+			httpScheme = "http"
+		}
+		connect += " " + u.Scheme + "://" + u.Host + " " + httpScheme + "://" + u.Host
+	}
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+		"media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:; connect-src " + connect +
+		"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+}
+
+// webHandler serves the built web client with an index.html fallback for
+// client-side routes. API paths never fall through to the page.
+func (s *Server) webHandler() http.Handler {
+	root, _ := filepath.Abs(s.Cfg.WebDir)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := path.Clean("/" + r.URL.Path)
+		if strings.HasPrefix(p, "/api/") || p == "/api" || p == "/ws" {
+			s.fail(w, r, errNotFound)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", s.webCSP())
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		file := ""
+		if p != "/" && !strings.Contains(p, "/.") {
+			candidate := filepath.Join(root, filepath.FromSlash(p))
+			if fi, err := os.Stat(candidate); err == nil && fi.Mode().IsRegular() && strings.HasPrefix(candidate, root+string(filepath.Separator)) {
+				file = candidate
+			}
+		}
+		if file == "" {
+			// Unknown asset files are real 404s; everything else is a page route.
+			if strings.HasPrefix(p, "/assets/") || path.Ext(p) != "" {
+				http.NotFound(w, r)
+				return
+			}
+			file = filepath.Join(root, "index.html")
+		}
+		if strings.HasPrefix(p, "/assets/") {
+			h.Set("Cache-Control", "public, max-age=31536000, immutable") // content-hashed names
+		}
+		http.ServeFile(w, r, file)
+	})
+}
