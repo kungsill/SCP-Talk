@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
 import { api, errorMessage, logout, type Org } from '../lib/api';
 import { prefs, useSession } from '../lib/session';
 
@@ -120,6 +120,12 @@ export function Layout() {
           </select>
         )}
         {orgs && orgs.length === 1 && <span className="org-name">{org?.name}</span>}
+        {orgs && orgs.length > 0 && (
+          <nav className="nav">
+            <NavLink to="/meetings">การประชุม</NavLink>
+            <NavLink to="/org">องค์กร</NavLink>
+          </nav>
+        )}
         <span className="spacer" />
         <span className="user" title={user?.email}>
           {user?.displayName}

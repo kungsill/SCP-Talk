@@ -65,6 +65,11 @@ export function MeetingsPage() {
         <div className="card empty">
           <p>ยังไม่มีการประชุมในช่วงนี้</p>
           <p className="muted">กด "ประชุมทันที" เพื่อเปิดห้องและเชิญเพื่อนร่วมงาน</p>
+          {org && org.memberCount <= 1 && (
+            <p>
+              องค์กรยังมีคุณคนเดียว <Link to="/org">ชวนเพื่อนร่วมงานด้วยรหัสเชิญ</Link>
+            </p>
+          )}
         </div>
       )}
       <Section title="เข้าร่วมได้ตอนนี้" items={active} now={now} join />

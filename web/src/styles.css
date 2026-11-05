@@ -140,3 +140,12 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .tabs button.active { background: var(--brand); color: var(--brand-ink); }
 .onboarding { display: grid; gap: 1rem; max-width: 520px; width: 100%; margin: 0 auto; }
 .hint { margin-top: -0.6rem; }
+
+.nav { display: flex; gap: 0.25rem; }
+.nav a { color: var(--muted); padding: 0.35rem 0.75rem; border-radius: 8px; }
+.nav a.active { color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); font-weight: 600; }
+.invite h2 { margin-top: 0; }
+.invite-code { font-family: ui-monospace, Consolas, monospace; font-size: 2rem; letter-spacing: 0.2em; font-weight: 700; margin: 0.5rem 0; }
+.people.card { padding: 0.75rem 1rem; }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .nav { order: 3; width: 100%; } }

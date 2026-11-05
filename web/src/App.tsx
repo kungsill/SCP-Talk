@@ -7,6 +7,7 @@ import { HandoffPage } from './pages/HandoffPage';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { MeetingFormPage } from './pages/MeetingFormPage';
 import { MeetingDetailPage } from './pages/MeetingDetailPage';
+import { OrgPage } from './pages/OrgPage';
 // The media SDK is large; load it only when entering a room.
 const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
 
@@ -45,6 +46,7 @@ export function App() {
         <Route path="/meetings/new" element={<MeetingFormPage />} />
         <Route path="/meetings/:id" element={<MeetingDetailPage />} />
         <Route path="/meetings/:id/edit" element={<MeetingFormPage />} />
+        <Route path="/org" element={<OrgPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

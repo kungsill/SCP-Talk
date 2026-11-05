@@ -238,12 +238,12 @@ test('sign up on the website, create an organization, colleague joins by invite 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'การประชุม' })).toBeVisible();
 
-  const orgs = await page.evaluate(async () => {
-    const r = await fetch('/api/v1/auth/web/refresh', { method: 'POST', headers: { 'X-SCP-Web': '1' } });
-    const { accessToken } = await r.json();
-    return (await fetch('/api/v1/orgs', { headers: { Authorization: 'Bearer ' + accessToken } })).json();
-  });
-  const invite = orgs[0].inviteCode as string;
+  await expect(page.getByText('องค์กรยังมีคุณคนเดียว')).toBeVisible();
+  await page.getByRole('link', { name: 'องค์กร', exact: true }).click();
+  const invite = (await page.getByLabel('รหัสเชิญ').textContent())!.trim();
+  expect(invite).toMatch(/^[A-Z0-9]{6,}$/);
+  await expect(page.locator('.people li')).toHaveCount(1);
+  await shot(page, '10-org');
 
   const colleague = await (await browser.newContext()).newPage();
   await colleague.goto('/login?mode=register');

@@ -14,6 +14,7 @@ export interface Org {
   name: string;
   myRole: string;
   memberCount: number;
+  inviteCode?: string; // admins and owners only
 }
 
 export interface Member {
@@ -208,6 +209,8 @@ export const api = {
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),
   createOrg: (name: string) => request<Org>('POST', '/api/v1/orgs', { name }),
   joinOrg: (inviteCode: string) => request<Org>('POST', '/api/v1/orgs/join', { inviteCode }),
+  org: (id: string) => request<Org>('GET', `/api/v1/orgs/${encodeURIComponent(id)}`),
+  rotateInvite: (id: string) => request<Org>('POST', `/api/v1/orgs/${encodeURIComponent(id)}/invite-code`),
   members: (orgId: string) => request<Member[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/members`),
   meetings: (from: number, to: number) => request<Meeting[]>('GET', `/api/v1/meetings?from=${from}&to=${to}`),
   meeting: (id: string) => request<Meeting>('GET', `/api/v1/meetings/${encodeURIComponent(id)}`),
