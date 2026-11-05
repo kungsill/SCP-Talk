@@ -454,6 +454,12 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		public("GET /api/v1/drive-links/{token}", s.publicLink)
 
 		private("GET /api/v1/docs", s.listDocs)
+		private("GET /api/v1/forms", s.listForms)
+		private("POST /api/v1/forms", s.createForm)
+		private("GET /api/v1/forms/{id}", s.getForm)
+		private("PUT /api/v1/forms/{id}", s.updateForm)
+		private("POST /api/v1/forms/{id}/responses", s.submitForm)
+		private("GET /api/v1/forms/{id}/responses", s.formResponses)
 		private("POST /api/v1/docs", s.createDoc)
 		private("GET /api/v1/docs/{id}", s.getDoc)
 		private("PATCH /api/v1/docs/{id}", s.updateDoc)

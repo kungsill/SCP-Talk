@@ -129,6 +129,7 @@ export function Layout() {
             <NavLink to="/drive">ไฟล์</NavLink>
             <NavLink to="/docs">เอกสาร</NavLink>
             <NavLink to="/wiki">คลังความรู้</NavLink>
+            <NavLink to="/forms">ฟอร์ม</NavLink>
             <NavLink to="/approvals">อนุมัติ</NavLink>
             <NavLink to="/attendance">ลงเวลา</NavLink>
             <NavLink to="/meetings">การประชุม</NavLink>
