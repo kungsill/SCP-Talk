@@ -16,70 +16,43 @@ func (s *Server) listOrgFiles(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	term := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(q)) + "%"
-	rows, err := s.DB.Query(r.Context(), `SELECT id,name,mime,size,uploader_id,created_at FROM files WHERE org_id = ? AND deleted_at IS NULL AND LOWER(name) LIKE ? ESCAPE '!' ORDER BY created_at DESC,id LIMIT 500`, org, term)
+	rows, err := s.DB.Query(r.Context(), `SELECT id,name,mime,size,uploader_id,created_at,COALESCE(folder_id,'') FROM files WHERE org_id = ? AND deleted_at IS NULL AND LOWER(name) LIKE ? ESCAPE '!' ORDER BY created_at DESC,id LIMIT 500`, org, term)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	out := []map[string]any{}
+	type row struct {
+		m      map[string]any
+		folder string
+	}
+	var all []row
 	for rows.Next() {
-		var id, name, mime, uploader string
+		var id, name, mime, uploader, folder string
 		var size, created int64
-		if err := rows.Scan(&id, &name, &mime, &size, &uploader, &created); err != nil {
+		if err := rows.Scan(&id, &name, &mime, &size, &uploader, &created, &folder); err != nil {
+			rows.Close()
 			return err
 		}
-		out = append(out, map[string]any{"id": id, "name": name, "mime": mime, "size": size, "uploaderId": uploader, "createdAt": created})
+		all = append(all, row{map[string]any{"id": id, "name": name, "mime": mime, "size": size, "uploaderId": uploader, "createdAt": created}, folder})
 	}
-	if err := rows.Err(); err != nil {
-		return err
+	rows.Close()
+	// Older clients list Drive flat: only files whose folder the caller may see.
+	out := []map[string]any{}
+	roles := map[string]string{}
+	for _, x := range all {
+		role, ok := roles[x.folder]
+		if !ok {
+			if role, err = s.driveRole(r.Context(), s.DB, org, userID(r), x.folder); err != nil {
+				return err
+			}
+			roles[x.folder] = role
+		}
+		if role != "" {
+			out = append(out, x.m)
+		}
 	}
 	writeJSON(w, 200, out)
 	return nil
 }
-func (s *Server) editOrgFile(w http.ResponseWriter, r *http.Request) error {
-	f, err := s.authorizeFile(r)
-	if err != nil {
-		return err
-	}
-	if !f.OrgID.Valid {
-		return badRequest("ใช้ได้เฉพาะไฟล์องค์กร")
-	}
-	role, err := orgRole(r.Context(), s.DB, f.OrgID.String, userID(r))
-	if err != nil {
-		return err
-	}
-	if f.Uploader != userID(r) && roleRank[role] < roleRank["admin"] {
-		return errForbidden
-	}
-	if r.Method == "DELETE" {
-		_, err = s.DB.Exec(r.Context(), `UPDATE files SET deleted_at = ? WHERE id = ?`, now(), f.ID)
-		if err != nil {
-			return err
-		}
-		s.removeStoredFile(r.Context(), f.ID)
-		s.audit(r.Context(), s.DB, r, f.OrgID.String, "drive.delete", f.ID, f.Name)
-		w.WriteHeader(204)
-		return nil
-	}
-	var in struct {
-		Name string `json:"name"`
-	}
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	name := sanitizeFilename(in.Name)
-	if strings.TrimSpace(in.Name) == "" {
-		return badRequest("กรุณาระบุชื่อไฟล์")
-	}
-	_, err = s.DB.Exec(r.Context(), `UPDATE files SET name = ? WHERE id = ?`, name, f.ID)
-	if err != nil {
-		return err
-	}
-	s.audit(r.Context(), s.DB, r, f.OrgID.String, "drive.rename", f.ID, name)
-	w.WriteHeader(204)
-	return nil
-}
-
 type calendarEvent struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"scptalk/server/internal/db"
 	"strings"
 	"time"
 )
@@ -36,20 +37,45 @@ func sanitizeFilename(name string) string {
 	return clip(name, 200)
 }
 
-// uploadFile: POST /api/v1/files?conversationId=...  multipart field "file".
+// uploadFile: POST /api/v1/files?conversationId=... | ?orgId=...&folderId=... |
+// ?replace=<fileId> (new version of a Drive file). Multipart field "file".
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	convID := r.URL.Query().Get("conversationId")
 	orgID := r.URL.Query().Get("orgId")
+	folderID := r.URL.Query().Get("folderId")
+	replace := r.URL.Query().Get("replace")
 	ctx := r.Context()
-	if orgID != "" {
+	switch {
+	case replace != "":
+		if convID != "" || orgID != "" {
+			return badRequest("ระบุไฟล์ที่จะแทนที่อย่างเดียว")
+		}
+		f, folder, role, _, err := s.orgFileAccess(r, replace)
+		if err != nil {
+			return err
+		}
+		if driveRank[role] < driveRank["editor"] || f.Deleted {
+			return errf(403, "forbidden", "ไม่มีสิทธิ์อัปโหลดรุ่นใหม่")
+		}
+		orgID, folderID = f.OrgID.String, folder
+	case orgID != "":
 		if convID != "" {
 			return badRequest("เลือกห้องแชตหรือองค์กรอย่างใดอย่างหนึ่ง")
 		}
 		if _, err := s.requireOrg(r, orgID, "member"); err != nil {
 			return err
 		}
-	} else if _, _, err := convMembership(ctx, s.DB, convID, userID(r)); err != nil {
-		return err
+		role, err := s.driveRole(ctx, s.DB, orgID, userID(r), folderID)
+		if err != nil {
+			return err
+		}
+		if driveRank[role] < driveRank["editor"] {
+			return errf(403, "forbidden", "ไม่มีสิทธิ์อัปโหลดไฟล์ในโฟลเดอร์นี้")
+		}
+	default:
+		if _, _, err := convMembership(ctx, s.DB, convID, userID(r)); err != nil {
+			return err
+		}
 	}
 	if convID != "" {
 		var secret bool
@@ -143,15 +169,37 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	if i := strings.Index(ctype, ";"); i > 0 {
 		ctype = ctype[:i]
 	}
-	var conv, org any
+	sum := hex.EncodeToString(h.Sum(nil))
+	if replace != "" {
+		err := s.DB.InTx(ctx, func(tx *db.Tx) error {
+			cur, err := archiveCurrent(ctx, tx, replace)
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE files SET name = ?, mime = ?, size = ?, sha256 = ?, storage_key = ?, version_no = ?, updated_at = ? WHERE id = ?`,
+				name, ctype, size, sum, key, cur+1, now(), replace)
+			return err
+		})
+		if err != nil {
+			os.Remove(dst)
+			return err
+		}
+		s.audit(ctx, s.DB, r, orgID, "drive.version", replace, name)
+		writeJSON(w, 201, fileDTO{ID: replace, Name: name, Mime: ctype, Size: size})
+		return nil
+	}
+	var conv, org, folder any
 	if convID != "" {
 		conv = convID
 	}
 	if orgID != "" {
 		org = orgID
+		if folderID != "" {
+			folder = folderID
+		}
 	}
-	if _, err := s.DB.Exec(ctx, `INSERT INTO files (id, uploader_id, conversation_id, name, mime, size, sha256, storage_key, created_at, org_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, userID(r), conv, name, ctype, size, hex.EncodeToString(h.Sum(nil)), key, now(), org); err != nil {
+	if _, err := s.DB.Exec(ctx, `INSERT INTO files (id, uploader_id, conversation_id, name, mime, size, sha256, storage_key, created_at, org_id, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID(r), conv, name, ctype, size, sum, key, now(), org, folder); err != nil {
 		os.Remove(dst)
 		return err
 	}
@@ -189,8 +237,16 @@ func (s *Server) authorizeFile(r *http.Request) (*storedFile, error) {
 		return nil, errf(410, "gone", "ไฟล์หมดอายุ")
 	}
 	if f.OrgID.Valid {
-		if _, err := s.requireOrg(r, f.OrgID.String, "member"); err != nil {
+		var folder sql.NullString
+		if err := s.DB.QueryRow(ctx, `SELECT folder_id FROM files WHERE id = ?`, f.ID).Scan(&folder); err != nil {
 			return nil, err
+		}
+		role, _, err := s.fileRole(ctx, s.DB, f.OrgID.String, folder.String, f.Uploader, userID(r))
+		if err != nil {
+			return nil, err
+		}
+		if role == "" {
+			return nil, errNotFound
 		}
 		return f, nil
 	}

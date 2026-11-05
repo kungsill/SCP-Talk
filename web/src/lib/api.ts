@@ -518,6 +518,78 @@ export const tasks = {
   comment: (id: string, body: string) => request<Task>('POST', `/api/v1/tasks/${encodeURIComponent(id)}/comments`, { body }),
 };
 
+// ---------- drive ----------
+
+export type DriveRole = '' | 'viewer' | 'editor' | 'manager';
+
+export interface DriveFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  restricted: boolean;
+  createdBy: string;
+  updatedAt: number;
+  role: DriveRole;
+}
+
+export interface DriveFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  folderId: string | null;
+  uploaderId: string;
+  uploaderName: string;
+  createdAt: number;
+  updatedAt: number;
+  versionNo: number;
+  role: DriveRole;
+  canDelete: boolean;
+}
+
+export interface DriveListing {
+  role: DriveRole;
+  folder?: { id: string; name: string; restricted: boolean; parentId: string | null };
+  path: { id: string; name: string }[];
+  folders: DriveFolder[];
+  files: DriveFile[];
+}
+
+export interface AclEntry {
+  principalType: 'org' | 'department' | 'user';
+  principalId: string;
+  role: 'viewer' | 'editor' | 'manager';
+  name?: string;
+}
+
+const dr = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}/drive`;
+
+export const drive = {
+  list: (orgId: string, folder = '', q = '') => request<DriveListing>('GET', `${dr(orgId)}?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent(q)}`),
+  createFolder: (orgId: string, name: string, parentId: string) => request<{ id: string }>('POST', dr(orgId) + '/folders', { name, parentId }),
+  updateFolder: (orgId: string, id: string, patch: { name?: string; parentId?: string }) => request<null>('PATCH', `${dr(orgId)}/folders/${encodeURIComponent(id)}`, patch),
+  deleteFolder: (orgId: string, id: string) => request<null>('DELETE', `${dr(orgId)}/folders/${encodeURIComponent(id)}`),
+  acl: (orgId: string, id: string) => request<{ restricted: boolean; entries: AclEntry[] }>('GET', `${dr(orgId)}/folders/${encodeURIComponent(id)}/acl`),
+  setAcl: (orgId: string, id: string, restricted: boolean, entries: AclEntry[]) =>
+    request<{ restricted: boolean; entries: AclEntry[] }>('PUT', `${dr(orgId)}/folders/${encodeURIComponent(id)}/acl`, { restricted, entries }),
+  trash: (orgId: string) => request<{ type: 'file' | 'folder'; id: string; name: string; deletedAt: number; deletedBy: string }[]>('GET', dr(orgId) + '/trash'),
+  restore: (orgId: string, type: string, id: string) => request<null>('POST', `${dr(orgId)}/trash/${type}/${encodeURIComponent(id)}`),
+  purge: (orgId: string, type: string, id: string) => request<null>('DELETE', `${dr(orgId)}/trash/${type}/${encodeURIComponent(id)}`),
+  updateFile: (id: string, patch: { name?: string; folderId?: string }) => request<null>('PATCH', `/api/v1/files/${encodeURIComponent(id)}`, patch),
+  deleteFile: (id: string) => request<null>('DELETE', `/api/v1/files/${encodeURIComponent(id)}`),
+  versions: (id: string) => request<{ id: string; versionNo: number; name: string; size: number; uploadedBy: string; createdAt: number }[]>('GET', `/api/v1/files/${encodeURIComponent(id)}/versions`),
+  restoreVersion: (id: string, vid: string) => request<null>('POST', `/api/v1/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(vid)}/restore`),
+  links: (id: string) => request<{ id: string; createdBy: string; createdAt: number; expiresAt: number; active: boolean; downloads: number }[]>('GET', `/api/v1/files/${encodeURIComponent(id)}/links`),
+  createLink: (id: string, expiresInDays: number) => request<{ id: string; path: string; url?: string; expiresAt: number }>('POST', `/api/v1/files/${encodeURIComponent(id)}/links`, { expiresInDays }),
+  revokeLink: (id: string, lid: string) => request<null>('DELETE', `/api/v1/files/${encodeURIComponent(id)}/links/${encodeURIComponent(lid)}`),
+  departments: (orgId: string) => request<{ id: string; name: string }[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`),
+  async upload(query: string, file: File): Promise<FileInfo> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return (await parse(await authedFetch(`/api/v1/files?${query}`, { method: 'POST', body: form }))) as FileInfo;
+  },
+};
+
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),

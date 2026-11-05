@@ -483,6 +483,9 @@ func (s *Server) sendReminders(ctx context.Context) {
 	}
 }
 
+// RunCleanupOnce runs one maintenance pass (tests and ops tooling).
+func (s *Server) RunCleanupOnce(ctx context.Context) { s.cleanup(ctx) }
+
 func (s *Server) cleanup(ctx context.Context) {
 	cut := time.Now().Add(-7 * 24 * time.Hour).UnixMilli()
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)`, now(), cut)
@@ -510,5 +513,6 @@ func (s *Server) cleanup(ctx context.Context) {
 	_, _ = s.DB.Exec(ctx, `DELETE FROM qr_logins WHERE expires_at < ?`, now())
 	_, _ = s.DB.Exec(ctx, `DELETE FROM web_handoffs WHERE expires_at < ?`, now())
 	s.pruneMediaEvents(ctx)
+	s.purgeOldTrash(ctx)
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sms_challenges WHERE expires_at < ?`, now())
 }
