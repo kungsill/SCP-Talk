@@ -113,3 +113,11 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - พบ ACL ของสำรองเดิมไม่ให้สิทธิ์อ่าน แก้แล้วตรวจ SHA256/กู้ลงฐานชั่วคราวผ่านครบ 23 ตาราง; เพิ่ม snapshot ใหม่ 20261105-094523 และทดสอบ ACL/กู้คืนผ่าน
 - เตรียม LiveKit config/Caddyfile/ขั้นตอนตรวจรับภายนอก ยังไม่มี public server/domain/certificate จริงและยังไม่ผ่าน TURN/TLS ข้ามเครือข่าย
 - รายงานและผลตัวเลขอัปเดตใน docs/06-phase0-results.md และ phase0-*-results.json; ยังรอโทรศัพท์จริงสำหรับตรวจเสียง/กล้อง
+
+## กู้ตัวจำลองระหว่างตรวจ Android แชร์จอ (5 พฤศจิกายน 2569)
+
+- พบ System UI ANR ที่ single-app screen-share picker; AVD RAM 2 GB เหลือ available ประมาณ 240 MB และ load ประมาณ 60
+- เปิด AVD เดิมแบบ cold boot ด้วย RAM 4 GB / 4 cores ใช้ userdata disk เดิม ไม่แก้ OS trust/privacy settings; หลังบูต available ประมาณ 2.9 GB และเชื่อมต่อห้องได้อีกครั้ง
+- หลังแอปทำงาน available ยังประมาณ 2.2 GB และ load ลดเหลือประมาณ 0.56 เตรียมให้ผู้ใช้เลือก Share entire screen ผ่าน Android consent เอง
+- ผู้ใช้ยืนยันว่ายังไม่มีโทรศัพท์จริง และยังไม่มี media server/domain ภายนอก ให้ใช้ชุดตั้งค่าที่เตรียมไว้ก่อน สองรายการนี้ยังไม่ผ่านตรวจรับจริง
+- Android → Windows ยังรอ publication/decoded frames/stop ที่ตรวจได้จริง ไม่นับคำตอบในแชตแทนหลักฐานการส่งสื่อ
