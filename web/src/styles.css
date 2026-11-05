@@ -149,3 +149,8 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .people.card { padding: 0.75rem 1rem; }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .nav { order: 3; width: 100%; } }
+
+/* The room is always dark: inputs there (chat, settings) need light text,
+   overriding the light-page input colours above. */
+.meet input, .meet textarea, .meet select { color: #f1f1f1; background: #2a2a2a; border-color: #444; }
+.meet input::placeholder, .meet textarea::placeholder { color: #9a9a9a; }

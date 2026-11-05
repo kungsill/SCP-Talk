@@ -116,6 +116,26 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
   await shot(a, '2-room');
   console.log('frames alice<-bob', await remoteFrames(a), 'bob<-alice', await remoteFrames(b));
 
+  // In-room chat: typed text is readable (light on dark) and reaches the other side.
+  await bar(a).getByRole('button', { name: 'Chat' }).click();
+  const chatInput = a.locator('.lk-chat-form input, .lk-chat-form textarea').first();
+  await chatInput.fill('สวัสดี ทดสอบแชต');
+  const contrast = await chatInput.evaluate((el) => {
+    const lum = (c: string) => {
+      const [r, g, b] = (c.match(/\d+(\.\d+)?/g) ?? ['0', '0', '0']).slice(0, 3).map(Number);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const st = getComputedStyle(el);
+    return lum(st.color) - lum(st.backgroundColor);
+  });
+  expect(contrast).toBeGreaterThan(120);
+  await chatInput.press('Enter');
+  await bar(b).getByRole('button', { name: 'Chat' }).click();
+  await expect(b.locator('.lk-chat-messages')).toContainText('สวัสดี ทดสอบแชต', { timeout: 15_000 });
+  await shot(a, '11-chat');
+  await bar(a).getByRole('button', { name: 'Chat' }).click();
+  await bar(b).getByRole('button', { name: 'Chat' }).click();
+
   // Optional long run (W5 acceptance): SOAK_MINUTES=15 npx playwright test
   const soak = Number(process.env.SOAK_MINUTES ?? 0);
   for (let minute = 1; minute <= soak; minute++) {
