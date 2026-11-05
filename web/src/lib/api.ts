@@ -482,6 +482,42 @@ export const attendance = {
   correct: (orgId: string, c: { date: string; kind: 'in' | 'out'; time: string; reason: string }) => request<Approval>('POST', att(orgId) + '/corrections', c),
 };
 
+// ---------- tasks (OA) ----------
+
+export type TaskStatus = 'todo' | 'doing' | 'done' | 'cancelled';
+export type TaskPriority = 'normal' | 'high' | 'urgent';
+
+export interface Task {
+  id: string;
+  orgId: string;
+  title: string;
+  description: string;
+  creatorId: string;
+  creatorName: string;
+  assigneeId: string;
+  assigneeName: string;
+  dueAt: number | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  sourceConversationId: string | null;
+  sourceMessageId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  completedAt: number | null;
+  overdue: boolean;
+  comments?: { id: string; userId: string; userName: string; body: string; createdAt: number }[];
+}
+
+export const tasks = {
+  list: (orgId: string, view: string, status: string) => request<Task[]>('GET', `/api/v1/tasks?orgId=${encodeURIComponent(orgId)}&view=${view}&status=${status}`),
+  get: (id: string) => request<Task>('GET', `/api/v1/tasks/${encodeURIComponent(id)}`),
+  create: (t: { orgId: string; title: string; description?: string; assigneeId?: string; dueAt?: number | null; priority?: TaskPriority; messageId?: string }) =>
+    request<Task>('POST', '/api/v1/tasks', t),
+  update: (id: string, patch: Partial<Pick<Task, 'title' | 'description' | 'assigneeId' | 'priority' | 'status'>> & { dueAt?: number; clearDue?: boolean }) =>
+    request<Task>('PATCH', `/api/v1/tasks/${encodeURIComponent(id)}`, patch),
+  comment: (id: string, body: string) => request<Task>('POST', `/api/v1/tasks/${encodeURIComponent(id)}/comments`, { body }),
+};
+
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),

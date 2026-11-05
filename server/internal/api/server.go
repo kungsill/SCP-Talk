@@ -430,6 +430,12 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/orgs/{id}/attendance/me", s.myAttendance)
 		private("GET /api/v1/orgs/{id}/attendance/report", s.attendanceReport)
 		private("POST /api/v1/orgs/{id}/attendance/corrections", s.requestCorrection)
+
+		private("GET /api/v1/tasks", s.listTasks)
+		private("POST /api/v1/tasks", s.createTask)
+		private("GET /api/v1/tasks/{id}", s.getTask)
+		private("PATCH /api/v1/tasks/{id}", s.updateTask)
+		private("POST /api/v1/tasks/{id}/comments", s.commentTask)
 		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)

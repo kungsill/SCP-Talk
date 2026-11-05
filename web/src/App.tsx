@@ -11,6 +11,7 @@ import { OrgPage } from './pages/OrgPage';
 import { ChatsPage } from './pages/ChatsPage';
 import { ContactsPage } from './pages/ContactsPage';
 import { AttendancePage } from './pages/AttendancePage';
+import { TasksPage } from './pages/TasksPage';
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
 const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
@@ -51,6 +52,7 @@ export function App() {
         <Route path="/contacts" element={<ContactsPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/attendance" element={<AttendancePage />} />
+        <Route path="/tasks" element={<TasksPage />} />
         <Route path="/approvals/templates" element={<ApprovalTemplatesPage />} />
         <Route path="/approvals/new/:tid" element={<NewApprovalPage />} />
         <Route path="/approvals/:id" element={<ApprovalDetailPage />} />

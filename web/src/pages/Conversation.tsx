@@ -5,6 +5,7 @@ import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
+import { TaskForm } from './TasksPage';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
 const RECALL_WINDOW = 24 * 60 * 60_000; // server default SCP_RECALL_WINDOW
@@ -23,6 +24,7 @@ type Overlay =
   | { kind: 'forward'; msg: Message }
   | { kind: 'reads'; msg: Message }
   | { kind: 'ding'; msg: Message }
+  | { kind: 'task'; msg: Message }
   | { kind: 'info' };
 
 export function ConversationView({ id, conversations, onChanged }: { id: string; conversations: Conversation[]; onChanged: () => void }) {
@@ -239,6 +241,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 }}
                 onReads={() => setOverlay({ kind: 'reads', msg: m })}
                 onDing={() => setOverlay({ kind: 'ding', msg: m })}
+                onTask={() => setOverlay({ kind: 'task', msg: m })}
               />
             </div>
           );
@@ -276,6 +279,22 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       {overlay.kind === 'forward' && <ForwardDialog msg={overlay.msg} conversations={conversations} onClose={() => setOverlay({ kind: 'none' })} onError={setError} />}
       {overlay.kind === 'reads' && <ReadsDialog msg={overlay.msg} onClose={() => setOverlay({ kind: 'none' })} />}
       {overlay.kind === 'ding' && <DingDialog msg={overlay.msg} onClose={() => setOverlay({ kind: 'none' })} />}
+      {overlay.kind === 'task' && (conv?.orgId ?? org?.id) && (
+        <Dialog title="สร้างงานจากข้อความ" onClose={() => setOverlay({ kind: 'none' })}>
+          <TaskForm
+            orgId={(conv?.orgId ?? org?.id)!}
+            messageId={overlay.msg.id}
+            initial={{ title: preview(overlay.msg).slice(0, 80) }}
+            onCancel={() => setOverlay({ kind: 'none' })}
+            onDone={(t) => {
+              setOverlay({ kind: 'none' });
+              void run(() =>
+                chat.send(id, { body: `📋 สร้างงาน "${t.title}" มอบให้ ${t.assigneeName}${t.dueAt ? ' กำหนด ' + formatDate(t.dueAt) + ' ' + formatTime(t.dueAt) : ''}`, clientMsgId: uuid() }).then((m) => merge([m])),
+              );
+            }}
+          />
+        </Dialog>
+      )}
       {overlay.kind === 'info' && conv && (
         <InfoPanel
           conv={conv}
@@ -310,6 +329,7 @@ interface RowProps {
   onRecall: () => void;
   onReads: () => void;
   onDing: () => void;
+  onTask: () => void;
 }
 
 function MessageRow(p: RowProps) {
@@ -373,6 +393,11 @@ function MessageRow(p: RowProps) {
                 {!p.secret && (
                   <button role="menuitem" onClick={act(p.onForward)}>
                     ส่งต่อ
+                  </button>
+                )}
+                {!p.secret && (
+                  <button role="menuitem" onClick={act(p.onTask)}>
+                    สร้างงาน
                   </button>
                 )}
                 {!encrypted && m.type === 'text' && (

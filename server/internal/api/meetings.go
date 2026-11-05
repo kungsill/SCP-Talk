@@ -434,6 +434,7 @@ func (s *Server) RunScheduler(ctx context.Context) {
 	cleanupEvery := 0
 	for {
 		s.sendReminders(ctx)
+		s.taskReminders(ctx)
 		if cleanupEvery%120 == 0 { // ~hourly
 			s.cleanup(ctx)
 		}

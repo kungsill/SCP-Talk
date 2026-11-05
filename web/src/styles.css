@@ -349,3 +349,15 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .att-table td.bad { color: var(--danger); font-weight: 600; }
 .row-form.wrap { flex-wrap: wrap; }
 .nav { flex-wrap: wrap; }
+
+/* Tasks */
+.tabs-row .spacer { flex: 1; }
+.tabs-row select { width: auto; margin: 0.25rem 0; }
+.link-like { font: inherit; background: none; border: 0; text-align: left; cursor: pointer; padding: 0; color: var(--text); }
+.task-row.overdue { border-left: 4px solid var(--danger); }
+.prio { font-size: 0.72rem; padding: 0 0.4rem; border-radius: 4px; color: #fff; vertical-align: 1px; }
+.prio.high { background: var(--warn); }
+.prio.urgent { background: var(--danger); }
+.task-detail { width: min(560px, 100%); }
+.dialog .values { grid-template-columns: max-content 1fr; }
+.dialog .values select, .dialog .values input { width: auto; max-width: 100%; }

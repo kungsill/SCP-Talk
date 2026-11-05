@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { api, errorMessage, tasks, type Member, type Task, type TaskPriority, type TaskStatus } from '../lib/api';
+import { subscribe } from '../lib/realtime';
+import { useSession } from '../lib/session';
+import { formatDate, formatTime, fromLocalInput, toLocalInput } from '../lib/time';
+import { useOrg } from './Layout';
+
+export const statusText: Record<TaskStatus, string> = { todo: 'ต้องทำ', doing: 'กำลังทำ', done: 'เสร็จแล้ว', cancelled: 'ยกเลิก' };
+const statusChip: Record<TaskStatus, string> = { todo: 'pending', doing: 'soon', done: 'accepted', cancelled: 'ended' };
+export const priorityText: Record<TaskPriority, string> = { normal: 'ปกติ', high: 'สำคัญ', urgent: 'ด่วน' };
+
+function useMembers(orgId?: string) {
+  const [m, setM] = useState<Member[]>([]);
+  useEffect(() => {
+    if (orgId) api.members(orgId).then(setM).catch(() => undefined);
+  }, [orgId]);
+  return m;
+}
+
+/** Task form used on the tasks page and from a chat message. */
+export function TaskForm({
+  orgId,
+  initial,
+  messageId,
+  onDone,
+  onCancel,
+}: {
+  orgId: string;
+  initial?: { title?: string; description?: string; assigneeId?: string };
+  messageId?: string;
+  onDone: (t: Task) => void;
+  onCancel: () => void;
+}) {
+  const { user } = useSession();
+  const members = useMembers(orgId);
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [assignee, setAssignee] = useState(initial?.assigneeId ?? user?.id ?? '');
+  const [due, setDue] = useState('');
+  const [priority, setPriority] = useState<TaskPriority>('normal');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const dueAt = due ? fromLocalInput(due) : null;
+      onDone(await tasks.create({ orgId, title: title.trim(), description: messageId && !description ? undefined : description, assigneeId: assignee, dueAt, priority, messageId }));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <label>
+        ชื่องาน
+        <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+      </label>
+      <label>
+        รายละเอียด
+        <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={messageId ? 'เว้นว่างเพื่อใช้ข้อความแชต' : ''} />
+      </label>
+      <div className="grid2">
+        <label>
+          ผู้รับผิดชอบ
+          <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {m.displayName}
+                {m.userId === user?.id ? ' (ฉัน)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          กำหนดส่ง
+          <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+        </label>
+      </div>
+      <label>
+        ความสำคัญ
+        <select value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
+          {Object.entries(priorityText).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn ghost" onClick={onCancel}>
+          ยกเลิก
+        </button>
+        <button className="btn primary" disabled={busy || !title.trim()}>
+          สร้างงาน
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function TasksPage() {
+  const { org } = useOrg();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') ?? 'assigned';
+  const status = params.get('status') ?? 'open';
+  const openId = params.get('open');
+  const [list, setList] = useState<Task[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const admin = org && (org.myRole === 'owner' || org.myRole === 'admin');
+
+  const load = useCallback(() => {
+    if (org)
+      tasks
+        .list(org.id, view, status)
+        .then(setList)
+        .catch((e) => setError(errorMessage(e)));
+  }, [org, view, status]);
+  useEffect(load, [load]);
+  useEffect(() => subscribe((ev) => ev.type === 'task.updated' && load()), [load]);
+  const set = (k: string, v: string | null) => {
+    const p = new URLSearchParams(params);
+    if (v === null) p.delete(k);
+    else p.set(k, v);
+    setParams(p);
+  };
+
+  if (!org) return null;
+  return (
+    <>
+      <div className="page-head">
+        <h1>งาน</h1>
+        <button className="btn primary" onClick={() => setCreating(true)}>
+          + งานใหม่
+        </button>
+      </div>
+      <div className="tabs-row" role="tablist">
+        {[
+          ['assigned', 'มอบให้ฉัน'],
+          ['created', 'ที่ฉันสั่ง'],
+          ...(admin ? [['all', 'ทั้งองค์กร']] : []),
+        ].map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'active' : ''} onClick={() => set('view', k)}>
+            {label}
+          </button>
+        ))}
+        <span className="spacer" />
+        <select aria-label="สถานะงาน" value={status} onChange={(e) => set('status', e.target.value)}>
+          <option value="open">ยังไม่เสร็จ</option>
+          <option value="closed">เสร็จ/ยกเลิก</option>
+          <option value="">ทั้งหมด</option>
+        </select>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {list && list.length === 0 && <div className="card empty muted">ไม่มีงาน</div>}
+      <ul className="list">
+        {list?.map((t) => (
+          <li key={t.id} className={'card row task-row' + (t.overdue ? ' overdue' : '')}>
+            <button className="row-main link-like" onClick={() => set('open', t.id)}>
+              <span className="row-title">
+                {t.priority !== 'normal' && <span className={'prio ' + t.priority}>{priorityText[t.priority]}</span>} {t.title}
+              </span>
+              <span className="muted small">
+                {view === 'assigned' ? `จาก ${t.creatorName}` : `ถึง ${t.assigneeName}`}
+                {t.dueAt && ` · กำหนด ${formatDate(t.dueAt)} ${formatTime(t.dueAt)}`}
+                {t.overdue && ' · เลยกำหนด'}
+              </span>
+            </button>
+            <span className={'chip ' + statusChip[t.status]}>{statusText[t.status]}</span>
+          </li>
+        ))}
+      </ul>
+      {creating && (
+        <div className="dialog-backdrop" onClick={() => setCreating(false)}>
+          <div className="dialog card" role="dialog" aria-label="งานใหม่" onClick={(e) => e.stopPropagation()}>
+            <h2>งานใหม่</h2>
+            <TaskForm
+              orgId={org.id}
+              onCancel={() => setCreating(false)}
+              onDone={(t) => {
+                setCreating(false);
+                load();
+                set('open', t.id);
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {openId && <TaskDetail id={openId} onClose={() => set('open', null)} onChanged={load} />}
+    </>
+  );
+}
+
+function TaskDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const { user } = useSession();
+  const { org } = useOrg();
+  const members = useMembers(org?.id);
+  const [t, setT] = useState<Task | null>(null);
+  const [comment, setComment] = useState('');
+  const [error, setError] = useState('');
+  const load = useCallback(() => tasks.get(id).then(setT).catch((e) => setError(errorMessage(e))), [id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => subscribe((ev) => ev.type === 'task.updated' && (ev.data as { taskId?: string })?.taskId === id && void load()), [id, load]);
+
+  async function run(fn: () => Promise<Task>) {
+    setError('');
+    try {
+      setT(await fn());
+      onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  const admin = org && (org.myRole === 'owner' || org.myRole === 'admin');
+  const canEdit = t && (t.creatorId === user?.id || admin);
+  const canStatus = t && (canEdit || t.assigneeId === user?.id);
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div className="dialog card task-detail" role="dialog" aria-label="รายละเอียดงาน" onClick={(e) => e.stopPropagation()}>
+        <header>
+          <h2>{t?.title ?? '…'}</h2>
+          <button className="btn ghost small" onClick={onClose} aria-label="ปิด">
+            ✕
+          </button>
+        </header>
+        {error && <p className="error">{error}</p>}
+        {t && (
+          <>
+            {t.description && <p className="pre">{t.description}</p>}
+            {t.sourceConversationId && (
+              <Link to={`/chats/${t.sourceConversationId}`} className="small">
+                ดูข้อความต้นทางในแชต
+              </Link>
+            )}
+            <dl className="values">
+              <div>
+                <dt>สั่งโดย</dt>
+                <dd>{t.creatorName}</dd>
+              </div>
+              <div>
+                <dt>ผู้รับผิดชอบ</dt>
+                <dd>
+                  {canEdit ? (
+                    <select aria-label="ผู้รับผิดชอบ" value={t.assigneeId} onChange={(e) => run(() => tasks.update(t.id, { assigneeId: e.target.value }))}>
+                      {members.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    t.assigneeName
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>กำหนดส่ง</dt>
+                <dd>
+                  {canEdit ? (
+                    <input
+                      type="datetime-local"
+                      aria-label="กำหนดส่ง"
+                      value={t.dueAt ? toLocalInput(t.dueAt) : ''}
+                      onChange={(e) => run(() => (e.target.value ? tasks.update(t.id, { dueAt: fromLocalInput(e.target.value) }) : tasks.update(t.id, { clearDue: true })))}
+                    />
+                  ) : t.dueAt ? (
+                    `${formatDate(t.dueAt)} ${formatTime(t.dueAt)}`
+                  ) : (
+                    '—'
+                  )}
+                  {t.overdue && <span className="chip small declined"> เลยกำหนด</span>}
+                </dd>
+              </div>
+              <div>
+                <dt>ความสำคัญ</dt>
+                <dd>{priorityText[t.priority]}</dd>
+              </div>
+            </dl>
+            {canStatus && (
+              <div className="actions wrap">
+                {(['todo', 'doing', 'done'] as TaskStatus[]).map((s) => (
+                  <button key={s} className={'btn small ' + (t.status === s ? 'primary' : '')} onClick={() => run(() => tasks.update(t.id, { status: s }))}>
+                    {statusText[s]}
+                  </button>
+                ))}
+                {canEdit && t.status !== 'cancelled' && (
+                  <button className="btn small danger" onClick={() => window.confirm('ยกเลิกงานนี้?') && run(() => tasks.update(t.id, { status: 'cancelled' }))}>
+                    ยกเลิกงาน
+                  </button>
+                )}
+              </div>
+            )}
+            <h3 className="section-title">ความคืบหน้าและความเห็น</h3>
+            <ul className="timeline">
+              {t.comments?.map((c) => (
+                <li key={c.id}>
+                  <span className="muted small">
+                    {formatDate(c.createdAt)} {formatTime(c.createdAt)}
+                  </span>{' '}
+                  {c.userName ? (
+                    <>
+                      <strong>{c.userName}</strong>: <span className="pre">{c.body}</span>
+                    </>
+                  ) : (
+                    <span className="muted">{c.body}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <form
+              className="row-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (comment.trim()) void run(() => tasks.comment(t.id, comment.trim())).then(() => setComment(''));
+              }}
+            >
+              <input placeholder="อัปเดตความคืบหน้า…" aria-label="เพิ่มความเห็นงาน" value={comment} onChange={(e) => setComment(e.target.value)} />
+              <button className="btn small" disabled={!comment.trim()}>
+                ส่ง
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
