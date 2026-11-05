@@ -306,3 +306,32 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .bell-item { display: grid; gap: 0.1rem; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 0.5rem; cursor: pointer; }
 .bell-item:hover { background: var(--bg); }
 .bell-item.unread-item { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+
+/* Approvals */
+.template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6rem; }
+.template-card { display: grid; gap: 0.2rem; color: var(--text); padding: 0.9rem; }
+.template-card:hover { border-color: var(--brand); }
+.template-icon { font-size: 1.6rem; }
+.tabs-row { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs-row button { font: inherit; border: 0; background: none; padding: 0.55rem 0.8rem; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs-row button.active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.req { color: var(--danger); }
+.people-picker { display: grid; gap: 0.4rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.chips .chip button { border: 0; background: none; cursor: pointer; color: inherit; font: inherit; padding: 0 0 0 0.25rem; }
+.steps-editor { display: grid; gap: 0.6rem; }
+.fixed-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.values { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0.75rem 0; }
+.values > div { display: contents; }
+.values dt { color: var(--muted); }
+.values dd { margin: 0; }
+.chain { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
+.chain > li.current { font-weight: 500; }
+.chain > li.current::marker { color: var(--brand); }
+.chain ul { list-style: none; padding: 0.2rem 0 0; margin: 0; display: grid; gap: 0.2rem; }
+.decision { display: grid; gap: 0.5rem; margin: 0.75rem 0; padding: 0.75rem; border: 1px solid var(--brand); border-radius: var(--radius); }
+.timeline { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.5rem; }
+.event-detail { margin: 0.15rem 0 0 0.5rem; padding-left: 0.5rem; border-left: 2px solid var(--border); }
+.icon-input { width: 4rem; text-align: center; }
+@media (max-width: 600px) { .values { grid-template-columns: 1fr; } .values dd { margin-bottom: 0.4rem; } }
+.row-form .btn { white-space: nowrap; }

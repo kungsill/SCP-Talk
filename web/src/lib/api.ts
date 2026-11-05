@@ -363,6 +363,72 @@ export const notifications = {
   readAll: () => request<null>('POST', '/api/v1/notifications/read-all'),
 };
 
+// ---------- approvals (OA) ----------
+
+export interface FormField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select';
+  required: boolean;
+  options?: string[];
+}
+
+export interface StepDef {
+  name: string;
+  mode: 'any' | 'all';
+  approverIds: string[];
+}
+
+export interface ApprovalTemplate {
+  id: string;
+  orgId: string;
+  name: string;
+  description: string;
+  icon: string;
+  fields: FormField[];
+  steps: StepDef[]; // empty: requester chooses approvers
+  cc: string[];
+  archived: boolean;
+}
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'returned' | 'withdrawn';
+
+export interface Approval {
+  id: string;
+  orgId: string;
+  templateId: string | null;
+  templateName: string;
+  requesterId: string;
+  requesterName: string;
+  title: string;
+  summary: string;
+  fields?: FormField[];
+  form?: Record<string, string>;
+  status: ApprovalStatus;
+  currentStep: number;
+  steps?: { index: number; name: string; mode: 'any' | 'all'; approvers: { userId: string; displayName: string; decision: string; comment: string; decidedAt: number | null }[] }[];
+  cc?: { userId: string; displayName: string }[];
+  events?: { actorId: string | null; actorName: string; action: string; detail: string; createdAt: number }[];
+  createdAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  myTurn: boolean;
+}
+
+export const approvals = {
+  templates: (orgId: string, all = false) => request<ApprovalTemplate[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/approval-templates${all ? '?all=1' : ''}`),
+  createTemplate: (orgId: string, t: Partial<ApprovalTemplate>) => request<ApprovalTemplate>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/approval-templates`, t),
+  updateTemplate: (id: string, t: Partial<ApprovalTemplate>) => request<ApprovalTemplate>('PUT', `/api/v1/approval-templates/${encodeURIComponent(id)}`, t),
+  list: (orgId: string, box: string) => request<Approval[]>('GET', `/api/v1/approvals?orgId=${encodeURIComponent(orgId)}&box=${box}`),
+  get: (id: string) => request<Approval>('GET', `/api/v1/approvals/${encodeURIComponent(id)}`),
+  create: (b: { templateId: string; form: Record<string, string>; steps?: StepDef[]; cc?: string[] }) => request<Approval>('POST', '/api/v1/approvals', b),
+  decide: (id: string, decision: 'approve' | 'reject' | 'return', comment: string) =>
+    request<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(id)}/decision`, { decision, comment }),
+  withdraw: (id: string) => request<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(id)}/withdraw`),
+  resubmit: (id: string, form: Record<string, string>) => request<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(id)}/resubmit`, { form }),
+  comment: (id: string, body: string) => request<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(id)}/comments`, { body }),
+};
+
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),

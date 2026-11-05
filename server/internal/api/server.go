@@ -411,6 +411,17 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/meetings/{id}/room", s.updateRoomSettings)
 		private("POST /api/v1/meetings/{id}/participants/{uid}/role", s.setCohost)
 		private("POST /api/v1/meetings/{id}/organizer", s.transferOrganizer)
+
+		private("GET /api/v1/orgs/{id}/approval-templates", s.listTemplates)
+		private("POST /api/v1/orgs/{id}/approval-templates", s.createTemplate)
+		private("PUT /api/v1/approval-templates/{tid}", s.updateTemplate)
+		private("GET /api/v1/approvals", s.listApprovals)
+		private("POST /api/v1/approvals", s.createApproval)
+		private("GET /api/v1/approvals/{id}", s.getApproval)
+		private("POST /api/v1/approvals/{id}/decision", s.decideApproval)
+		private("POST /api/v1/approvals/{id}/withdraw", s.withdrawApproval)
+		private("POST /api/v1/approvals/{id}/resubmit", s.resubmitApproval)
+		private("POST /api/v1/approvals/{id}/comments", s.commentApproval)
 		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)
