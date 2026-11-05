@@ -3,11 +3,9 @@ import {
   CarouselLayout,
   ConnectionStateToast,
   DisconnectButton,
-  FocusLayout,
   FocusLayoutContainer,
   GridLayout,
   MediaDeviceMenu,
-  ParticipantTile,
   RoomAudioRenderer,
   StartAudio,
   TrackToggle,
@@ -19,6 +17,7 @@ import {
 import { Track, type Participant } from 'livekit-client';
 import { api, errorMessage, type LobbyEntry, type Meeting, type RoomSettings } from '../lib/api';
 import { formatTime } from '../lib/time';
+import { Tile } from './Tile';
 
 type Panel = 'none' | 'chat' | 'people';
 
@@ -93,13 +92,13 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
           {screen ? (
             <FocusLayoutContainer>
               <CarouselLayout tracks={tracks.filter((t) => t !== screen)}>
-                <ParticipantTile />
+                <Tile />
               </CarouselLayout>
-              <FocusLayout trackRef={screen} />
+              <Tile trackRef={screen} />
             </FocusLayoutContainer>
           ) : (
             <GridLayout tracks={tracks}>
-              <ParticipantTile />
+              <Tile />
             </GridLayout>
           )}
         </div>

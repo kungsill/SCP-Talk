@@ -161,6 +161,19 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
   await expect(tiles(b, 'screen_share')).toHaveCount(1, { timeout: 30_000 });
   await expectFramesGrow(b, 'screen_share');
   await shot(b, '3-screen-share');
+  // The shared screen fits above the control bar, also on a wide desktop window.
+  await b.setViewportSize({ width: 1910, height: 900 });
+  const shared = b.locator('.lk-participant-tile[data-lk-source="screen_share"]');
+  await expect(shared).toContainText('จอที่แชร์');
+  await expect
+    .poll(async () => {
+      const t = await shared.boundingBox();
+      const c = await bar(b).boundingBox();
+      return t && c ? Math.round(c.y - (t.y + t.height)) : -1;
+    })
+    .toBeGreaterThanOrEqual(0);
+  await shot(b, '3b-screen-share-wide');
+  await b.setViewportSize({ width: 1280, height: 720 });
   console.log('screen frames bob<-alice', await remoteFrames(b, 'screen_share'));
   await bar(a).getByRole('button', { name: 'หยุดแชร์จอ', exact: true }).click();
   await expect(tiles(b, 'screen_share')).toHaveCount(0, { timeout: 15_000 });
@@ -253,12 +266,13 @@ test('sign up on the website, create an organization, colleague joins by invite 
   await shot(page, '9-onboarding');
   await page.getByLabel('ชื่อองค์กร เช่น โรงพยาบาลสีชมพู').fill('รพ.เว็บ ' + tag);
   await page.getByRole('button', { name: 'สร้างองค์กร' }).click();
-  await expect(page.getByRole('heading', { name: 'การประชุม' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'แชตใหม่' })).toBeVisible(); // home is chats
   await expect(page.locator('.org-name')).toHaveText('รพ.เว็บ ' + tag);
 
   // Session survives a reload through the cookie.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'การประชุม' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'แชตใหม่' })).toBeVisible();
+  await page.getByRole('link', { name: 'การประชุม', exact: true }).click();
 
   await expect(page.getByText('องค์กรยังมีคุณคนเดียว')).toBeVisible();
   await page.getByRole('link', { name: 'องค์กร', exact: true }).click();

@@ -235,6 +235,99 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
   return (await parse(resp)) as T;
 }
 
+/** A current access token (refreshed when close to expiry), e.g. for the WebSocket. */
+export async function freshAccessToken(): Promise<string | null> {
+  if (!accessToken || Date.now() > accessExpiresAt - 30_000) await refreshSession();
+  return accessToken;
+}
+
+/** Authenticated raw fetch for uploads and file downloads. */
+async function authedFetch(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const token = await freshAccessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const resp = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  if (resp.status === 401 && !retried && (await refreshSession())) return authedFetch(path, init, true);
+  return resp;
+}
+
+export interface FileInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  seq: number;
+  senderId: string | null;
+  senderName: string;
+  clientMsgId: string | null;
+  type: 'text' | 'image' | 'file' | 'system' | string;
+  body: string;
+  file: FileInfo | null;
+  replyTo: string | null;
+  createdAt: number;
+  recalled: boolean;
+  ding: boolean;
+  forwardedFrom: string;
+  expiresAt: number | null;
+}
+
+export interface ConversationMember {
+  userId: string;
+  displayName: string;
+  role: string;
+}
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group' | string;
+  orgId: string | null;
+  name: string;
+  peerId?: string;
+  lastSeq: number;
+  lastReadSeq: number;
+  unread: number;
+  muted: boolean;
+  myRole: string;
+  memberCount: number;
+  updatedAt: number;
+  lastMessage: Message | null;
+  members?: ConversationMember[];
+  secret: boolean;
+  retentionSeconds: number;
+}
+
+export const chat = {
+  list: () => request<Conversation[]>('GET', '/api/v1/conversations'),
+  get: (id: string) => request<Conversation>('GET', `/api/v1/conversations/${encodeURIComponent(id)}`),
+  messages: (id: string, opts: { before?: number; after?: number; limit?: number } = {}) => {
+    const q = new URLSearchParams({ limit: String(opts.limit ?? 50) });
+    if (opts.before) q.set('before', String(opts.before));
+    if (opts.after) q.set('after', String(opts.after));
+    return request<Message[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/messages?${q}`);
+  },
+  send: (id: string, m: { body?: string; type?: string; fileId?: string; clientMsgId: string }) =>
+    request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/messages`, { type: m.type ?? 'text', body: m.body ?? '', fileId: m.fileId, clientMsgId: m.clientMsgId }),
+  read: (id: string, seq: number) => request<null>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/read`, { seq }),
+  openDirect: (userId: string) => request<Conversation>('POST', '/api/v1/conversations/direct', { userId }),
+  createGroup: (orgId: string, name: string, memberIds: string[]) =>
+    request<Conversation>('POST', '/api/v1/conversations/group', { orgId, name, memberIds }),
+  async upload(conversationId: string, file: File): Promise<FileInfo> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return (await parse(await authedFetch(`/api/v1/files?conversationId=${encodeURIComponent(conversationId)}`, { method: 'POST', body: form }))) as FileInfo;
+  },
+  async fileBlob(id: string): Promise<Blob> {
+    const resp = await authedFetch(`/api/v1/files/${encodeURIComponent(id)}`);
+    if (!resp.ok) await parse(resp);
+    return resp.blob();
+  },
+};
+
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),

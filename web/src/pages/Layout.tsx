@@ -122,6 +122,7 @@ export function Layout() {
         {orgs && orgs.length === 1 && <span className="org-name">{org?.name}</span>}
         {orgs && orgs.length > 0 && (
           <nav className="nav">
+            <NavLink to="/chats">แชต</NavLink>
             <NavLink to="/meetings">การประชุม</NavLink>
             <NavLink to="/org">องค์กร</NavLink>
           </nav>

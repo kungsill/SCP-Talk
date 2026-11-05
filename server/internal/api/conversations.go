@@ -37,6 +37,8 @@ type messageDTO struct {
 	Ding           bool     `json:"ding"`
 	ForwardedFrom  string   `json:"forwardedFrom"`
 	ExpiresAt      *int64   `json:"expiresAt"`
+	EditedAt       *int64   `json:"editedAt"`
+	Mentions       []string `json:"mentions"` // user ids, or "all"
 }
 
 type convDTO struct {
@@ -66,7 +68,7 @@ type convMember struct {
 	Online      bool   `json:"online"`
 }
 
-const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at`
+const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions`
 const messageFrom = ` FROM messages m LEFT JOIN users u ON u.id = m.sender_id LEFT JOIN files f ON f.id = m.file_id `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -75,9 +77,17 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	m := &messageDTO{}
 	var sender, client, reply, fid, fname, fmime sql.NullString
 	var recalled, fsize sql.NullInt64
-	var expires sql.NullInt64
-	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires); err != nil {
+	var expires, edited sql.NullInt64
+	var mentions string
+	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions); err != nil {
 		return nil, err
+	}
+	if edited.Valid {
+		m.EditedAt = &edited.Int64
+	}
+	m.Mentions = []string{}
+	if mentions != "" {
+		m.Mentions = strings.Split(mentions, ",")
 	}
 	if sender.Valid {
 		m.SenderID = &sender.String
@@ -732,8 +742,9 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		Type        string  `json:"type"`
 		Body        string  `json:"body"`
 		FileID      *string `json:"fileId"`
-		ReplyTo     *string `json:"replyTo"`
-		Ding        bool    `json:"ding"`
+		ReplyTo     *string  `json:"replyTo"`
+		Ding        bool     `json:"ding"`
+		Mentions    []string `json:"mentions"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -830,6 +841,18 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		if len(in.Mentions) > 0 {
+			mentioned, err := s.validMentions(ctx, tx, convID, me, members, in.Mentions)
+			if err != nil {
+				return err
+			}
+			if len(mentioned) > 0 {
+				if _, err := tx.Exec(ctx, `UPDATE messages SET mentions = ? WHERE id = ?`, strings.Join(mentioned, ","), msg.ID); err != nil {
+					return err
+				}
+				msg.Mentions = mentioned
+			}
+		}
 		if in.Ding {
 			if _, err := tx.Exec(ctx, `UPDATE messages SET ding = TRUE WHERE id = ?`, msg.ID); err != nil {
 				return err
@@ -858,6 +881,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	s.Pub.To(ctx, members, "message.new", msg)
 	s.publishSenderRead(ctx, members, convID, me)
 	s.pushMessage(ctx, msg, members)
+	s.notifyMentions(ctx, msg, members, secret)
 	writeJSON(w, 201, msg)
 	return nil
 }
