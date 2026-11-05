@@ -34,10 +34,12 @@ type liveKitClaims struct {
 func (s *Server) mediaConfigured() bool { return s.Cfg.LiveKitURL != "" && s.Cfg.LiveKitKey != "" }
 
 // mediaToken signs a LiveKit access token for one participant in one room.
-func (s *Server) mediaToken(uid, name, room, orgID string) (string, time.Time, error) {
+// sources lists what the participant may publish; sid ties the media session
+// to the SCP session so revoking that session also ends its media session.
+func (s *Server) mediaToken(uid, name, room, orgID, sid string, sources []string) (string, time.Time, error) {
 	t := time.Now()
 	exp := t.Add(mediaTokenTTL)
-	meta, _ := json.Marshal(map[string]string{"orgId": orgID})
+	meta, _ := json.Marshal(map[string]string{"orgId": orgID, "sid": sid})
 	claims := liveKitClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: s.Cfg.LiveKitKey, Subject: uid, ID: newID(),
@@ -46,7 +48,7 @@ func (s *Server) mediaToken(uid, name, room, orgID string) (string, time.Time, e
 		Name: name, Metadata: string(meta),
 		Video: liveKitGrant{
 			Room: room, RoomJoin: true, CanPublish: true, CanSubscribe: true, CanPublishData: true,
-			CanPublishSources: []string{"camera", "microphone", "screen_share", "screen_share_audio"},
+			CanPublishSources: sources,
 		},
 	}
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(s.Cfg.LiveKitSecret))
@@ -84,14 +86,33 @@ func (s *Server) joinMeeting(w http.ResponseWriter, r *http.Request) error {
 	if t.After(time.UnixMilli(m.EndAt).Add(joinLate)) {
 		return errf(409, "meeting_ended", "การประชุมนี้สิ้นสุดแล้ว")
 	}
+	me := userID(r)
 	name := ""
 	for _, p := range m.Participants {
-		if p.UserID == userID(r) {
+		if p.UserID == me {
 			name = p.DisplayName
 		}
 	}
+	if !m.isHost(me) {
+		if m.Locked {
+			return errf(409, "meeting_locked", "ผู้จัดล็อกห้องประชุมไว้ ขอให้ผู้จัดปลดล็อกก่อน")
+		}
+		if m.LobbyEnabled {
+			status, err := s.requestAdmission(ctx, m, me)
+			if err != nil {
+				return err
+			}
+			switch status {
+			case "denied":
+				return errf(403, "admission_denied", "ผู้จัดไม่อนุญาตให้เข้าห้องประชุมนี้")
+			case "waiting":
+				writeJSON(w, 202, map[string]string{"status": "waiting"})
+				return nil
+			}
+		}
+	}
 	room := roomNamePrefix + m.ID
-	tok, exp, err := s.mediaToken(userID(r), name, room, m.OrgID)
+	tok, exp, err := s.mediaToken(me, name, room, m.OrgID, sessionID(r), m.allowedSources(me))
 	if err != nil {
 		return err
 	}

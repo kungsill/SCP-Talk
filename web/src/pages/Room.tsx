@@ -17,15 +17,48 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { Track, type Participant } from 'livekit-client';
-import { api, errorMessage, type Meeting } from '../lib/api';
+import { api, errorMessage, type LobbyEntry, type Meeting, type RoomSettings } from '../lib/api';
 import { formatTime } from '../lib/time';
 
 type Panel = 'none' | 'chat' | 'people';
 
-/** Meeting room UI in Thai: video layout, controls, chat and (for the
- * organizer) host actions. Host actions go through the SCP server, which
- * checks the organizer and calls the media server; clients hold no admin rights. */
-export function Room({ meeting, isHost, onError }: { meeting: Meeting; isHost: boolean; onError: (m: string) => void }) {
+interface RoomProps {
+  meeting: Meeting;
+  me: string;
+  isHost: boolean; // organizer or co-host
+  onMeeting: (m: Meeting) => void;
+  onError: (m: string) => void;
+}
+
+/** Waiting-room requests, polled for hosts while the waiting room is on. */
+function useLobby(meeting: Meeting, isHost: boolean) {
+  const [lobby, setLobby] = useState<LobbyEntry[]>([]);
+  const active = isHost && meeting.lobbyEnabled;
+  useEffect(() => {
+    if (!active) {
+      setLobby([]);
+      return;
+    }
+    let stop = false;
+    const load = () =>
+      api
+        .lobby(meeting.id)
+        .then((l) => !stop && setLobby(l))
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, 3000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [active, meeting.id]);
+  return [lobby, setLobby] as const;
+}
+
+/** Meeting room UI in Thai: video layout, controls, chat and host tools.
+ * Host actions go through the SCP server, which checks roles and calls the
+ * media server; clients hold no admin rights. */
+export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   const [panel, setPanel] = useState<Panel>('none');
   const tracks = useTracks(
     [
@@ -36,6 +69,7 @@ export function Room({ meeting, isHost, onError }: { meeting: Meeting; isHost: b
   );
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare && t.publication);
   const participants = useParticipants();
+  const [lobby, setLobby] = useLobby(meeting, isHost);
   // Chat stays subscribed for the whole session so messages sent while the
   // panel is closed are not lost; unread ones are counted on the button.
   const chat = useChat();
@@ -45,10 +79,16 @@ export function Room({ meeting, isHost, onError }: { meeting: Meeting; isHost: b
   }, [panel, chat.chatMessages.length]);
   const unread = panel === 'chat' ? 0 : chat.chatMessages.length - seen;
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? 'none' : p));
+  const canShare = meeting.screenShare !== 'hosts' || isHost;
 
   return (
     <div className="room">
       <div className="room-main">
+        {isHost && lobby.length > 0 && panel !== 'people' && (
+          <button className="lobby-alert" onClick={() => setPanel('people')}>
+            มีคนรอเข้าห้อง {lobby.length} คน — กดเพื่ออนุญาต
+          </button>
+        )}
         <div className="room-stage">
           {screen ? (
             <FocusLayoutContainer>
@@ -80,19 +120,42 @@ export function Room({ meeting, isHost, onError }: { meeting: Meeting; isHost: b
               <MediaDeviceMenu kind="videoinput" title="เลือกกล้อง" />
             </div>
           </div>
-          <ScreenShareToggle />
+          {canShare ? (
+            <ScreenShareToggle />
+          ) : (
+            <button className="lk-button" disabled title="ผู้จัดอนุญาตให้เฉพาะโฮสต์แชร์จอ">
+              แชร์จอ (เฉพาะโฮสต์)
+            </button>
+          )}
           <button className={'lk-button' + (panel === 'people' ? ' active' : '')} aria-pressed={panel === 'people'} onClick={() => toggle('people')}>
             ผู้เข้าร่วม ({participants.length})
+            {lobby.length > 0 && <span className="badge">{lobby.length}</span>}
           </button>
           <button className={'lk-button' + (panel === 'chat' ? ' active' : '')} aria-pressed={panel === 'chat'} onClick={() => toggle('chat')}>
             แชต
-            {unread > 0 && <span className="badge" aria-label={`ยังไม่อ่าน ${unread} ข้อความ`}>{unread}</span>}
+            {unread > 0 && (
+              <span className="badge" aria-label={`ยังไม่อ่าน ${unread} ข้อความ`}>
+                {unread}
+              </span>
+            )}
           </button>
           <DisconnectButton className="lk-disconnect-button">ออกจากห้อง</DisconnectButton>
         </div>
       </div>
       {panel === 'chat' && <ChatPanel chat={chat} onClose={() => setPanel('none')} />}
-      {panel === 'people' && <PeoplePanel meeting={meeting} isHost={isHost} participants={participants} onError={onError} onClose={() => setPanel('none')} />}
+      {panel === 'people' && (
+        <PeoplePanel
+          meeting={meeting}
+          me={me}
+          isHost={isHost}
+          participants={participants}
+          lobby={lobby}
+          onLobby={setLobby}
+          onMeeting={onMeeting}
+          onError={onError}
+          onClose={() => setPanel('none')}
+        />
+      )}
       <RoomAudioRenderer />
       <StartAudio label="กดเพื่อเปิดเสียงการประชุม" />
       <ConnectionStateToast />
@@ -160,32 +223,48 @@ function ChatPanel({ chat, onClose }: { chat: ReturnType<typeof useChat>; onClos
   );
 }
 
-function PeoplePanel({
-  meeting,
-  isHost,
-  participants,
-  onError,
-  onClose,
-}: {
+interface PeopleProps {
   meeting: Meeting;
+  me: string;
   isHost: boolean;
   participants: Participant[];
+  lobby: LobbyEntry[];
+  onLobby: (l: LobbyEntry[]) => void;
+  onMeeting: (m: Meeting) => void;
   onError: (m: string) => void;
   onClose: () => void;
-}) {
+}
+
+function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeeting, onError, onClose }: PeopleProps) {
   const [busy, setBusy] = useState('');
   const room = useRoomContext();
+  const isOrganizer = meeting.organizerId === me;
+  const roleOf = (uid: string) => (uid === meeting.organizerId ? 'organizer' : meeting.participants.find((p) => p.userId === uid)?.role ?? 'member');
 
   async function act(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
     try {
-      await fn();
+      const res = await fn();
+      if (res && typeof res === 'object' && 'organizerId' in res) onMeeting(res as Meeting);
     } catch (e) {
       onError(errorMessage(e));
     } finally {
       setBusy('');
     }
   }
+
+  // Settings switch immediately and fall back if the server refuses.
+  const [pending, setPending] = useState<RoomSettings>({});
+  const view = { ...meeting, ...pending };
+  const setting = (s: RoomSettings) => {
+    setPending((p) => ({ ...p, ...s }));
+    act('settings', () => api.roomSettings(meeting.id, s)).finally(() => setPending({}));
+  };
+  const decide = (uid: string, d: 'admit' | 'deny') =>
+    act(d + uid, async () => {
+      await api.decide(meeting.id, uid, d);
+      onLobby(lobby.filter((x) => x.userId !== uid));
+    });
 
   return (
     <aside className="room-panel" aria-label="ผู้เข้าร่วม">
@@ -195,41 +274,112 @@ function PeoplePanel({
           ✕
         </button>
       </header>
-      <ul className="people-list">
-        {participants.map((p) => (
-          <li key={p.identity} data-identity={p.identity}>
-            <span className="person-name">
-              {p.name || p.identity}
-              {p.isLocal && ' (คุณ)'}
-              {p.identity === meeting.organizerId && <span className="tag">ผู้จัด</span>}
-            </span>
-            <span className="person-state">
-              {p.isMicrophoneEnabled ? '🎙️' : '🔇'} {p.isCameraEnabled ? '📷' : ''}
-            </span>
-            {isHost && !p.isLocal && (
-              <span className="person-actions">
-                <button
-                  className="lk-button small"
-                  disabled={!p.isMicrophoneEnabled || busy !== ''}
-                  onClick={() => act('mute' + p.identity, () => api.hostMute(meeting.id, p.identity))}
-                >
-                  ปิดไมค์
-                </button>
-                <button
-                  className="lk-button small danger"
-                  disabled={busy !== ''}
-                  onClick={() => {
-                    if (window.confirm(`เชิญ ${p.name || 'ผู้เข้าร่วม'} ออกจากห้อง?`)) act('remove' + p.identity, () => api.hostRemove(meeting.id, p.identity));
-                  }}
-                >
-                  เชิญออก
-                </button>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {isHost && (
+      <div className="panel-scroll">
+        {isHost && (
+          <section className="host-settings" aria-label="ตั้งค่าห้อง">
+            <label className="switch">
+              <input type="checkbox" checked={view.lobbyEnabled} disabled={busy !== ''} onChange={(e) => setting({ lobbyEnabled: e.target.checked })} />
+              ห้องรอ (ต้องอนุญาตก่อนเข้า)
+            </label>
+            <label className="switch">
+              <input type="checkbox" checked={view.locked} disabled={busy !== ''} onChange={(e) => setting({ locked: e.target.checked })} />
+              ล็อกห้อง (ไม่รับคนเข้าเพิ่ม)
+            </label>
+            <label className="switch">
+              แชร์จอได้
+              <select
+                value={view.screenShare}
+                disabled={busy !== ''}
+                onChange={(e) => setting({ screenShare: e.target.value as 'all' | 'hosts' })}
+                aria-label="ใครแชร์จอได้"
+              >
+                <option value="all">ทุกคน</option>
+                <option value="hosts">เฉพาะโฮสต์</option>
+              </select>
+            </label>
+          </section>
+        )}
+        {isHost && lobby.length > 0 && (
+          <section aria-label="รอเข้าห้อง">
+            <h3 className="panel-sub">รอเข้าห้อง ({lobby.length})</h3>
+            <ul className="people-list">
+              {lobby.map((l) => (
+                <li key={l.userId} data-lobby={l.userId}>
+                  <span className="person-name">{l.displayName}</span>
+                  <span className="person-actions">
+                    <button className="lk-button small" disabled={busy !== ''} onClick={() => decide(l.userId, 'admit')}>
+                      อนุญาต
+                    </button>
+                    <button className="lk-button small danger" disabled={busy !== ''} onClick={() => decide(l.userId, 'deny')}>
+                      ปฏิเสธ
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <h3 className="panel-sub">ในห้อง</h3>
+        <ul className="people-list">
+          {participants.map((p) => {
+            const role = roleOf(p.identity);
+            return (
+              <li key={p.identity} data-identity={p.identity}>
+                <span className="person-name">
+                  {p.name || p.identity}
+                  {p.isLocal && ' (คุณ)'}
+                  {role === 'organizer' && <span className="tag">ผู้จัด</span>}
+                  {role === 'cohost' && <span className="tag">โฮสต์ร่วม</span>}
+                </span>
+                <span className="person-state">
+                  {p.isMicrophoneEnabled ? '🎙️' : '🔇'} {p.isCameraEnabled ? '📷' : ''}
+                </span>
+                {isHost && !p.isLocal && role !== 'organizer' && (
+                  <span className="person-actions">
+                    <button
+                      className="lk-button small"
+                      disabled={!p.isMicrophoneEnabled || busy !== ''}
+                      onClick={() => act('mute' + p.identity, () => api.hostMute(meeting.id, p.identity))}
+                    >
+                      ปิดไมค์
+                    </button>
+                    <button
+                      className="lk-button small danger"
+                      disabled={busy !== ''}
+                      onClick={() => {
+                        if (window.confirm(`เชิญ ${p.name || 'ผู้เข้าร่วม'} ออกจากห้อง?`)) act('remove' + p.identity, () => api.hostRemove(meeting.id, p.identity));
+                      }}
+                    >
+                      เชิญออก
+                    </button>
+                    {isOrganizer && (
+                      <button
+                        className="lk-button small"
+                        disabled={busy !== ''}
+                        onClick={() => act('role' + p.identity, () => api.setRole(meeting.id, p.identity, role === 'cohost' ? 'member' : 'cohost'))}
+                      >
+                        {role === 'cohost' ? 'ยกเลิกโฮสต์ร่วม' : 'ตั้งเป็นโฮสต์ร่วม'}
+                      </button>
+                    )}
+                    {isOrganizer && (
+                      <button
+                        className="lk-button small"
+                        disabled={busy !== ''}
+                        onClick={() => {
+                          if (window.confirm(`โอนการเป็นผู้จัดให้ ${p.name}? คุณจะเป็นโฮสต์ร่วมแทน`)) act('transfer' + p.identity, () => api.transfer(meeting.id, p.identity));
+                        }}
+                      >
+                        โอนเป็นผู้จัด
+                      </button>
+                    )}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      {isOrganizer && (
         <button
           className="lk-button danger end-all"
           disabled={busy !== ''}

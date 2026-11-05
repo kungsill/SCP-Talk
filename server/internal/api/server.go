@@ -401,6 +401,11 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/meetings/{id}/participants/{uid}/remove", s.hostRemove)
 		private("POST /api/v1/meetings/{id}/end", s.hostEnd)
 		private("GET /api/v1/meetings/{id}/attendance", s.meetingAttendance)
+		private("GET /api/v1/meetings/{id}/lobby", s.listLobby)
+		private("POST /api/v1/meetings/{id}/lobby/{uid}", s.decideLobby)
+		private("PATCH /api/v1/meetings/{id}/room", s.updateRoomSettings)
+		private("POST /api/v1/meetings/{id}/participants/{uid}/role", s.setCohost)
+		private("POST /api/v1/meetings/{id}/organizer", s.transferOrganizer)
 		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)

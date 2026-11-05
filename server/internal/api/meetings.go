@@ -16,6 +16,7 @@ type participantDTO struct {
 	UserID      string `json:"userId"`
 	DisplayName string `json:"displayName"`
 	Response    string `json:"response"`
+	Role        string `json:"role"` // member | cohost (the organizer is always host)
 }
 
 type meetingDTO struct {
@@ -31,6 +32,9 @@ type meetingDTO struct {
 	EndAt         int64            `json:"endAt"`
 	Status        string           `json:"status"`
 	RoomClosed    bool             `json:"roomClosed"` // host ended the meeting room
+	LobbyEnabled  bool             `json:"lobbyEnabled"`
+	Locked        bool             `json:"locked"`
+	ScreenShare   string           `json:"screenShare"` // all | hosts
 	MyResponse    string           `json:"myResponse"`
 	Participants  []participantDTO `json:"participants"`
 }
@@ -38,14 +42,16 @@ type meetingDTO struct {
 func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) (*meetingDTO, error) {
 	m := &meetingDTO{}
 	var closed sql.NullInt64
-	err := q.QueryRow(ctx, `SELECT m.id, m.org_id, m.organizer_id, u.display_name, m.title, m.description, m.location, m.online_url, m.start_at, m.end_at, m.status, m.room_closed_at
+	err := q.QueryRow(ctx, `SELECT m.id, m.org_id, m.organizer_id, u.display_name, m.title, m.description, m.location, m.online_url, m.start_at, m.end_at, m.status, m.room_closed_at,
+		m.lobby_enabled, m.room_locked, m.screen_share
 		FROM meetings m JOIN users u ON u.id = m.organizer_id WHERE m.id = ?`, id).
-		Scan(&m.ID, &m.OrgID, &m.OrganizerID, &m.OrganizerName, &m.Title, &m.Description, &m.Location, &m.OnlineURL, &m.StartAt, &m.EndAt, &m.Status, &closed)
+		Scan(&m.ID, &m.OrgID, &m.OrganizerID, &m.OrganizerName, &m.Title, &m.Description, &m.Location, &m.OnlineURL, &m.StartAt, &m.EndAt, &m.Status, &closed,
+			&m.LobbyEnabled, &m.Locked, &m.ScreenShare)
 	m.RoomClosed = closed.Valid
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT p.user_id, u.display_name, p.response FROM meeting_participants p JOIN users u ON u.id = p.user_id WHERE p.meeting_id = ? ORDER BY u.display_name`, id)
+	rows, err := q.Query(ctx, `SELECT p.user_id, u.display_name, p.response, p.role FROM meeting_participants p JOIN users u ON u.id = p.user_id WHERE p.meeting_id = ? ORDER BY u.display_name`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +59,7 @@ func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) 
 	visible := false
 	for rows.Next() {
 		var p participantDTO
-		if err := rows.Scan(&p.UserID, &p.DisplayName, &p.Response); err != nil {
+		if err := rows.Scan(&p.UserID, &p.DisplayName, &p.Response, &p.Role); err != nil {
 			return nil, err
 		}
 		if p.UserID == uid {
@@ -77,6 +83,7 @@ type meetingInput struct {
 	StartAt        *int64    `json:"startAt"`
 	EndAt          *int64    `json:"endAt"`
 	ParticipantIDs *[]string `json:"participantIds"`
+	LobbyEnabled   *bool     `json:"lobbyEnabled"`
 }
 
 func validURL(u string) bool {
@@ -136,6 +143,11 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id, response, responded_at) VALUES (?, ?, 'accepted', ?)`, id, me, t); err != nil {
 			return err
+		}
+		if in.LobbyEnabled != nil && *in.LobbyEnabled {
+			if _, err := tx.Exec(ctx, `UPDATE meetings SET lobby_enabled = TRUE WHERE id = ?`, id); err != nil {
+				return err
+			}
 		}
 		for _, p := range parts {
 			if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id) VALUES (?, ?)`, id, p); err != nil {
@@ -263,6 +275,11 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		if in.Description != nil {
 			if err := set("description", clip(*in.Description, 4000)); err != nil {
+				return err
+			}
+		}
+		if in.LobbyEnabled != nil {
+			if err := set("lobby_enabled", *in.LobbyEnabled); err != nil {
 				return err
 			}
 		}

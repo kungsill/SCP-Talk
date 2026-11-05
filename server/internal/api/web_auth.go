@@ -126,7 +126,7 @@ func (s *Server) webLogout(w http.ResponseWriter, r *http.Request) error {
 			if _, err := s.DB.Exec(r.Context(), `UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now(), sid); err != nil {
 				return err
 			}
-			s.Pub.KickSession(r.Context(), uid, sid)
+			s.kickSession(r.Context(), uid, sid)
 		}
 	}
 	s.setWebCookie(w, r, "", -1)

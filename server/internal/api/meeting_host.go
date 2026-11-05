@@ -11,27 +11,10 @@ import (
 	"scptalk/server/internal/db"
 )
 
-// Host controls. The organizer is the host of a meeting's room.
-
-func (s *Server) hostMeeting(r *http.Request) (*meetingDTO, error) {
-	if !s.mediaConfigured() {
-		return nil, errf(503, "media_unconfigured", "ยังไม่ได้ตั้งค่าเซิร์ฟเวอร์ประชุม (LiveKit)")
-	}
-	m, err := s.loadMeeting(r.Context(), s.DB, r.PathValue("id"), userID(r))
-	if err != nil {
-		return nil, err
-	}
-	if m.OrganizerID != userID(r) {
-		return nil, errf(403, "forbidden", "เฉพาะผู้จัดการประชุมเท่านั้น")
-	}
-	if !s.limiter.allow("host:"+userID(r), 60) {
-		return nil, errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
-	}
-	return m, nil
-}
+// Host controls: organizer and co-hosts; ending the meeting is organizer only.
 
 func (s *Server) hostMute(w http.ResponseWriter, r *http.Request) error {
-	m, err := s.hostMeeting(r)
+	m, err := s.hostMeetingAs(r, false)
 	if err != nil {
 		return err
 	}
@@ -46,7 +29,7 @@ func (s *Server) hostMute(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) hostRemove(w http.ResponseWriter, r *http.Request) error {
-	m, err := s.hostMeeting(r)
+	m, err := s.hostMeetingAs(r, false)
 	if err != nil {
 		return err
 	}
@@ -57,6 +40,10 @@ func (s *Server) hostRemove(w http.ResponseWriter, r *http.Request) error {
 	if err := s.removeFromRoom(r.Context(), m.ID, target); err != nil {
 		return err
 	}
+	// With a waiting room, a removed person must be admitted again.
+	if _, err := s.DB.Exec(r.Context(), `DELETE FROM meeting_admissions WHERE meeting_id = ? AND user_id = ?`, m.ID, target); err != nil {
+		return err
+	}
 	s.audit(r.Context(), s.DB, r, m.OrgID, "meeting.host_remove", m.ID, target)
 	w.WriteHeader(204)
 	return nil
@@ -64,7 +51,7 @@ func (s *Server) hostRemove(w http.ResponseWriter, r *http.Request) error {
 
 // hostEnd closes the room for everyone; it cannot be joined again.
 func (s *Server) hostEnd(w http.ResponseWriter, r *http.Request) error {
-	m, err := s.hostMeeting(r)
+	m, err := s.hostMeetingAs(r, true)
 	if err != nil {
 		return err
 	}

@@ -283,7 +283,7 @@ func (s *Server) rotateRefresh(r *http.Request, token string) (*tokenResp, error
 			return nil, err
 		}
 		s.audit(ctx, s.DB, r, "", "auth.refresh_reuse_detected", reusedSid, reusedUid)
-		s.Pub.KickSession(ctx, reusedUid, reusedSid)
+		s.kickSession(ctx, reusedUid, reusedSid)
 		return nil, errUnauthorized
 	}
 	var resp *tokenResp
@@ -335,7 +335,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(r.Context(), s.DB, r, "", "auth.logout", sessionID(r), "")
-	s.Pub.KickSession(r.Context(), userID(r), sessionID(r))
+	s.kickSession(r.Context(), userID(r), sessionID(r))
 	w.WriteHeader(204)
 	return nil
 }
@@ -462,7 +462,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	for _, sid := range others {
-		s.Pub.KickSession(ctx, userID(r), sid)
+		s.kickSession(ctx, userID(r), sid)
 	}
 	w.WriteHeader(204)
 	return nil
@@ -507,7 +507,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
 		return errNotFound
 	}
 	s.audit(r.Context(), s.DB, r, "", "auth.session_revoked", sid, "")
-	s.Pub.KickSession(r.Context(), userID(r), sid)
+	s.kickSession(r.Context(), userID(r), sid)
 	w.WriteHeader(204)
 	return nil
 }

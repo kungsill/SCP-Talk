@@ -23,6 +23,7 @@ export function MeetingFormPage() {
   const [end, setEnd] = useState(toLocalInput(start0 + 60 * 60_000));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
+  const [lobby, setLobby] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -40,6 +41,7 @@ export function MeetingFormPage() {
         setStart(toLocalInput(m.startAt));
         setEnd(toLocalInput(m.endAt));
         setPicked(new Set(m.participants.map((p) => p.userId).filter((u) => u !== m.organizerId)));
+        setLobby(m.lobbyEnabled);
       })
       .catch((e) => setError(errorMessage(e)));
   }, [id]);
@@ -74,7 +76,7 @@ export function MeetingFormPage() {
     if (endAt <= startAt) return setError('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
     setBusy(true);
     setError('');
-    const body = { title: title.trim(), description, location, startAt, endAt, participantIds: [...picked] };
+    const body = { title: title.trim(), description, location, startAt, endAt, participantIds: [...picked], lobbyEnabled: lobby };
     try {
       const m = existing ? await api.updateMeeting(existing.id, body) : await api.createMeeting({ ...body, orgId });
       navigate(instant ? `/meet/${m.id}` : `/meetings/${m.id}`, { replace: true });
@@ -137,6 +139,13 @@ export function MeetingFormPage() {
           {others.length === 0 && <li className="muted small">ไม่พบสมาชิกอื่นในองค์กร</li>}
         </ul>
       </fieldset>
+      <label className="check">
+        <input type="checkbox" checked={lobby} onChange={(e) => setLobby(e.target.checked)} />
+        <span>
+          ห้องรอ: ผู้จัดต้องอนุญาตก่อนเข้าห้อง
+          <span className="muted small"> (ผู้จัดและโฮสต์ร่วมเข้าได้ทันที)</span>
+        </span>
+      </label>
       {error && (
         <p className="error" role="alert">
           {error}

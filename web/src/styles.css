@@ -188,3 +188,12 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .attendance th, .attendance td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
 .attendance th { color: var(--muted); font-weight: 500; }
 .badge { margin-left: 0.35rem; background: #e5484d; color: #fff; border-radius: 999px; font-size: 0.72rem; padding: 0 0.45rem; }
+.panel-scroll { flex: 1; overflow: auto; min-height: 0; }
+.panel-sub { font-size: 0.8rem; color: #9a9a9a; font-weight: 600; margin: 0.75rem 0.75rem 0; }
+.host-settings { display: grid; gap: 0.45rem; padding: 0.75rem; border-bottom: 1px solid #2b2b2b; }
+.switch { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; color: #ddd; font-size: 0.9rem; }
+.switch input[type='checkbox'] { width: auto; }
+.switch select { width: auto; margin-left: auto; }
+.person-actions { flex-wrap: wrap; }
+.lobby-alert { margin: 0.5rem 0.5rem 0; padding: 0.55rem; border-radius: 8px; border: 1px solid #b7791f; background: #3a2a0a; color: #ffd38a; font: inherit; cursor: pointer; }
+.waiting { text-align: center; }

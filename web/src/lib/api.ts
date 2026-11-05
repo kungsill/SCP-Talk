@@ -29,6 +29,25 @@ export interface Participant {
   userId: string;
   displayName: string;
   response: 'pending' | 'accepted' | 'declined' | 'tentative' | string;
+  role: 'member' | 'cohost' | string;
+}
+
+export interface LobbyEntry {
+  userId: string;
+  displayName: string;
+  requestedAt: number;
+}
+
+export interface RoomSettings {
+  lobbyEnabled?: boolean;
+  locked?: boolean;
+  screenShare?: 'all' | 'hosts';
+}
+
+/** Organizer or co-host. */
+export function isMeetingHost(m: Meeting, uid: string | undefined): boolean {
+  if (!uid) return false;
+  return m.organizerId === uid || m.participants.some((p) => p.userId === uid && p.role === 'cohost');
 }
 
 export interface Meeting {
@@ -44,6 +63,9 @@ export interface Meeting {
   endAt: number;
   status: 'scheduled' | 'cancelled' | string;
   roomClosed: boolean;
+  lobbyEnabled: boolean;
+  locked: boolean;
+  screenShare: 'all' | 'hosts';
   myResponse: string;
   participants: Participant[];
 }
@@ -56,6 +78,7 @@ export interface MeetingInput {
   startAt?: number;
   endAt?: number;
   participantIds?: string[];
+  lobbyEnabled?: boolean;
 }
 
 export interface JoinGrant {
@@ -226,7 +249,15 @@ export const api = {
   updateMeeting: (id: string, m: MeetingInput) => request<Meeting>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}`, m),
   respond: (id: string, response: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/respond`, { response }),
   cancel: (id: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/cancel`),
-  join: (id: string) => request<JoinGrant>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/join`),
+  /** A grant, or {status:'waiting'} while the host has not admitted us yet. */
+  join: (id: string) => request<JoinGrant | { status: 'waiting' }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/join`),
+  lobby: (id: string) => request<LobbyEntry[]>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/lobby`),
+  decide: (id: string, uid: string, decision: 'admit' | 'deny') =>
+    request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/lobby/${encodeURIComponent(uid)}`, { decision }),
+  roomSettings: (id: string, s: RoomSettings) => request<Meeting>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}/room`, s),
+  setRole: (id: string, uid: string, role: 'cohost' | 'member') =>
+    request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants/${encodeURIComponent(uid)}/role`, { role }),
+  transfer: (id: string, uid: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/organizer`, { userId: uid }),
   hostMute: (id: string, uid: string) =>
     request<{ muted: boolean }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants/${encodeURIComponent(uid)}/mute`),
   hostRemove: (id: string, uid: string) =>

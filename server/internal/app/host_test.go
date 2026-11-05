@@ -21,7 +21,10 @@ import (
 // fakeMedia stands in for LiveKit's RoomService and records calls.
 type fakeMedia struct {
 	mu    sync.Mutex
-	calls []string // "Method room identity [track]"
+	calls []string          // "Method room identity [track]"
+	meta  map[string]string // identity -> participant metadata (GetParticipant)
+	in    []string          // identities in the room (ListParticipants)
+	perms map[string]string // identity -> last can_publish_sources (UpdateParticipant)
 }
 
 func (f *fakeMedia) handler(t *testing.T) http.Handler {
@@ -42,12 +45,29 @@ func (f *fakeMedia) handler(t *testing.T) http.Handler {
 		entry := strings.TrimSpace(method + " " + str(body["room"]) + " " + str(body["identity"]) + " " + str(body["track_sid"]))
 		f.mu.Lock()
 		f.calls = append(f.calls, entry)
+		if method == "UpdateParticipant" {
+			perm, _ := body["permission"].(map[string]any)
+			src, _ := json.Marshal(perm["can_publish_sources"])
+			if f.perms == nil {
+				f.perms = map[string]string{}
+			}
+			f.perms[str(body["identity"])] = string(src)
+		}
+		meta := f.meta[str(body["identity"])]
+		in := append([]string(nil), f.in...)
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch method {
 		case "GetParticipant":
 			// Proto JSON omits zero enums: the camera track (source CAMERA) has a type, the mic has source MICROPHONE.
-			io.WriteString(w, `{"identity":"`+str(body["identity"])+`","tracks":[{"sid":"TR_cam","type":"VIDEO","source":"CAMERA"},{"sid":"TR_mic","source":"MICROPHONE"}]}`)
+			m, _ := json.Marshal(meta)
+			io.WriteString(w, `{"identity":"`+str(body["identity"])+`","metadata":`+string(m)+`,"tracks":[{"sid":"TR_cam","type":"VIDEO","source":"CAMERA"},{"sid":"TR_mic","source":"MICROPHONE"}]}`)
+		case "ListParticipants":
+			list := []map[string]string{}
+			for _, id := range in {
+				list = append(list, map[string]string{"identity": id})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"participants": list})
 		default:
 			io.WriteString(w, `{}`)
 		}

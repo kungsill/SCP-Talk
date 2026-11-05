@@ -3,13 +3,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { LiveKitRoom, PreJoin, type LocalUserChoices } from '@livekit/components-react';
 import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client';
-import { api, errorMessage, type JoinGrant, type Meeting } from '../lib/api';
+import { api, errorMessage, isMeetingHost, type JoinGrant, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
 import { Room } from './Room';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
 import { availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
 
-type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped' | 'removed' | 'ended';
+type Stage = 'prejoin' | 'waiting' | 'connecting' | 'room' | 'left' | 'dropped' | 'removed' | 'ended';
 
 /** Pre-join device check, then the LiveKit room. Microphone and camera start
  * off; the browser asks for permission only when the user turns one on. */
@@ -43,7 +43,9 @@ export function MeetPage() {
       setChoices({ ...c, videoEnabled: c.videoEnabled && inputs.camera, audioEnabled: c.audioEnabled && inputs.mic });
       setStage('connecting');
       try {
-        setGrant(await api.join(id)); // fresh short-lived token on every (re)join
+        const res = await api.join(id); // fresh short-lived token on every (re)join
+        if ('token' in res) setGrant(res);
+        else setStage('waiting'); // waiting room: poll until the host decides
       } catch (e) {
         setError(errorMessage(e));
         setStage('prejoin');
@@ -51,6 +53,32 @@ export function MeetPage() {
     },
     [id, inputs],
   );
+
+  // While in the waiting room, ask again every 3 s; the server answers with a
+  // grant once admitted, or an error if denied or the room was locked.
+  useEffect(() => {
+    if (stage !== 'waiting') return;
+    const t = setInterval(async () => {
+      try {
+        const res = await api.join(id);
+        if ('token' in res) {
+          setGrant(res);
+          setStage('connecting');
+        }
+      } catch (e) {
+        setError(errorMessage(e));
+        setStage('prejoin');
+      }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [stage, id]);
+
+  // Keep roles and room settings fresh while in the room.
+  useEffect(() => {
+    if (stage !== 'room') return;
+    const t = setInterval(() => api.meeting(id).then(setMeeting).catch(() => undefined), 8000);
+    return () => clearInterval(t);
+  }, [stage, id]);
 
   const options = useMemo<RoomOptions>(
     () => ({
@@ -108,7 +136,15 @@ export function MeetPage() {
               </span>
             )}
           </div>
-          {meeting && <Room meeting={meeting} isHost={meeting.organizerId === user?.id} onError={setError} />}
+          {meeting && (
+            <Room
+              meeting={meeting}
+              me={user?.id ?? ''}
+              isHost={isMeetingHost(meeting, user?.id)}
+              onMeeting={setMeeting}
+              onError={setError}
+            />
+          )}
         </LiveKitRoom>
       </div>
     );
@@ -136,7 +172,14 @@ export function MeetPage() {
           {error}
         </p>
       )}
-      {meeting && phase && !canJoin(phase) ? (
+      {stage === 'waiting' ? (
+        <div className="prejoin-box waiting">
+          <p className="notice">กำลังรอผู้จัดอนุญาตให้เข้าห้อง… หน้านี้จะเข้าห้องให้อัตโนมัติเมื่อได้รับอนุญาต</p>
+          <button className="btn ghost" onClick={() => setStage('prejoin')}>
+            ยกเลิก
+          </button>
+        </div>
+      ) : meeting && phase && !canJoin(phase) ? (
         <p className="notice">{phase === 'cancelled' ? 'การประชุมนี้ถูกยกเลิกแล้ว' : phase === 'ended' ? (meeting.roomClosed ? 'ผู้จัดจบการประชุมนี้แล้ว' : 'การประชุมนี้สิ้นสุดแล้ว') : 'ห้องประชุมจะเปิดก่อนเวลาเริ่ม 15 นาที'}</p>
       ) : (
         <div className="prejoin-box">
