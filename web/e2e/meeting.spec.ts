@@ -117,8 +117,8 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
   console.log('frames alice<-bob', await remoteFrames(a), 'bob<-alice', await remoteFrames(b));
 
   // In-room chat: typed text is readable (light on dark) and reaches the other side.
-  await bar(a).getByRole('button', { name: 'Chat' }).click();
-  const chatInput = a.locator('.lk-chat-form input, .lk-chat-form textarea').first();
+  await bar(a).getByRole('button', { name: /^แชต/ }).click();
+  const chatInput = a.locator('.chat-form input');
   await chatInput.fill('สวัสดี ทดสอบแชต');
   const contrast = await chatInput.evaluate((el) => {
     const lum = (c: string) => {
@@ -130,11 +130,13 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
   });
   expect(contrast).toBeGreaterThan(120);
   await chatInput.press('Enter');
-  await bar(b).getByRole('button', { name: 'Chat' }).click();
-  await expect(b.locator('.lk-chat-messages')).toContainText('สวัสดี ทดสอบแชต', { timeout: 15_000 });
+  // Bob had the panel closed: the message waits as unread, then shows.
+  await expect(bar(b).locator('.badge')).toHaveText('1', { timeout: 15_000 });
+  await bar(b).getByRole('button', { name: /^แชต/ }).click();
+  await expect(b.locator('.chat-messages')).toContainText('สวัสดี ทดสอบแชต', { timeout: 15_000 });
   await shot(a, '11-chat');
-  await bar(a).getByRole('button', { name: 'Chat' }).click();
-  await bar(b).getByRole('button', { name: 'Chat' }).click();
+  await bar(a).getByRole('button', { name: /^แชต/ }).click();
+  await bar(b).getByRole('button', { name: /^แชต/ }).click();
 
   // Optional long run (W5 acceptance): SOAK_MINUTES=15 npx playwright test
   const soak = Number(process.env.SOAK_MINUTES ?? 0);
@@ -149,18 +151,18 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
 
   // Turning the camera off is reflected on the other side.
   const muted = b.locator('.lk-participant-tile[data-lk-local-participant="false"][data-lk-video-muted="true"]');
-  await bar(a).getByRole('button', { name: 'Camera' }).click();
+  await bar(a).getByRole('button', { name: 'กล้อง', exact: true }).click();
   await expect(muted).toHaveCount(1, { timeout: 15_000 });
-  await bar(a).getByRole('button', { name: 'Camera' }).click();
+  await bar(a).getByRole('button', { name: 'กล้อง', exact: true }).click();
   await expect(muted).toHaveCount(0, { timeout: 15_000 });
 
   // Screen share Alice -> Bob, then stop.
-  await bar(a).getByRole('button', { name: 'Share screen' }).click();
+  await bar(a).getByRole('button', { name: 'แชร์จอ', exact: true }).click();
   await expect(tiles(b, 'screen_share')).toHaveCount(1, { timeout: 30_000 });
   await expectFramesGrow(b, 'screen_share');
   await shot(b, '3-screen-share');
   console.log('screen frames bob<-alice', await remoteFrames(b, 'screen_share'));
-  await bar(a).getByRole('button', { name: 'Stop screen share' }).click();
+  await bar(a).getByRole('button', { name: 'หยุดแชร์จอ', exact: true }).click();
   await expect(tiles(b, 'screen_share')).toHaveCount(0, { timeout: 15_000 });
 
   // Short network loss for Bob: the session resumes without user action.
@@ -171,7 +173,7 @@ test('two accounts meet with audio, video, screen share, reconnect and leave', a
   await expectFramesGrow(b);
 
   // Leaving removes Bob from Alice's view; Bob can rejoin with a fresh token.
-  await bar(b).getByRole('button', { name: 'Leave' }).click();
+  await bar(b).getByRole('button', { name: 'ออกจากห้อง' }).click();
   await expect(b.getByText('คุณออกจากห้องแล้ว')).toBeVisible();
   await expect(tiles(a)).toHaveCount(1, { timeout: 20_000 });
   await b.locator('.lk-join-button').click();
@@ -307,13 +309,63 @@ test('computer without a camera joins with audio and a clear message', async ({ 
   await pre.getByRole('button', { name: 'ไมโครโฟน' }).click();
   await pre.locator('.lk-join-button').click();
   await expect(bar(a)).toBeVisible({ timeout: 30_000 });
-  await bar(a).getByRole('button', { name: 'Camera' }).click();
+  await bar(a).getByRole('button', { name: 'กล้อง', exact: true }).click();
   await expect(a.getByRole('alert')).toContainText('ไม่พบกล้อง');
 
   const b = await signIn(browser, bob, path);
   await joinWithDevices(b);
   await expect.poll(() => liveRemoteAudio(b), { timeout: 20_000 }).toBeGreaterThan(0); // Bob hears Alice
   await expectFramesGrow(a); // Alice still sees Bob
+});
+
+test('host mutes, removes and ends; attendance is recorded', async ({ browser, request }) => {
+  const { alice, bob, meetingId } = await setup(request);
+  const path = '/meet/' + meetingId;
+  const a = await signIn(browser, alice, path);
+  const b = await signIn(browser, bob, path);
+  a.on('dialog', (d) => d.accept());
+  await joinWithDevices(a);
+  await joinWithDevices(b);
+  await expect(tiles(a)).toHaveCount(2, { timeout: 30_000 });
+
+  // Thai controls only for Bob (not host): no host actions in his list.
+  await bar(b).getByRole('button', { name: /ผู้เข้าร่วม/ }).click();
+  await expect(b.locator('.people-list li')).toHaveCount(2);
+  await expect(b.getByRole('button', { name: 'ปิดไมค์' })).toHaveCount(0);
+  await expect(b.getByRole('button', { name: 'จบการประชุมสำหรับทุกคน' })).toHaveCount(0);
+
+  // Host mutes Bob's microphone through the server.
+  await bar(a).getByRole('button', { name: /ผู้เข้าร่วม/ }).click();
+  const bobRow = a.locator(`.people-list li[data-identity="${bob.id}"]`);
+  await bobRow.getByRole('button', { name: 'ปิดไมค์' }).click();
+  await expect(a.locator(`.lk-participant-tile[data-lk-local-participant="false"][data-lk-audio-muted="true"]`)).toHaveCount(1, { timeout: 15_000 });
+  await expect(bar(b).getByRole('button', { name: 'ไมโครโฟน', exact: true })).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
+  await shot(a, '12-host-panel');
+
+  // Host removes Bob; Bob sees why and can rejoin (removal is not a ban).
+  await bobRow.getByRole('button', { name: 'เชิญออก' }).click();
+  await expect(b.getByText('ผู้จัดเชิญคุณออกจากห้อง')).toBeVisible({ timeout: 15_000 });
+  await expect(tiles(a)).toHaveCount(1, { timeout: 15_000 });
+  await b.locator('.lk-join-button').click();
+  await expect(tiles(a)).toHaveCount(2, { timeout: 30_000 });
+
+  // Host ends the meeting for everyone; nobody can come back.
+  await a.getByRole('button', { name: 'จบการประชุมสำหรับทุกคน' }).click();
+  await expect(b.getByText('ผู้จัดจบการประชุมแล้ว')).toBeVisible({ timeout: 15_000 });
+  await expect(b.locator('.lk-prejoin')).toHaveCount(0);
+  expect((await request.post(`/api/v1/meetings/${meetingId}/join`, { headers: auth(bob) })).status()).toBe(409);
+
+  // Attendance arrives through the signed LiveKit webhook.
+  const rows = await expect
+    .poll(async () => (await (await request.get(`/api/v1/meetings/${meetingId}/attendance`, { headers: auth(alice) })).json()).length, { timeout: 20_000 })
+    .toBeGreaterThanOrEqual(3);
+  void rows;
+  const list = await (await request.get(`/api/v1/meetings/${meetingId}/attendance`, { headers: auth(alice) })).json();
+  expect(list.filter((r: { userId: string }) => r.userId === bob.id).length).toBe(2);
+  expect(list.every((r: { leftAt: number | null }) => r.leftAt)).toBe(true);
+  await a.goto('/meetings/' + meetingId);
+  await expect(a.locator('table.attendance tbody tr')).toHaveCount(list.length);
+  await shot(a, '13-attendance');
 });
 
 test('cancelled meeting cannot be entered', async ({ browser, request }) => {

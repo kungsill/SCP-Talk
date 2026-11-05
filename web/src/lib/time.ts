@@ -45,8 +45,9 @@ export function nextQuarter(ms: number): number {
 export type Phase = 'cancelled' | 'ended' | 'live' | 'soon' | 'upcoming';
 
 /** Mirrors the server's join window: 15 minutes before start to 30 after end. */
-export function meetingPhase(m: { startAt: number; endAt: number; status: string }, now: number): Phase {
+export function meetingPhase(m: { startAt: number; endAt: number; status: string; roomClosed?: boolean }, now: number): Phase {
   if (m.status === 'cancelled') return 'cancelled';
+  if (m.roomClosed) return 'ended';
   if (now > m.endAt + 30 * 60_000) return 'ended';
   if (now >= m.startAt && now <= m.endAt + 30 * 60_000) return 'live';
   if (now >= m.startAt - 15 * 60_000) return 'soon';

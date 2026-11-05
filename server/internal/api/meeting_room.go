@@ -74,6 +74,9 @@ func (s *Server) joinMeeting(w http.ResponseWriter, r *http.Request) error {
 	if m.Status == "cancelled" {
 		return errf(409, "meeting_cancelled", "การประชุมนี้ถูกยกเลิกแล้ว")
 	}
+	if m.RoomClosed {
+		return errf(409, "meeting_ended", "ผู้จัดจบการประชุมนี้แล้ว")
+	}
 	t := time.Now()
 	if t.Before(time.UnixMilli(m.StartAt).Add(-joinEarly)) {
 		return errf(409, "meeting_not_open", "ห้องประชุมจะเปิดก่อนเวลาเริ่ม 15 นาที ("+fmtTime(m.StartAt)+")")

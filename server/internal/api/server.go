@@ -397,6 +397,11 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/meetings/{id}/cancel", s.cancelMeeting)
 		private("POST /api/v1/meetings/{id}/video", s.createVideo)
 		private("POST /api/v1/meetings/{id}/join", s.joinMeeting)
+		private("POST /api/v1/meetings/{id}/participants/{uid}/mute", s.hostMute)
+		private("POST /api/v1/meetings/{id}/participants/{uid}/remove", s.hostRemove)
+		private("POST /api/v1/meetings/{id}/end", s.hostEnd)
+		private("GET /api/v1/meetings/{id}/attendance", s.meetingAttendance)
+		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)
 		public("POST /api/v1/auth/web/register", s.webRegister)

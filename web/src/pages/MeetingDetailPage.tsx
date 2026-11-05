@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, errorMessage, type Meeting } from '../lib/api';
+import { api, errorMessage, type Attendance, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
 import { canJoin, formatDate, formatRange, formatTime, meetingPhase } from '../lib/time';
 import { phaseLabel, useNow } from './MeetingsPage';
@@ -18,6 +18,7 @@ export function MeetingDetailPage() {
   const [m, setM] = useState<Meeting | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [attendance, setAttendance] = useState<Attendance[] | null>(null);
   const now = useNow(15_000);
 
   useEffect(() => {
@@ -26,6 +27,15 @@ export function MeetingDetailPage() {
       .then(setM)
       .catch((e) => setError(errorMessage(e)));
   }, [id]);
+
+  const isOrganizer = !!m && m.organizerId === user?.id;
+  useEffect(() => {
+    if (!isOrganizer) return;
+    api
+      .attendance(id)
+      .then(setAttendance)
+      .catch(() => setAttendance(null));
+  }, [id, isOrganizer]);
 
   async function act(fn: () => Promise<Meeting>) {
     setError('');
@@ -119,6 +129,31 @@ export function MeetingDetailPage() {
           </li>
         ))}
       </ul>
+      {organizer && attendance && attendance.length > 0 && (
+        <>
+          <h2 className="section-title">บันทึกการเข้าห้อง</h2>
+          <table className="attendance">
+            <thead>
+              <tr>
+                <th>ชื่อ</th>
+                <th>เข้า</th>
+                <th>ออก</th>
+                <th>นาที</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attendance.map((a, i) => (
+                <tr key={i}>
+                  <td>{a.displayName}</td>
+                  <td>{formatTime(a.joinedAt)}</td>
+                  <td>{a.leftAt ? formatTime(a.leftAt) : 'อยู่ในห้อง'}</td>
+                  <td>{Math.max(0, Math.round(((a.leftAt ?? now) - a.joinedAt) / 60_000))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

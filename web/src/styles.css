@@ -154,3 +154,37 @@ legend { padding: 0 0.3rem; font-weight: 500; }
    overriding the light-page input colours above. */
 .meet input, .meet textarea, .meet select { color: #f1f1f1; background: #2a2a2a; border-color: #444; }
 .meet input::placeholder, .meet textarea::placeholder { color: #9a9a9a; }
+
+/* Room layout */
+.room { flex: 1; min-height: 0; display: flex; }
+.room-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.room-stage { flex: 1; min-height: 0; padding: 0.5rem; }
+.room-stage > .lk-grid-layout, .room-stage > .lk-focus-layout-wrapper { height: 100%; }
+.room-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; padding: 0.6rem; border-top: 1px solid #2b2b2b; }
+.room-bar .lk-button.active { background: #2f3b4a; }
+.room-panel { width: min(340px, 100%); display: flex; flex-direction: column; background: #1b1b1b; border-left: 1px solid #2b2b2b; min-height: 0; }
+.room-panel header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; border-bottom: 1px solid #2b2b2b; }
+.room-panel h2 { font-size: 1rem; margin: 0; color: #fff; }
+.panel-note { font-size: 0.78rem; color: #9a9a9a; margin: 0.5rem 0.75rem 0; }
+.chat-messages { flex: 1; overflow: auto; list-style: none; margin: 0; padding: 0.75rem; display: grid; align-content: start; gap: 0.6rem; }
+.chat-meta { display: flex; justify-content: space-between; font-size: 0.78rem; color: #aaa; }
+.chat-meta strong { color: #ddd; }
+.chat-text { background: #2a2a2a; border-radius: 10px; padding: 0.35rem 0.65rem; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 0.15rem; }
+.chat-form { display: flex; gap: 0.4rem; padding: 0.6rem; border-top: 1px solid #2b2b2b; }
+.people-list { list-style: none; margin: 0; padding: 0.5rem 0.75rem; display: grid; gap: 0.5rem; overflow: auto; flex: 1; align-content: start; }
+.people-list li { display: grid; grid-template-columns: 1fr auto; gap: 0.3rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid #262626; }
+.person-name { overflow-wrap: anywhere; }
+.person-actions { grid-column: 1 / -1; display: flex; gap: 0.4rem; }
+.tag { margin-left: 0.4rem; font-size: 0.72rem; color: #8fd18f; border: 1px solid #3f6f3f; border-radius: 999px; padding: 0 0.4rem; }
+.lk-button.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+.lk-button.danger { color: #ff7b72; }
+.end-all { margin: 0.75rem; justify-content: center; border: 1px solid #a33 !important; }
+@media (max-width: 700px) {
+  .room { flex-direction: column; }
+  .room-panel { width: 100%; max-height: 45%; border-left: 0; border-top: 1px solid #2b2b2b; }
+}
+
+.attendance { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.attendance th, .attendance td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
+.attendance th { color: var(--muted); font-weight: 500; }
+.badge { margin-left: 0.35rem; background: #e5484d; color: #fff; border-radius: 999px; font-size: 0.72rem; padding: 0 0.45rem; }

@@ -430,6 +430,7 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.Pub.To(ctx, []string{target}, "org.removed", map[string]string{"orgId": orgID})
+	s.evictFromOrgMeetings(ctx, orgID, target)
 	for _, cid := range convs {
 		s.systemMessage(ctx, cid, "สมาชิกถูกนำออกจากองค์กร")
 		s.Pub.To(ctx, []string{target}, "conversation.removed", map[string]string{"conversationId": cid})
@@ -463,6 +464,7 @@ func (s *Server) leaveOrg(w http.ResponseWriter, r *http.Request) error {
 	for _, cid := range convs {
 		s.systemMessage(ctx, cid, "สมาชิกออกจากองค์กร")
 	}
+	s.evictFromOrgMeetings(ctx, orgID, userID(r))
 	w.WriteHeader(204)
 	return nil
 }

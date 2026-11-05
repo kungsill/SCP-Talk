@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,15 +30,18 @@ type meetingDTO struct {
 	StartAt       int64            `json:"startAt"`
 	EndAt         int64            `json:"endAt"`
 	Status        string           `json:"status"`
+	RoomClosed    bool             `json:"roomClosed"` // host ended the meeting room
 	MyResponse    string           `json:"myResponse"`
 	Participants  []participantDTO `json:"participants"`
 }
 
 func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) (*meetingDTO, error) {
 	m := &meetingDTO{}
-	err := q.QueryRow(ctx, `SELECT m.id, m.org_id, m.organizer_id, u.display_name, m.title, m.description, m.location, m.online_url, m.start_at, m.end_at, m.status
+	var closed sql.NullInt64
+	err := q.QueryRow(ctx, `SELECT m.id, m.org_id, m.organizer_id, u.display_name, m.title, m.description, m.location, m.online_url, m.start_at, m.end_at, m.status, m.room_closed_at
 		FROM meetings m JOIN users u ON u.id = m.organizer_id WHERE m.id = ?`, id).
-		Scan(&m.ID, &m.OrgID, &m.OrganizerID, &m.OrganizerName, &m.Title, &m.Description, &m.Location, &m.OnlineURL, &m.StartAt, &m.EndAt, &m.Status)
+		Scan(&m.ID, &m.OrgID, &m.OrganizerID, &m.OrganizerName, &m.Title, &m.Description, &m.Location, &m.OnlineURL, &m.StartAt, &m.EndAt, &m.Status, &closed)
+	m.RoomClosed = closed.Valid
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +246,7 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	timeChanged := start != m.StartAt || end != m.EndAt
-	var added []string
+	var added, removed []string
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		set := func(col string, v any) error {
 			_, err := tx.Exec(ctx, `UPDATE meetings SET `+col+` = ?, updated_at = ? WHERE id = ?`, v, now(), id)
@@ -289,6 +293,7 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 					if _, err := tx.Exec(ctx, `DELETE FROM meeting_participants WHERE meeting_id = ? AND user_id = ?`, id, p.UserID); err != nil {
 						return err
 					}
+					removed = append(removed, p.UserID)
 				}
 			}
 			for _, p := range newParts {
@@ -310,6 +315,7 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.evictAsync(map[string][]string{id: removed}) // uninvited people leave a live room now
 	var everyone, others []string
 	addedSet := map[string]bool{}
 	for _, a := range added {
@@ -391,6 +397,7 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(ctx, s.DB, r, m.OrgID, "meeting.cancel", id, m.Title)
+	s.closeRoomAsync(id)
 	var others []string
 	for _, p := range m.Participants {
 		if p.UserID != userID(r) {
@@ -484,5 +491,6 @@ func (s *Server) cleanup(ctx context.Context) {
 	}
 	_, _ = s.DB.Exec(ctx, `DELETE FROM qr_logins WHERE expires_at < ?`, now())
 	_, _ = s.DB.Exec(ctx, `DELETE FROM web_handoffs WHERE expires_at < ?`, now())
+	s.pruneMediaEvents(ctx)
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sms_challenges WHERE expires_at < ?`, now())
 }

@@ -43,6 +43,7 @@ export interface Meeting {
   startAt: number;
   endAt: number;
   status: 'scheduled' | 'cancelled' | string;
+  roomClosed: boolean;
   myResponse: string;
   participants: Participant[];
 }
@@ -63,6 +64,13 @@ export interface JoinGrant {
   room: string;
   identity: string;
   expiresAt: number;
+}
+
+export interface Attendance {
+  userId: string;
+  displayName: string;
+  joinedAt: number;
+  leftAt: number | null;
 }
 
 export interface ServerInfo {
@@ -219,6 +227,12 @@ export const api = {
   respond: (id: string, response: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/respond`, { response }),
   cancel: (id: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/cancel`),
   join: (id: string) => request<JoinGrant>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/join`),
+  hostMute: (id: string, uid: string) =>
+    request<{ muted: boolean }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants/${encodeURIComponent(uid)}/mute`),
+  hostRemove: (id: string, uid: string) =>
+    request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants/${encodeURIComponent(uid)}/remove`),
+  endMeeting: (id: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/end`),
+  attendance: (id: string) => request<Attendance[]>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/attendance`),
 };
 
 export function errorMessage(e: unknown): string {

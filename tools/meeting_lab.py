@@ -30,7 +30,10 @@ def main():
         route.connect(('10.0.2.2', 9))  # Route selection only; sends no packet.
         local_ip = route.getsockname()[0]
     config = LAB / 'server.yaml'
-    config.write_text('port: 17880\nbind_addresses: ["127.0.0.1"]\nrtc:\n  tcp_port: 17881\n  udp_port: 17882\n  node_ip: '+local_ip+'\n  advertise_internal_ip: true\n  use_external_ip: false\n  enable_loopback_candidate: true\nturn:\n  enabled: true\n  udp_port: 17883\n  relay_range_start: 17900\n  relay_range_end: 17950\n  allow_restricted_peer_cidrs: ["'+local_ip+'/32", "127.0.0.1/32"]\nkeys:\n  '+key+': '+secret+'\n', encoding='utf-8')
+    # Optional: --webhook URL sends signed room events (attendance) to SCP Talk.
+    webhook = sys.argv[sys.argv.index('--webhook') + 1] if '--webhook' in sys.argv else ''
+    hook = ('webhook:\n  api_key: '+key+'\n  urls:\n    - '+webhook+'\n') if webhook else ''
+    config.write_text(hook+'port: 17880\nbind_addresses: ["127.0.0.1"]\nrtc:\n  tcp_port: 17881\n  udp_port: 17882\n  node_ip: '+local_ip+'\n  advertise_internal_ip: true\n  use_external_ip: false\n  enable_loopback_candidate: true\nturn:\n  enabled: true\n  udp_port: 17883\n  relay_range_start: 17900\n  relay_range_end: 17950\n  allow_restricted_peer_cidrs: ["'+local_ip+'/32", "127.0.0.1/32"]\nkeys:\n  '+key+': '+secret+'\n', encoding='utf-8')
     log = (LAB / 'server.log').open('a', encoding='utf-8')
     server = subprocess.Popen([str(LAB / 'server/bin/livekit-server.exe'), '--config', str(config)], stdout=log, stderr=log)
     time.sleep(0.5)

@@ -1,14 +1,15 @@
 import '@livekit/components-styles';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { LiveKitRoom, PreJoin, VideoConference, type LocalUserChoices } from '@livekit/components-react';
+import { LiveKitRoom, PreJoin, type LocalUserChoices } from '@livekit/components-react';
 import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client';
 import { api, errorMessage, type JoinGrant, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
+import { Room } from './Room';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
 import { availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
 
-type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped';
+type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped' | 'removed' | 'ended';
 
 /** Pre-join device check, then the LiveKit room. Microphone and camera start
  * off; the browser asks for permission only when the user turns one on. */
@@ -61,10 +62,23 @@ export function MeetPage() {
     [choices],
   );
 
-  const onDisconnected = useCallback((reason?: DisconnectReason) => {
-    setGrant(null);
-    setStage(reason === DisconnectReason.CLIENT_INITIATED ? 'left' : 'dropped');
-  }, []);
+  const onDisconnected = useCallback(
+    (reason?: DisconnectReason) => {
+      setGrant(null);
+      setStage(
+        reason === DisconnectReason.PARTICIPANT_REMOVED
+          ? 'removed'
+          : reason === DisconnectReason.ROOM_DELETED
+            ? 'ended'
+            : reason === DisconnectReason.CLIENT_INITIATED
+              ? 'left'
+              : 'dropped',
+      );
+      // The host may have ended or cancelled the meeting; refresh its state.
+      api.meeting(id).then(setMeeting).catch(() => undefined);
+    },
+    [id],
+  );
 
   const phase = meeting ? meetingPhase(meeting, Date.now()) : null;
 
@@ -94,7 +108,7 @@ export function MeetPage() {
               </span>
             )}
           </div>
-          <VideoConference />
+          {meeting && <Room meeting={meeting} isHost={meeting.organizerId === user?.id} onError={setError} />}
         </LiveKitRoom>
       </div>
     );
@@ -115,13 +129,15 @@ export function MeetPage() {
       </div>
       {stage === 'left' && <p className="notice">คุณออกจากห้องแล้ว เข้าร่วมใหม่ได้ด้านล่าง</p>}
       {stage === 'dropped' && <p className="notice warn">การเชื่อมต่อหลุด ตรวจสอบเครือข่ายแล้วกดเข้าร่วมอีกครั้ง</p>}
+      {stage === 'removed' && <p className="notice warn">ผู้จัดเชิญคุณออกจากห้อง หรือคุณไม่มีสิทธิ์เข้าห้องนี้แล้ว</p>}
+      {stage === 'ended' && <p className="notice">ผู้จัดจบการประชุมแล้ว</p>}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       {meeting && phase && !canJoin(phase) ? (
-        <p className="notice">{phase === 'cancelled' ? 'การประชุมนี้ถูกยกเลิกแล้ว' : phase === 'ended' ? 'การประชุมนี้สิ้นสุดแล้ว' : 'ห้องประชุมจะเปิดก่อนเวลาเริ่ม 15 นาที'}</p>
+        <p className="notice">{phase === 'cancelled' ? 'การประชุมนี้ถูกยกเลิกแล้ว' : phase === 'ended' ? (meeting.roomClosed ? 'ผู้จัดจบการประชุมนี้แล้ว' : 'การประชุมนี้สิ้นสุดแล้ว') : 'ห้องประชุมจะเปิดก่อนเวลาเริ่ม 15 นาที'}</p>
       ) : (
         <div className="prejoin-box">
           <PreJoin
