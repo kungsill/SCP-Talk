@@ -1,0 +1,4 @@
+# Run on the signaling proxy host/LB, separate from LiveKit's TURN TCP 443.
+meet.REPLACE_WITH_DOMAIN {
+    reverse_proxy REPLACE_WITH_PRIVATE_MEDIA_HOST:7880
+}

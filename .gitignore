@@ -12,6 +12,7 @@ tools/cache/
 tools/logs/
 dist/
 .local/
+experiments/meeting_spike/assets/lab-cert.pem
 experiments/**/build/
 experiments/**/.dart_tool/
 experiments/**/android/local.properties

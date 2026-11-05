@@ -103,3 +103,13 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - Windows เรียกรายการแหล่งแชร์จอได้ ยังไม่ได้ส่งจอจริง; ทำแบบร่างหน้าจอและคู่มือ setup/reproduce
 - ผู้ใช้ให้ใช้ emulator ก่อน ยังรอไมค์/กล้องบน Android จริง การแชร์จอจริง และการทดสอบภายนอกผ่าน TLS/TURN จึงยังไม่ปิดระยะ 0 ครบ
 - รายละเอียดและข้อจำกัดอยู่ใน docs/06-phase0-results.md; ยังไม่ได้ผนวก native meeting เข้ากับ SCP Talk หลัก
+
+## ขยายการตรวจรับระยะ 0 (5 พฤศจิกายน 2569)
+
+- เลือกและส่งหน้าต่างภาพทดสอบ Windows → Android ผ่าน TURN สำเร็จ decoded frames เพิ่มขึ้นจริง; หยุดแล้ว Android ได้ track_unsubscribed
+- เพิ่ม WSS proxy และ certificate แล็บที่ trust เฉพาะในแอป: TLS 1.3, positive handshake, reject untrusted certificate/hostname mismatch และ WebSocket upgrade ผ่าน
+- บังคับ TURN/UDP บน Windows และ Android แล้วรับ data ได้ทั้งสองฝั่ง สถิติ selected candidate ยืนยัน relay; แก้ IP ประกาศและ peer allow list เฉพาะ /32 ของแล็บ
+- เพิ่ม Android MediaProjection foreground service/notification และปุ่มหยุดแชร์ แต่ผลล่าสุดยังค้างที่ system consent จึงยังไม่ผ่าน Android → Windows
+- พบ ACL ของสำรองเดิมไม่ให้สิทธิ์อ่าน แก้แล้วตรวจ SHA256/กู้ลงฐานชั่วคราวผ่านครบ 23 ตาราง; เพิ่ม snapshot ใหม่ 20261105-094523 และทดสอบ ACL/กู้คืนผ่าน
+- เตรียม LiveKit config/Caddyfile/ขั้นตอนตรวจรับภายนอก ยังไม่มี public server/domain/certificate จริงและยังไม่ผ่าน TURN/TLS ข้ามเครือข่าย
+- รายงานและผลตัวเลขอัปเดตใน docs/06-phase0-results.md และ phase0-*-results.json; ยังรอโทรศัพท์จริงสำหรับตรวจเสียง/กล้อง

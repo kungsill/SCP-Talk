@@ -18,9 +18,15 @@
 | เชื่อมต่อสองฝั่ง | Windows และ Android API 36 emulator เข้าห้องเดียวกันและรับ data-channel ping จากกันได้ทั้งสองทิศทาง |
 | ตรวจ broker ทดสอบ | ลายเซ็น JWT, สิทธิ์ห้องและอายุ 5 นาทีผ่าน; identity นอก allowlist, payload ผิดรูป และ payload เกินขนาดถูกปฏิเสธ |
 | รับวิดีโอ | ทั้งสองฝั่งแสดงวิดีโอสังเคราะห์จาก LiveKit CLI ได้ มี decoded frames เพิ่มขึ้นจริง ดู [ผลตัวเลข](phase0-lab-results.json) |
-| สำรวจแชร์จอ | Windows เรียกรายการจอ/หน้าต่างได้ 11 แหล่งในรอบทดสอบ ยังไม่ได้เลือกส่งภาพหน้าจอจริง |
+| แชร์หน้าต่าง Windows → Android | เลือกหน้าต่าง SCP Share Test Card และส่งภาพเคลื่อนไหวจริงผ่าน TURN; Android decoded frames เพิ่มจาก 20 เป็น 539; หยุดแชร์แล้ว remote track ถูกนำออก |
+| TLS ในแล็บ | TLS 1.3 และ WebSocket upgrade 101 ผ่าน; ปฏิเสธ certificate ที่ไม่เชื่อถือและ hostname ที่ไม่ตรง; trust จำกัดเฉพาะแอปทดลอง ไม่เพิ่ม CA ลงระบบ |
+| TURN ในแล็บ | บังคับ relay ทั้ง Windows และ Android ได้; selected candidate และ server log ยืนยัน TURN/UDP พร้อมรับ data จริงทั้งสองทิศทาง |
+| กู้คืนสำรอง | ตรวจ SHA256 และกู้ลง SQLite ชั่วคราวผ่านครบ 23 ตาราง; แก้ ACL ของสำรองเก่าที่อ่านไม่ได้ และสร้างสำรองใหม่ `.local/backups/phase0-20261105-094523` พร้อมตรวจการกู้คืนผ่าน |
+| ชุดตั้งค่าภายนอก | เตรียม LiveKit YAML, Caddyfile และขั้นตอนติดตั้ง/ตรวจรับใน `experiments/meeting_spike/deploy/`; ยังไม่ได้ deploy |
 
 หลักฐาน regression และ build อยู่ที่ `tools/logs/phase0-baseline-tests.log`, `phase0-windows.log`, `phase0-android.log` ส่วนรายละเอียด RTC และ telemetry สังเคราะห์อยู่ใน `.local/media/` ไม่รวมไว้ใน Git
+
+ผลรอบขยาย: [แชร์จอและ TURN](phase0-extended-results.json), [TLS](phase0-tls-results.json), [กู้คืนสำรอง](phase0-backup-results.json) รุ่นที่เพิ่มแชร์จอ/TLS สร้างผ่านใน `phase0-windows-extended.log` และ `phase0-android-extended.log` ตรวจ APK ว่ามี certificate asset และโค้ด TLS รุ่นใหม่ก่อนติดตั้งแล้ว
 
 ## เวอร์ชันที่ทดสอบ
 
@@ -36,8 +42,8 @@ Android emulator ใช้เวลาตั้งต้น WebRTC/ถอดร�
 ## สิ่งที่ยังเหลือเพื่อปิดระยะ 0
 
 1. โทรศัพท์ Android จริง + Windows: ทดลองไมค์/กล้องจริงทั้งสองทิศทาง ตรวจเสียงสะท้อน เปิดปิดอุปกรณ์ ไม่อนุญาตอุปกรณ์ และหลุด/ต่อใหม่ งานนี้รออุปกรณ์จริง
-2. ทดลองเลือกและส่งจอ/หน้าต่าง Windows ไป Android แล้วหยุดแชร์; Android ต้องทดลอง MediaProjection พร้อมการยินยอมของระบบ การแสดงรายการแหล่งแชร์ยังไม่นับว่าผ่านการแชร์จริง
-3. เตรียมเครื่องทดสอบภายนอก โดเมนและ certificate แล้วพิสูจน์ WSS/TLS และ TURN บนคนละเครือข่าย รวม Wi-Fi/เครือข่ายมือถือและเงื่อนไขที่ UDP ใช้ไม่ได้ ไม่มีบริการภายนอกขององค์กรพร้อมในขณะนี้ ดู [สิ่งที่ต้องตั้งค่า](phase0-network-setup.md)
+2. Android → Windows ผ่าน MediaProjection: เพิ่ม foreground service ชนิด mediaProjection, notification หยุดแชร์ และปุ่มหยุดในแอปแล้ว แต่ผลล่าสุดยังอยู่ที่กล่องยินยอมของ Android ไม่มี event เริ่มแชร์หรือ decoded frames ที่ปลายทาง จึงยังไม่ผ่าน การเลือกหน้าต่าง Windows → Android และหยุดแชร์ผ่านแล้ว
+3. ทดสอบภายนอกด้วยเครื่อง/โดเมน/certificate จริงบนคนละเครือข่าย รวม Wi-Fi/เครือข่ายมือถือ และ TURN/TLS เมื่อ UDP ใช้ไม่ได้ การผ่าน WSS และ TURN/UDP ในแล็บยังไม่ใช่หลักฐานของเงื่อนไขนี้ ยังไม่มีบริการภายนอกขององค์กรพร้อม ดู [ชุดตั้งค่าที่เตรียมไว้](../experiments/meeting_spike/deploy/README.md)
 
 ## ข้อสรุปสำหรับระยะถัดไป
 
@@ -50,3 +56,5 @@ LiveKit เป็นตัวเลือกที่สร้างแอปบ
 ## ทดลองซ้ำ
 
 ดู [คู่มือ Meeting Lab](../experiments/meeting_spike/README.md) และรัน `python tools/verify-meeting-lab.py` หลังเปิดเดโมครบสองฝั่ง เพื่อตรวจรับ data receipt และ decoded frames ที่เพิ่มขึ้น ไมค์/กล้องเริ่มปิดเสมอ การเปิดอุปกรณ์และการตอบ permission ต้องทำด้วยตนเอง
+
+ใช้ `python tools/verify_meeting_extended.py` สำหรับแชร์หน้าต่าง/หยุดแชร์และ TURN, `python tools/verify_meeting_tls.py` สำหรับ TLS, และ `python tools/verify_phase0_backup.py <snapshot-directory>` สำหรับการกู้คืนสำรองชั่วคราว ผล Android ส่งจอกลับจะเป็น false จนกว่าจะมีหลักฐานเริ่ม/รับภาพ/หยุดจริง

@@ -1,0 +1,6 @@
+{
+  "snapshot_files_verified": 6,
+  "restored_tables_verified": 23,
+  "restored_integrity": "ok",
+  "scope": "Temporary restore only; live database untouched"
+}

@@ -4,7 +4,10 @@ import json
 import pathlib
 import shutil
 import sqlite3
+import os
+import subprocess
 from datetime import datetime, timedelta, timezone
+from contextlib import closing
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -21,6 +24,11 @@ def main():
     stamp = datetime.now(timezone(timedelta(hours=7))).strftime("%Y%m%d-%H%M%S")
     target = ROOT / ".local" / "backups" / ("phase0-" + stamp)
     target.mkdir(parents=True, exist_ok=False)
+    if os.name == 'nt':
+        user = subprocess.check_output(['whoami'], text=True).strip()
+        # Apply inheritable rights to the new directory before creating files.
+        # Do not apply inheritance-only directory ACEs to individual files.
+        subprocess.run(['icacls', str(target), '/inheritance:r', '/grant:r', user+':(OI)(CI)F', 'SYSTEM:(OI)(CI)F', '/Q'], check=True, stdout=subprocess.DEVNULL)
     # This directory is ignored by Git and may contain encrypted auth material.
     config = ROOT / "server" / ".env.local"
     values = {}
@@ -40,8 +48,8 @@ def main():
         source_storage = server / source_storage
     copied_db = target / "data" / "scptalk.db"
     copied_db.parent.mkdir()
-    with sqlite3.connect(source_db.resolve().as_uri() + "?mode=ro", uri=True) as src:
-        with sqlite3.connect(copied_db) as dst:
+    with closing(sqlite3.connect(source_db.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+        with closing(sqlite3.connect(copied_db)) as dst:
             src.backup(dst)
             integrity = dst.execute("PRAGMA integrity_check").fetchone()[0]
             tables = [row[0] for row in dst.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]

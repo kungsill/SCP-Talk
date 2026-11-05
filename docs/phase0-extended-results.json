@@ -1,0 +1,24 @@
+{
+  "windows_window_to_android": {
+    "frames_first": 20,
+    "frames_last": 539,
+    "bytes_last": 1412311,
+    "stopped_and_remote_track_removed": true,
+    "remote_stop_delay_seconds": 5
+  },
+  "android_screen_to_windows": {
+    "verified": false,
+    "reason": "Android MediaProjection publish/stop has not yet been observed"
+  },
+  "wss_with_turn_udp": {
+    "windows": {
+      "verified": true,
+      "samples": 660
+    },
+    "android": {
+      "verified": true,
+      "samples": 165
+    }
+  },
+  "scope": "Local network and emulator only. Public CA, TURN/TLS, physical Android audio/video and cross-network acceptance remain unverified."
+}

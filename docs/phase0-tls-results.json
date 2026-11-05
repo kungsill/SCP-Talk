@@ -1,0 +1,8 @@
+{
+  "tls": "TLSv1.3",
+  "trusted_chain": "passed",
+  "untrusted_certificate_rejected": true,
+  "incorrect_hostname_rejected": true,
+  "websocket_upgrade": 101,
+  "scope": "local app-specific trust only; not public CA or cross-network validation"
+}

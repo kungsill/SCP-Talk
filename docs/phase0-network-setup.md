@@ -1,6 +1,6 @@
 # Media network configuration checklist
 
-สถานะ: เตรียมแนวทางแล้ว ยังไม่ได้ deploy หรือทดสอบ TLS/TURN ภายนอก
+สถานะ: WSS/TLS 1.3 และ TURN/UDP ในแล็บผ่านแล้ว ยังไม่ได้ deploy หรือทดสอบข้ามเครือข่ายภายนอก/TURN-TLS
 
 ## ห้องทดลองปัจจุบัน
 
@@ -8,11 +8,17 @@
 |---|---|
 | Token/telemetry broker | HTTP `127.0.0.1:18781` |
 | LiveKit signaling | WS `127.0.0.1:17880` |
+| TLS/WSS proxy | WSS `127.0.0.1:17885`; certificate 7 วัน เชื่อถือเฉพาะในแอปทดลอง |
 | RTC | TCP 17881, UDP 17882 บน local interfaces |
-| Android emulator host alias | `10.0.2.2`, พร้อม advertise internal IP ให้ Windows |
-| adb reverse | TCP 17880, 17881, 18781 |
+| TURN/UDP | UDP 17883; relay ports 17900–17950; อนุญาต peer restricted CIDR เฉพาะ IP ของแล็บและ loopback |
+| Android emulator host alias | `10.0.2.2` สำหรับเข้าถึง host; SFU/relay ประกาศ IP ภายในที่ตรวจจาก route |
+| adb reverse | TCP 17880, 17881, 17885, 18781 |
 
 นี่เป็น lab บนเครื่องพัฒนา ไม่มีการเพิ่มกฎ firewall และไม่มีผลทดสอบจากอินเทอร์เน็ต API key/secret สุ่มใหม่อยู่ใน `.local/media/server.yaml` ซึ่งถูก ignore และจำกัด ACL แล้ว ไม่ใช่ secret สำหรับองค์กร
+
+ทดสอบ certificate chain/hostname ทั้งกรณีผ่านและปฏิเสธแล้ว ไม่มี badCertificateCallback หรือการเพิ่ม CA ลง OS trust store ส่วน TURN ตรวจ selected candidate type=relay และรับข้อมูลจริงทั้งสองฝั่ง การบังคับ relay ในรอบแรกพบ IP ที่ประกาศไม่เหมาะกับ Windows และนโยบาย TURN ปฏิเสธ private peers; แก้ด้วย IP ภายในและ allow list แบบ /32 เฉพาะแล็บ ไม่ใช้ allow list นี้กับ deployment ภายนอก
+
+ไฟล์สำหรับเตรียมเครื่องภายนอกอยู่ใน [deploy/](../experiments/meeting_spike/deploy/README.md) เป็น template ที่ยังต้องใส่ค่าจริงและตรวจรับ ไม่ใช่บริการที่ deploy แล้ว
 
 ## สิ่งที่ต้องมีสำหรับทดสอบภายนอก
 
