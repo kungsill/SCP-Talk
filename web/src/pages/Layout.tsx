@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
 import { api, errorMessage, logout, type Org } from '../lib/api';
 import { prefs, useSession } from '../lib/session';
+import { NotificationBell } from './Notifications';
 
 export interface OrgContext {
   orgs: Org[];
@@ -123,11 +124,13 @@ export function Layout() {
         {orgs && orgs.length > 0 && (
           <nav className="nav">
             <NavLink to="/chats">แชต</NavLink>
+            <NavLink to="/contacts">รายชื่อ</NavLink>
             <NavLink to="/meetings">การประชุม</NavLink>
             <NavLink to="/org">องค์กร</NavLink>
           </nav>
         )}
         <span className="spacer" />
+        {orgs && orgs.length > 0 && <NotificationBell />}
         <span className="user" title={user?.email}>
           {user?.displayName}
         </span>

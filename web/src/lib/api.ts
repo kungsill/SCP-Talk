@@ -274,6 +274,8 @@ export interface Message {
   ding: boolean;
   forwardedFrom: string;
   expiresAt: number | null;
+  editedAt: number | null;
+  mentions: string[]; // user ids, or "all"
 }
 
 export interface ConversationMember {
@@ -316,6 +318,23 @@ export const chat = {
   openDirect: (userId: string) => request<Conversation>('POST', '/api/v1/conversations/direct', { userId }),
   createGroup: (orgId: string, name: string, memberIds: string[]) =>
     request<Conversation>('POST', '/api/v1/conversations/group', { orgId, name, memberIds }),
+  sendFull: (id: string, m: { body: string; clientMsgId: string; replyTo?: string; ding?: boolean; mentions?: string[] }) =>
+    request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/messages`, { type: 'text', ...m }),
+  edit: (messageId: string, body: string) => request<Message>('PATCH', `/api/v1/messages/${encodeURIComponent(messageId)}`, { body }),
+  recall: (messageId: string) => request<null>('POST', `/api/v1/messages/${encodeURIComponent(messageId)}/recall`),
+  forward: (messageId: string, to: string[]) => request<Message[]>('POST', `/api/v1/messages/${encodeURIComponent(messageId)}/forward`, { to }),
+  reads: (messageId: string) => request<{ userId: string; displayName: string; read: boolean }[]>('GET', `/api/v1/messages/${encodeURIComponent(messageId)}/reads`),
+  dingState: (messageId: string) => request<{ userId: string; displayName: string; ackedAt: number | null }[]>('GET', `/api/v1/messages/${encodeURIComponent(messageId)}/ding`),
+  ackDing: (messageId: string) => request<null>('POST', `/api/v1/messages/${encodeURIComponent(messageId)}/ding-ack`),
+  pendingDings: (id: string) => request<Message[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/pending-dings`),
+  pins: (id: string) => request<Message[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/pins`),
+  pin: (id: string, messageId: string, on: boolean) =>
+    request<null>(on ? 'PUT' : 'DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/pins/${encodeURIComponent(messageId)}`),
+  search: (q: string) => request<Message[]>('GET', `/api/v1/messages/search?q=${encodeURIComponent(q)}`),
+  rename: (id: string, name: string) => request<Conversation>('PATCH', `/api/v1/conversations/${encodeURIComponent(id)}`, { name }),
+  addMembers: (id: string, userIds: string[]) => request<Conversation>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/members`, { userIds }),
+  removeMember: (id: string, uid: string) => request<null>('DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/members/${encodeURIComponent(uid)}`),
+  mute: (id: string, muted: boolean) => request<null>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/mute`, { muted }),
   async upload(conversationId: string, file: File): Promise<FileInfo> {
     const form = new FormData();
     form.append('file', file, file.name);
@@ -326,6 +345,22 @@ export const chat = {
     if (!resp.ok) await parse(resp);
     return resp.blob();
   },
+};
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, string> | null;
+  createdAt: number;
+  read: boolean;
+}
+
+export const notifications = {
+  list: () => request<{ items: AppNotification[]; unread: number }>('GET', '/api/v1/notifications?limit=30'),
+  read: (id: string) => request<null>('POST', `/api/v1/notifications/${encodeURIComponent(id)}/read`),
+  readAll: () => request<null>('POST', '/api/v1/notifications/read-all'),
 };
 
 export const api = {

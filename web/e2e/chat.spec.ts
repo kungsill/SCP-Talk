@@ -102,3 +102,97 @@ test('direct and group chat in real time, files, and a meeting from chat', async
   const meeting = await (await request.get('/api/v1/meetings/' + meetingPath.split('/').pop(), { headers: auth(cat) })).json();
   expect(meeting.participants.map((p: { userId: string }) => p.userId).sort()).toEqual([ann.id, ben.id, cat.id].sort());
 });
+
+test('mention, reply, edit, pin, DING, read status, forward, recall, search, contacts and group admin', async ({ browser, request }) => {
+  const [ann, ben, cat] = await team(request, ['Ann', 'Ben', 'Cat']);
+  const group = await (await request.post('/api/v1/conversations/group', { headers: auth(ann), data: { orgId: (await (await request.get('/api/v1/orgs', { headers: auth(ann) })).json())[0].id, name: 'ทีม ' + tag, memberIds: [ben.id, cat.id] } })).json();
+  const a = await open(browser, ann, '/chats/' + group.id);
+  const b = await open(browser, ben, '/chats/' + group.id);
+  a.on('dialog', (d) => d.accept());
+  b.on('dialog', (d) => d.accept());
+  // A message by its own text (not text quoted inside a reply).
+  const menu = (p: Page, text: string) => p.locator('.msg').filter({ has: p.locator('.msg-text', { hasText: text }) }).last();
+  const choose = async (p: Page, text: string, item: string) => {
+    await menu(p, text).getByRole('button', { name: 'ตัวเลือกข้อความ' }).click();
+    await p.getByRole('menuitem', { name: item }).click();
+  };
+
+  // @mention with autocomplete; Ben gets a notification and a highlighted message.
+  const box = a.getByLabel('พิมพ์ข้อความ');
+  await box.fill('@Be');
+  await a.getByRole('listbox', { name: 'เลือกคนที่จะกล่าวถึง' }).getByRole('button', { name: '@Ben' }).click();
+  await box.pressSequentially('ช่วยทบทวนเวรพรุ่งนี้');
+  await box.press('Enter');
+  await expect(menu(b, 'ทบทวนเวร').locator('.bubble.mention')).toBeVisible({ timeout: 10_000 });
+  await expect(b.locator('.bell .badge')).toBeVisible({ timeout: 10_000 });
+  await b.locator('.bell > .btn').click();
+  await expect(b.locator('.bell-item', { hasText: 'Ann กล่าวถึงคุณ' })).toContainText('ทบทวนเวร');
+  await b.locator('.bell > .btn').click();
+
+  // Reply with a quote.
+  await choose(b, 'ทบทวนเวร', 'ตอบกลับ');
+  await b.getByLabel('พิมพ์ข้อความ').fill('ได้ครับ');
+  await b.getByLabel('พิมพ์ข้อความ').press('Enter');
+  await expect(menu(a, 'ได้ครับ').locator('.quote')).toContainText('ทบทวนเวร', { timeout: 10_000 });
+
+  // Edit own message; others see the new text marked as edited.
+  await choose(a, 'ทบทวนเวร', 'แก้ไข');
+  await box.fill('@Ben ช่วยทบทวนเวรวันศุกร์');
+  await box.press('Enter');
+  await expect(menu(b, 'วันศุกร์')).toContainText('แก้ไขแล้ว', { timeout: 10_000 });
+
+  // Pin for everyone.
+  await choose(a, 'วันศุกร์', 'ปักหมุด');
+  await expect(b.locator('.pins-bar')).toContainText('ปักหมุด 1', { timeout: 10_000 });
+
+  // DING: Ben must acknowledge; Ann sees who did.
+  await box.fill('ด่วน ส่งรายงานก่อน 5 โมง');
+  await a.getByLabel('DING').check();
+  await box.press('Enter');
+  const dingBar = b.locator('.ding-bar');
+  await expect(dingBar).toContainText('ด่วน ส่งรายงาน', { timeout: 10_000 });
+  await dingBar.getByRole('button', { name: 'รับทราบ' }).click();
+  await expect(dingBar).toHaveCount(0);
+  await choose(a, 'ด่วน ส่งรายงาน', 'สถานะ DING');
+  const dlg = a.getByRole('dialog', { name: 'สถานะ DING' });
+  await expect(dlg.locator('li', { hasText: 'Ben' })).toContainText('รับทราบ');
+  await expect(dlg.locator('li', { hasText: 'Cat' })).toContainText('ยังไม่รับทราบ');
+  await dlg.getByRole('button', { name: 'ปิด' }).click();
+
+  // Read status: Ben has read, Cat has not.
+  await choose(a, 'ด่วน ส่งรายงาน', 'ใครอ่านแล้ว');
+  const reads = a.getByRole('dialog', { name: 'ใครอ่านแล้ว' });
+  await expect(reads.locator('section', { hasText: 'อ่านแล้ว (1)' })).toContainText('Ben');
+  await expect(reads.locator('section', { hasText: 'ยังไม่อ่าน (1)' })).toContainText('Cat');
+  await shot(a, '19-chat-features');
+  await reads.getByRole('button', { name: 'ปิด' }).click();
+
+  // Forward into a direct chat (opened from the contacts page).
+  await a.goto('/contacts');
+  await a.locator('.people li', { hasText: 'Cat' }).getByRole('button', { name: 'แชต' }).click();
+  await a.waitForURL(/\/chats\/.+/);
+  const direct = new URL(a.url()).pathname;
+  await a.goto('/chats/' + group.id);
+  await choose(a, 'วันศุกร์', 'ส่งต่อ');
+  const fwd = a.getByRole('dialog', { name: 'ส่งต่อข้อความ' });
+  await fwd.getByRole('checkbox', { name: 'Cat' }).check();
+  await fwd.getByRole('button', { name: /ส่งต่อ \(1\)/ }).click();
+  const c = await open(browser, cat, direct);
+  await expect(c.locator('.msg', { hasText: 'วันศุกร์' })).toContainText('ส่งต่อจาก', { timeout: 10_000 });
+
+  // Recall: everyone sees it withdrawn.
+  await choose(a, 'ด่วน ส่งรายงาน', 'ยกเลิกข้อความ');
+  await expect(b.locator('.msg').filter({ hasText: 'ข้อความถูกยกเลิก' })).toHaveCount(1, { timeout: 10_000 });
+
+  // Message search.
+  await b.goto('/chats');
+  await b.getByLabel('ค้นหาแชต').fill('วันศุกร์');
+  await b.getByLabel('ค้นหาแชต').press('Enter');
+  await expect(b.locator('.chat-item', { hasText: 'วันศุกร์' })).toHaveCount(1);
+
+  // Group admin removes Cat; Cat loses the group.
+  await a.getByRole('button', { name: 'ข้อมูลแชต' }).click();
+  await a.getByRole('dialog').locator('li', { hasText: 'Cat' }).getByRole('button', { name: 'นำออก' }).click();
+  await c.goto('/chats');
+  await expect(c.locator('.chat-item', { hasText: 'ทีม ' + tag })).toHaveCount(0, { timeout: 10_000 });
+});

@@ -253,3 +253,56 @@ legend { padding: 0 0.3rem; font-weight: 500; }
   .conv-head .back { display: inline-flex; }
 }
 .chat-list-head .btn { white-space: nowrap; }
+
+/* Chat features */
+.list-note { padding: 0.5rem 0.75rem; font-size: 0.85rem; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+.muted-badge { background: var(--muted); }
+.pins-bar { border-bottom: 1px solid var(--border); background: var(--surface); font-size: 0.85rem; }
+.pins-toggle { width: 100%; text-align: left; font: inherit; background: none; border: 0; padding: 0.45rem 0.9rem; cursor: pointer; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pins-bar ul { list-style: none; margin: 0; padding: 0 0.9rem 0.5rem; display: grid; gap: 0.3rem; }
+.pins-bar li { display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; }
+.pins-bar li a { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ding-bar { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border-bottom: 1px solid var(--danger); padding: 0.4rem 0.9rem; display: grid; gap: 0.3rem; }
+.ding-item { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+.msg-line { display: flex; align-items: flex-start; gap: 0.25rem; max-width: 100%; }
+.msg.mine .msg-line { flex-direction: row-reverse; }
+.bubble { position: relative; }
+.bubble.mention { border-color: var(--warn); }
+.pin-mark { position: absolute; top: -8px; right: -6px; font-size: 0.8rem; }
+.quote { border-left: 3px solid var(--brand); padding: 0.1rem 0.5rem; font-size: 0.82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.at { color: var(--brand); font-weight: 600; }
+.at.me { background: color-mix(in srgb, var(--warn) 22%, transparent); border-radius: 4px; padding: 0 2px; }
+.msg-menu { position: relative; }
+.menu-btn { font: inherit; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0.2rem 0.35rem; border-radius: 6px; opacity: 0.5; }
+.msg:hover .menu-btn, .menu-btn[aria-expanded='true'] { opacity: 1; }
+.menu { position: absolute; z-index: 5; top: 100%; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); display: grid; padding: 0.25rem; }
+.msg:not(.mine) .menu { left: 0; }
+.msg.mine .menu { right: 0; }
+.menu button { font: inherit; text-align: left; border: 0; background: none; padding: 0.4rem 0.6rem; border-radius: 6px; cursor: pointer; color: var(--text); }
+.menu button:hover { background: var(--bg); }
+.menu button.danger { color: var(--danger); }
+.composer-wrap { border-top: 1px solid var(--border); position: relative; }
+.composer-wrap .composer { border-top: 0; }
+.composer-context { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0.9rem 0; font-size: 0.85rem; color: var(--muted); }
+.mention-list { position: absolute; bottom: 100%; left: 3.5rem; list-style: none; margin: 0; padding: 0.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); max-height: 220px; overflow: auto; }
+.mention-list button { font: inherit; border: 0; background: none; padding: 0.35rem 0.6rem; cursor: pointer; color: var(--text); width: 100%; text-align: left; }
+.mention-list button:hover { background: var(--bg); }
+.ding-toggle { display: flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; font-weight: 600; color: var(--danger); white-space: nowrap; }
+.ding-toggle input { width: auto; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: grid; place-items: center; z-index: 20; padding: 16px; }
+.dialog { width: min(460px, 100%); max-height: 85vh; overflow: auto; display: grid; gap: 0.75rem; }
+.dialog header { display: flex; justify-content: space-between; align-items: center; }
+.dialog h2 { margin: 0; font-size: 1.1rem; }
+.reads { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.reads h3 { font-size: 0.9rem; margin: 0 0 0.3rem; }
+.reads ul { margin: 0; padding-left: 1.1rem; }
+.row-form { display: flex; gap: 0.5rem; }
+.search { max-width: 320px; }
+.bell { position: relative; }
+.bell .btn { position: relative; }
+.bell-menu { position: absolute; right: 0; top: 110%; width: min(360px, 92vw); max-height: 70vh; overflow: auto; z-index: 30; padding: 0.5rem; }
+.bell-menu header { display: flex; justify-content: space-between; align-items: center; padding: 0.25rem 0.4rem 0.5rem; }
+.bell-menu ul { list-style: none; margin: 0; padding: 0; }
+.bell-item { display: grid; gap: 0.1rem; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 8px; padding: 0.5rem; cursor: pointer; }
+.bell-item:hover { background: var(--bg); }
+.bell-item.unread-item { background: color-mix(in srgb, var(--brand) 8%, transparent); }
