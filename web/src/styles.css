@@ -363,6 +363,26 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .dialog .values select, .dialog .values input { width: auto; max-width: 100%; }
 
 /* Drive */
+.doc-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:1rem; margin:1rem 0; }
+.doc-cards a { text-decoration:none; color:var(--text); }
+.doc-heading { display:flex; align-items:end; gap:1rem; margin:1rem 0; }
+.doc-heading label { flex:1; }
+.doc-heading input { font-size:1.5rem; font-weight:600; }
+.doc-actions,.doc-toolbar { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.75rem 0; }
+.doc-workspace { display:flex; gap:1rem; align-items:start; }
+.doc-paper { flex:1; min-width:0; background:var(--surface); border:1px solid var(--border); border-radius:10px; }
+.doc-toolbar { padding:.5rem 1rem; border-bottom:1px solid var(--border); }
+.doc-paper .tiptap { min-height:420px; padding:2rem; outline:none; overflow-wrap:anywhere; line-height:1.8; }
+.doc-paper .tiptap p { margin:.5rem 0; }
+.doc-paper .tiptap ul,.doc-paper .tiptap ol { padding-left:1.7rem; }
+.doc-paper .tiptap pre { white-space:pre-wrap; background:var(--bg); padding:1rem; }
+.doc-side { width:320px; flex-shrink:0; max-height:75vh; overflow:auto; }
+.doc-comment { padding:.8rem 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+.doc-comment blockquote { margin:.5rem 0; padding-left:.7rem; border-left:3px solid var(--border); color:var(--muted); }
+.wiki-tree { list-style:none; padding-left:1.4rem; }
+.wiki-tree li { margin:.6rem 0; }
+.sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0); }
+@media(max-width:800px) { .doc-workspace { flex-direction:column; } .doc-paper,.doc-side { width:100%; } .doc-side { box-sizing:border-box; max-height:none; } .doc-heading { flex-wrap:wrap; } .doc-paper .tiptap { padding:1rem; } }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem; font-size: 0.95rem; }
 .drive-list { list-style: none; margin: 0; padding: 0; }
 .drive-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto; gap: 0.75rem; align-items: center; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); }

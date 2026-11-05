@@ -13,6 +13,8 @@ import { ContactsPage } from './pages/ContactsPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { TasksPage } from './pages/TasksPage';
 import { DrivePage } from './pages/DrivePage';
+import { DocsPage, WikiSpacePage } from './pages/DocsPage';
+const DocEditorPage = lazy(() => import('./pages/DocEditorPage').then(m => ({default:m.DocEditorPage})));
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
 const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
@@ -55,6 +57,10 @@ export function App() {
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/drive" element={<DrivePage />} />
+        <Route path="/docs" element={<DocsPage />} />
+        <Route path="/docs/:id" element={<Suspense fallback={<p>กำลังโหลดเอกสาร…</p>}><DocEditorPage /></Suspense>} />
+        <Route path="/wiki" element={<DocsPage wiki />} />
+        <Route path="/wiki/:id" element={<WikiSpacePage />} />
         <Route path="/approvals/templates" element={<ApprovalTemplatesPage />} />
         <Route path="/approvals/new/:tid" element={<NewApprovalPage />} />
         <Route path="/approvals/:id" element={<ApprovalDetailPage />} />

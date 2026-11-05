@@ -217,7 +217,7 @@ export async function logout(): Promise<void> {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   // Refresh shortly before expiry so long meetings never hit a stale token.
   if (accessToken && Date.now() > accessExpiresAt - 30_000) await refreshSession();
   const headers: Record<string, string> = {};

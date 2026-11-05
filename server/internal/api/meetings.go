@@ -514,5 +514,6 @@ func (s *Server) cleanup(ctx context.Context) {
 	_, _ = s.DB.Exec(ctx, `DELETE FROM web_handoffs WHERE expires_at < ?`, now())
 	s.pruneMediaEvents(ctx)
 	s.purgeOldTrash(ctx)
+	_, _ = s.DB.Exec(ctx, `DELETE FROM doc_presence WHERE seen_at < ?`, time.Now().Add(-time.Hour).UnixMilli())
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sms_challenges WHERE expires_at < ?`, now())
 }

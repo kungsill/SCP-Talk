@@ -22,6 +22,8 @@
 
 ## ตรวจและ build
 
+เว็บมีเอกสารร่วมแก้ไข (`/docs`) และคลังความรู้ (`/wiki`) พร้อมความเห็น ประวัติรุ่น กู้คืน สิทธิ์ และค้นหาแล้ว ดู [ผลตรวจและขอบเขต D2/D3](docs/09-documents-and-wiki.md)
+
 ```powershell
 .\tools\verify.ps1
 .\tools\build.ps1 -Target all
