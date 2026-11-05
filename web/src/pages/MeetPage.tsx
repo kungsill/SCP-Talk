@@ -6,6 +6,7 @@ import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client
 import { api, errorMessage, type JoinGrant, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
+import { availableInputs, deviceFailureMessage } from '../lib/devices';
 
 type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped';
 
@@ -19,6 +20,11 @@ export function MeetPage() {
   const [grant, setGrant] = useState<JoinGrant | null>(null);
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [error, setError] = useState('');
+  const [inputs, setInputs] = useState({ mic: true, camera: true });
+
+  useEffect(() => {
+    availableInputs().then(setInputs);
+  }, []);
 
   useEffect(() => {
     api
@@ -30,7 +36,8 @@ export function MeetPage() {
   const join = useCallback(
     async (c: LocalUserChoices) => {
       setError('');
-      setChoices(c);
+      // Never try to open a device the computer does not have.
+      setChoices({ ...c, videoEnabled: c.videoEnabled && inputs.camera, audioEnabled: c.audioEnabled && inputs.mic });
       setStage('connecting');
       try {
         setGrant(await api.join(id)); // fresh short-lived token on every (re)join
@@ -39,7 +46,7 @@ export function MeetPage() {
         setStage('prejoin');
       }
     },
-    [id],
+    [id, inputs],
   );
 
   const options = useMemo<RoomOptions>(
@@ -72,7 +79,7 @@ export function MeetPage() {
           onConnected={() => setStage('room')}
           onDisconnected={onDisconnected}
           onError={(e) => setError(e.message)}
-          onMediaDeviceFailure={() => setError('เปิดไมค์หรือกล้องไม่ได้ ตรวจสอบการอนุญาตในเบราว์เซอร์ หรืออุปกรณ์ถูกโปรแกรมอื่นใช้อยู่')}
+          onMediaDeviceFailure={(failure, kind) => setError(deviceFailureMessage(failure, kind))}
         >
           <div className="meet-bar">
             <Link to={`/meetings/${id}`} className="meet-title">
@@ -119,12 +126,21 @@ export function MeetPage() {
             defaults={{ username: user?.displayName ?? '', audioEnabled: false, videoEnabled: false }}
             persistUserChoices={false}
             onSubmit={join}
-            onError={(e) => setError('ตรวจอุปกรณ์ไม่สำเร็จ: ' + e.message)}
+            onError={(e) => setError(deviceFailureMessage(e.name, undefined))}
             joinLabel={stage === 'connecting' ? 'กำลังเข้าร่วม…' : 'เข้าร่วมประชุม'}
             micLabel="ไมโครโฟน"
             camLabel="กล้อง"
             userLabel="ชื่อ"
           />
+          {(!inputs.camera || !inputs.mic) && (
+            <p className="notice">
+              {!inputs.camera && !inputs.mic
+                ? 'ไม่พบไมโครโฟนและกล้องในเครื่องนี้ เข้าร่วมเพื่อดูและฟังได้'
+                : !inputs.camera
+                  ? 'ไม่พบกล้องในเครื่องนี้ เข้าร่วมด้วยเสียงได้ตามปกติ'
+                  : 'ไม่พบไมโครโฟนในเครื่องนี้ ต่อไมค์หรือหูฟังแล้วโหลดหน้าใหม่'}
+            </p>
+          )}
           <p className="muted small">ไมค์และกล้องเริ่มปิดเสมอ กดเปิดเพื่อทดสอบก่อนเข้าห้อง เบราว์เซอร์จะขออนุญาตเมื่อเปิดครั้งแรก</p>
         </div>
       )}

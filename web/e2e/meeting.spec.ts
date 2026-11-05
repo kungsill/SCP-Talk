@@ -266,6 +266,36 @@ test('sign up on the website, create an organization, colleague joins by invite 
   await expect(dup.getByRole('alert')).toContainText('อีเมลนี้ถูกใช้งานแล้ว');
 });
 
+test('computer without a camera joins with audio and a clear message', async ({ browser, request }) => {
+  const { alice, bob, meetingId } = await setup(request);
+  const path = '/meet/' + meetingId;
+  const a = await signIn(browser, alice, path);
+  // Simulate a PC with a microphone but no webcam.
+  await a.addInitScript(() => {
+    const md = navigator.mediaDevices;
+    const enumerate = md.enumerateDevices.bind(md);
+    const gum = md.getUserMedia.bind(md);
+    md.enumerateDevices = async () => (await enumerate()).filter((d) => d.kind !== 'videoinput');
+    md.getUserMedia = async (c) => {
+      if (c && c.video) throw new DOMException('Requested device not found', 'NotFoundError');
+      return gum(c);
+    };
+  });
+  await a.reload();
+  await expect(a.getByText('ไม่พบกล้องในเครื่องนี้')).toBeVisible();
+  const pre = a.locator('.lk-prejoin');
+  await pre.getByRole('button', { name: 'ไมโครโฟน' }).click();
+  await pre.locator('.lk-join-button').click();
+  await expect(bar(a)).toBeVisible({ timeout: 30_000 });
+  await bar(a).getByRole('button', { name: 'Camera' }).click();
+  await expect(a.getByRole('alert')).toContainText('ไม่พบกล้อง');
+
+  const b = await signIn(browser, bob, path);
+  await joinWithDevices(b);
+  await expect.poll(() => liveRemoteAudio(b), { timeout: 20_000 }).toBeGreaterThan(0); // Bob hears Alice
+  await expectFramesGrow(a); // Alice still sees Bob
+});
+
 test('cancelled meeting cannot be entered', async ({ browser, request }) => {
   const { alice, meetingId } = await setup(request);
   expect((await request.post(`/api/v1/meetings/${meetingId}/cancel`, { headers: auth(alice) })).status()).toBe(200);
