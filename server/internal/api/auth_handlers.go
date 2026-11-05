@@ -103,42 +103,54 @@ func clip(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
+type registerInput struct {
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+	InviteCode  string `json:"inviteCode"`
+	DeviceName  string `json:"deviceName"`
+	Platform    string `json:"platform"`
+}
+
 func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
-	if !s.limiter.allow("reg:"+s.clientIP(r), limitPerIP/5) {
-		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป กรุณารอสักครู่")
-	}
-	var in struct {
-		Email       string `json:"email"`
-		Password    string `json:"password"`
-		DisplayName string `json:"displayName"`
-		InviteCode  string `json:"inviteCode"`
-		DeviceName  string `json:"deviceName"`
-		Platform    string `json:"platform"`
-	}
+	var in registerInput
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	resp, err := s.registerUser(r, in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 201, resp)
+	return nil
+}
+
+// registerUser creates an account (optionally joining an org by invite code) and opens a session.
+func (s *Server) registerUser(r *http.Request, in registerInput) (*tokenResp, error) {
+	if !s.limiter.allow("reg:"+s.clientIP(r), limitPerIP/5) {
+		return nil, errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป กรุณารอสักครู่")
+	}
 	if s.Cfg.RegistrationMode == "closed" {
-		return errf(403, "registration_closed", "ปิดรับสมัครสมาชิก กรุณาติดต่อผู้ดูแลระบบ")
+		return nil, errf(403, "registration_closed", "ปิดรับสมัครสมาชิก กรุณาติดต่อผู้ดูแลระบบ")
 	}
 	in.Email = normEmail(in.Email)
 	if _, err := mail.ParseAddress(in.Email); err != nil || len(in.Email) > 200 {
-		return badRequest("อีเมลไม่ถูกต้อง")
+		return nil, badRequest("อีเมลไม่ถูกต้อง")
 	}
 	in.DisplayName = clip(in.DisplayName, 80)
 	if in.DisplayName == "" {
-		return badRequest("กรุณาระบุชื่อที่แสดง")
+		return nil, badRequest("กรุณาระบุชื่อที่แสดง")
 	}
 	if err := validatePassword(in.Password); err != nil {
-		return err
+		return nil, err
 	}
 	in.InviteCode = strings.ToUpper(strings.TrimSpace(in.InviteCode))
 	if s.Cfg.RegistrationMode == "invite" && in.InviteCode == "" {
-		return badRequest("ต้องใช้รหัสเชิญขององค์กรในการสมัคร")
+		return nil, badRequest("ต้องใช้รหัสเชิญขององค์กรในการสมัคร")
 	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var resp *tokenResp
 	err = s.DB.InTx(r.Context(), func(tx *db.Tx) error {
@@ -176,10 +188,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	writeJSON(w, 201, resp)
-	return nil
+	return resp, nil
 }
 
 type loginInput struct {

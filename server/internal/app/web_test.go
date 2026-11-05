@@ -107,6 +107,28 @@ func TestWebCookieSession(t *testing.T) {
 	}
 }
 
+func TestWebRegister(t *testing.T) {
+	e := newEnv(t)
+	body := map[string]any{"email": "new-" + randHex(3) + "@scp.local", "password": "Passw0rd!", "displayName": "Web User"}
+	if resp, _ := e.webCall("POST", "/api/v1/auth/web/register", body, "", false); resp.StatusCode != 403 {
+		t.Fatal("register without header", resp.StatusCode)
+	}
+	resp, out := e.webCall("POST", "/api/v1/auth/web/register", body, "", true)
+	if resp.StatusCode != 200 || refreshCookie(resp) == nil || out["accessToken"] == nil {
+		t.Fatal(resp.StatusCode, out)
+	}
+	if _, leaked := out["refreshToken"]; leaked {
+		t.Fatal("refresh token in body")
+	}
+	if resp, out := e.webCall("POST", "/api/v1/auth/web/register", body, "", true); resp.StatusCode != 409 {
+		t.Fatal("duplicate email", resp.StatusCode, out)
+	}
+	body["email"], body["password"] = "weak-"+randHex(3)+"@scp.local", "short"
+	if resp, _ := e.webCall("POST", "/api/v1/auth/web/register", body, "", true); resp.StatusCode != 400 {
+		t.Fatal("weak password accepted", resp.StatusCode)
+	}
+}
+
 func TestWebHandoff(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.PublicURL = "https://talk.example.test" })
 	a := e.register("Alice", "android")

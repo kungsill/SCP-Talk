@@ -399,6 +399,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/meetings/{id}/join", s.joinMeeting)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)
+		public("POST /api/v1/auth/web/register", s.webRegister)
 		public("POST /api/v1/auth/web/refresh", s.webRefresh)
 		public("POST /api/v1/auth/web/logout", s.webLogout)
 		public("POST /api/v1/auth/web/handoff", s.exchangeHandoff)

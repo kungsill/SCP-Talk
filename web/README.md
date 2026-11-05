@@ -9,8 +9,8 @@ Web client for SCP Talk, starting with meetings. Served by the Go server from
 1. Start LiveKit from the Meeting Lab: `python tools/meeting_lab.py --reuse-key`
 2. `powershell -File tools/start-web-dev.ps1` builds the page and server,
    writes `.local/webdev/.env` (separate test database), and serves
-   <http://localhost:8088/>. Registration is open in this dev database; create
-   accounts with the app or the API, since the website has no sign-up page yet.
+   <http://localhost:8088/>. Registration is open in this dev database: use
+   "สมัครสมาชิก" on the sign-in page, then create or join an organization.
 
 For page development with hot reload, keep the server running and use
 `npm run dev` (port 5173 proxies `/api` and `/ws` to `SCP_API`, default 8080;

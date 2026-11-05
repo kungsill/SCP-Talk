@@ -212,6 +212,60 @@ test('app handoff opens the room signed in, once', async ({ browser, request }) 
   await expect(other.getByRole('alert')).toContainText('หมดอายุหรือถูกใช้แล้ว');
 });
 
+test('sign up on the website, create an organization, colleague joins by invite code', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/login');
+  await page.getByRole('tab', { name: 'สมัครสมาชิก' }).click();
+  const email = `owner-${tag}@e2e.local`;
+  await page.getByLabel('ชื่อ-นามสกุล (ที่แสดง)').fill('Owner Web');
+  await page.getByLabel('อีเมล').fill(email);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill('short');
+  await page.getByLabel('ยืนยันรหัสผ่าน').fill('short');
+  await page.getByRole('button', { name: 'สมัครสมาชิก' }).click();
+  await expect(page.getByRole('alert')).toContainText('อย่างน้อย 8');
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('ยืนยันรหัสผ่าน').fill(PASSWORD);
+  await shot(page, '8-signup');
+  await page.getByRole('button', { name: 'สมัครสมาชิก' }).click();
+  await expect(page.getByRole('heading', { name: 'สวัสดี Owner Web' })).toBeVisible();
+  await shot(page, '9-onboarding');
+  await page.getByLabel('ชื่อองค์กร เช่น โรงพยาบาลสีชมพู').fill('รพ.เว็บ ' + tag);
+  await page.getByRole('button', { name: 'สร้างองค์กร' }).click();
+  await expect(page.getByRole('heading', { name: 'การประชุม' })).toBeVisible();
+  await expect(page.locator('.org-name')).toHaveText('รพ.เว็บ ' + tag);
+
+  // Session survives a reload through the cookie.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'การประชุม' })).toBeVisible();
+
+  const orgs = await page.evaluate(async () => {
+    const r = await fetch('/api/v1/auth/web/refresh', { method: 'POST', headers: { 'X-SCP-Web': '1' } });
+    const { accessToken } = await r.json();
+    return (await fetch('/api/v1/orgs', { headers: { Authorization: 'Bearer ' + accessToken } })).json();
+  });
+  const invite = orgs[0].inviteCode as string;
+
+  const colleague = await (await browser.newContext()).newPage();
+  await colleague.goto('/login?mode=register');
+  await colleague.getByLabel('ชื่อ-นามสกุล (ที่แสดง)').fill('Colleague Web');
+  await colleague.getByLabel('อีเมล').fill(`colleague-${tag}@e2e.local`);
+  await colleague.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
+  await colleague.getByLabel('ยืนยันรหัสผ่าน').fill(PASSWORD);
+  await colleague.getByLabel('รหัสเชิญองค์กร (ถ้ามี)').fill(invite);
+  await colleague.getByRole('button', { name: 'สมัครสมาชิก' }).click();
+  await expect(colleague.locator('.org-name')).toHaveText('รพ.เว็บ ' + tag);
+
+  // Duplicate email is rejected with a clear message.
+  const dup = await (await browser.newContext()).newPage();
+  await dup.goto('/login?mode=register');
+  await dup.getByLabel('ชื่อ-นามสกุล (ที่แสดง)').fill('Dup');
+  await dup.getByLabel('อีเมล').fill(email);
+  await dup.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
+  await dup.getByLabel('ยืนยันรหัสผ่าน').fill(PASSWORD);
+  await dup.getByRole('button', { name: 'สมัครสมาชิก' }).click();
+  await expect(dup.getByRole('alert')).toContainText('อีเมลนี้ถูกใช้งานแล้ว');
+});
+
 test('cancelled meeting cannot be entered', async ({ browser, request }) => {
   const { alice, meetingId } = await setup(request);
   expect((await request.post(`/api/v1/meetings/${meetingId}/cancel`, { headers: auth(alice) })).status()).toBe(200);

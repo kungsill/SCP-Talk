@@ -134,3 +134,9 @@ legend { padding: 0 0.3rem; font-weight: 500; }
   .row-main { flex-basis: 100%; }
   .topbar .user { display: none; }
 }
+
+.tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.tabs button { font: inherit; border: 0; background: transparent; color: var(--text); padding: 0.5rem; cursor: pointer; }
+.tabs button.active { background: var(--brand); color: var(--brand-ink); }
+.onboarding { display: grid; gap: 1rem; max-width: 520px; width: 100%; margin: 0 auto; }
+.hint { margin-top: -0.6rem; }

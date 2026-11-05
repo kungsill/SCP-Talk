@@ -60,6 +60,7 @@ app/lib/ui/meetings_page.dart     ← แก้เล็กน้อย: ปุ�
 | Endpoint | หน้าที่ | การตรวจสิทธิ์ |
 |---|---|---|
 | `POST /api/v1/auth/web/login` | ล็อกอินจากเว็บ ส่ง access token ใน body และตั้ง refresh token เป็น cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/web` | เหมือน login เดิม รวม MFA |
+| `POST /api/v1/auth/web/register` | สมัครสมาชิกจากเว็บ เหมือนแอป (ตาม `SCP_REGISTRATION_MODE`) แล้วตั้ง cookie | rate limit และกฎรหัสผ่านเดิม |
 | `POST /api/v1/auth/web/refresh` · `/logout` | ต่ออายุ/ยกเลิก session จาก cookie | ใช้ session table เดิม เพิกถอนได้จากหน้าความปลอดภัย |
 | `POST /api/v1/web-handoff` | แอปขอรหัสใช้ครั้งเดียว อายุ 60 วินาที | ต้องล็อกอินในแอป |
 | `POST /api/v1/auth/web/handoff` | เว็บแลกรหัสเป็น session ใหม่ | รหัสเก็บเป็น hash, ใช้ได้ครั้งเดียว, ส่งผ่าน `#fragment` ไม่ให้ติด log หรือ Referer |
@@ -96,7 +97,7 @@ Security headers ของหน้าเว็บ: CSP จำกัด script �
 |---|---|
 | W0 | `web/` (Vite 7 + React 18 + TypeScript, LiveKit components) build ได้ Go เสิร์ฟหน้าเว็บพร้อม CSP/Permissions-Policy; dependencies pin ตรงรุ่น และ `npm audit` ไม่พบช่องโหว่ |
 | W1 | เพิ่ม `web_auth.go`, `meeting_room.go`, `web.go`, migration `0004_web.sql` และ test ใหม่ 5 ชุด: cookie HttpOnly/SameSite, rotate/replay, logout, handoff ใช้ครั้งเดียวและตายเมื่อ session แอปถูกเพิกถอน, token LiveKit (สิทธิ์/อายุ/ห้อง), ไม่ได้รับเชิญ/ออกจากองค์กร/ยกเลิก/นอกเวลาถูกปฏิเสธ, ไฟล์ซ่อนและ path traversal ไม่หลุด |
-| W2 | ล็อกอิน (รองรับ MFA), เลือกองค์กร, รายการประชุม, นัด/แก้ไข/ยกเลิก, ตอบรับ, ประชุมทันที, หน้าจอมือถือไม่ล้นแนวนอน |
+| W2 | สมัครสมาชิก (รหัสเชิญถ้ามี), สร้าง/เข้าร่วมองค์กร, ล็อกอิน (รองรับ MFA), เลือกองค์กร, รายการประชุม, นัด/แก้ไข/ยกเลิก, ตอบรับ, ประชุมทันที, หน้าจอมือถือไม่ล้นแนวนอน |
 | W3 | หน้าเตรียมเข้า (ไมค์/กล้องเริ่มปิด, เลือกอุปกรณ์, ภาพตัวอย่าง) และห้องประชุม (ตาราง, ปิดเปิดไมค์/กล้อง, แชร์จอ, แชต, ออก/เข้าใหม่, เน็ตหลุดแล้วกลับมาเอง) |
 | W4 | `ScpApi.webHandoff()` และปุ่ม "เข้าประชุมผ่านเว็บ" ในหน้ารายละเอียดนัดของแอป; analyze/test ของ client_core และ app ผ่าน |
 | W5 | Playwright 4 กรณีผ่าน และรันสองบัญชีต่อเนื่อง 15 นาทีผ่าน: เฟรมเพิ่มทุกนาทีทั้งสองทิศทาง (~20 fps) เสียงฝั่งรับยัง live ทุกนาที ดู [ผลตัวเลข](web-phase1-results.json) |

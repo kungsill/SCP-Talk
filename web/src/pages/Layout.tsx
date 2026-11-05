@@ -12,6 +12,69 @@ export function useOrg(): OrgContext {
   return useOutletContext<OrgContext>();
 }
 
+/** First step after sign-up, as in the app: join with an invite code or create an organization. */
+function Onboarding({ name, onDone }: { name: string; onDone: (o: Org) => void }) {
+  const [code, setCode] = useState('');
+  const [orgName, setOrgName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function run(fn: () => Promise<Org>) {
+    setBusy(true);
+    setError('');
+    try {
+      onDone(await fn());
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="onboarding">
+      <h1>สวัสดี {name}</h1>
+      <p className="muted">เริ่มใช้งานโดยเข้าร่วมองค์กรด้วยรหัสเชิญ หรือสร้างองค์กรใหม่</p>
+      <form
+        className="card form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => api.joinOrg(code.trim().toUpperCase()));
+        }}
+      >
+        <h2>เข้าร่วมองค์กร</h2>
+        <label>
+          รหัสเชิญ 8 หลัก
+          <input required autoCapitalize="characters" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        <button className="btn primary" disabled={busy}>
+          เข้าร่วม
+        </button>
+      </form>
+      <form
+        className="card form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => api.createOrg(orgName.trim()));
+        }}
+      >
+        <h2>สร้างองค์กรใหม่</h2>
+        <label>
+          ชื่อองค์กร เช่น โรงพยาบาลสีชมพู
+          <input required maxLength={100} value={orgName} onChange={(e) => setOrgName(e.target.value)} />
+        </label>
+        <button className="btn" disabled={busy}>
+          สร้างองค์กร
+        </button>
+      </form>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Layout() {
   const { user } = useSession();
   const navigate = useNavigate();
@@ -73,10 +136,13 @@ export function Layout() {
         )}
         {orgs === null && !error && <p className="muted">กำลังโหลด…</p>}
         {orgs && orgs.length === 0 && (
-          <div className="card">
-            <h2>ยังไม่ได้อยู่ในองค์กร</h2>
-            <p className="muted">สร้างหรือเข้าร่วมองค์กรผ่านแอป SCP Talk ก่อน แล้วกลับมาที่หน้านี้</p>
-          </div>
+          <Onboarding
+            name={user?.displayName ?? ''}
+            onDone={(o) => {
+              setOrgs([o]);
+              pick(o.id);
+            }}
+          />
         )}
         {orgs && orgs.length > 0 && <Outlet context={{ orgs, org } satisfies OrgContext} />}
       </main>

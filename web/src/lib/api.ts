@@ -164,6 +164,12 @@ export async function login(email: string, password: string, code?: string): Pro
   return s.user;
 }
 
+export async function register(input: { email: string; password: string; displayName: string; inviteCode: string }): Promise<User> {
+  const s = await webAuth('register', input);
+  setSession(s);
+  return s.user;
+}
+
 /** Exchanges a one-time code from the app for a web session; returns the target path. */
 export async function exchangeHandoff(code: string): Promise<string> {
   const s = await webAuth('handoff', { code });
@@ -200,6 +206,8 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),
+  createOrg: (name: string) => request<Org>('POST', '/api/v1/orgs', { name }),
+  joinOrg: (inviteCode: string) => request<Org>('POST', '/api/v1/orgs/join', { inviteCode }),
   members: (orgId: string) => request<Member[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/members`),
   meetings: (from: number, to: number) => request<Meeting[]>('GET', `/api/v1/meetings?from=${from}&to=${to}`),
   meeting: (id: string) => request<Meeting>('GET', `/api/v1/meetings/${encodeURIComponent(id)}`),

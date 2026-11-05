@@ -80,6 +80,23 @@ func (s *Server) webLogin(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) webRegister(w http.ResponseWriter, r *http.Request) error {
+	if err := requireWebHeader(r); err != nil {
+		return err
+	}
+	var in registerInput
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	in.Platform, in.DeviceName = "web", "เว็บเบราว์เซอร์"
+	resp, err := s.registerUser(r, in)
+	if err != nil {
+		return err
+	}
+	s.webResponse(w, r, resp, nil)
+	return nil
+}
+
 func (s *Server) webRefresh(w http.ResponseWriter, r *http.Request) error {
 	if err := requireWebHeader(r); err != nil {
 		return err
