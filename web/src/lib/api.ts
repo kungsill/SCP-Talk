@@ -429,6 +429,59 @@ export const approvals = {
   comment: (id: string, body: string) => request<Approval>('POST', `/api/v1/approvals/${encodeURIComponent(id)}/comments`, { body }),
 };
 
+// ---------- attendance (OA) ----------
+
+export interface AttendanceSettings {
+  workStart: string;
+  workEnd: string;
+  graceMinutes: number;
+  workdays: number[]; // 1=Mon … 7=Sun
+  allowedNetworks: string[];
+  officeLat: number | null;
+  officeLng: number | null;
+  officeRadiusM: number;
+}
+
+export interface DayStatus {
+  date: string;
+  in: number | null;
+  out: number | null;
+  status: 'on_time' | 'late' | 'absent' | 'leave' | 'off' | 'upcoming' | 'working' | 'incomplete' | 'not_member';
+  lateMinutes: number;
+  corrected: boolean;
+  leave?: string;
+}
+
+export interface AttendanceSummary {
+  userId: string;
+  displayName: string;
+  department: string;
+  present: number;
+  late: number;
+  lateMinutes: number;
+  absent: number;
+  leave: number;
+  incomplete: number;
+}
+
+const att = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}/attendance`;
+
+export const attendance = {
+  today: (orgId: string) => request<{ today: DayStatus; settings: AttendanceSettings; serverTime: number }>('GET', att(orgId) + '/today'),
+  clock: (orgId: string, kind: 'in' | 'out', pos?: { lat: number; lng: number; accuracy: number }) =>
+    request<{ today: DayStatus; settings: AttendanceSettings }>('POST', att(orgId) + '/clock', { kind, ...pos }),
+  month: (orgId: string, month: string) => request<DayStatus[]>('GET', att(orgId) + '/me?month=' + month),
+  settings: (orgId: string) => request<AttendanceSettings>('GET', att(orgId) + '/settings'),
+  saveSettings: (orgId: string, s: AttendanceSettings) => request<AttendanceSettings>('PUT', att(orgId) + '/settings', s),
+  report: (orgId: string, month: string) => request<{ month: string; people: AttendanceSummary[] }>('GET', att(orgId) + '/report?month=' + month),
+  async reportCsv(orgId: string, month: string): Promise<Blob> {
+    const resp = await authedFetch(att(orgId) + '/report?format=csv&month=' + month);
+    if (!resp.ok) await parse(resp);
+    return resp.blob();
+  },
+  correct: (orgId: string, c: { date: string; kind: 'in' | 'out'; time: string; reason: string }) => request<Approval>('POST', att(orgId) + '/corrections', c),
+};
+
 export const api = {
   serverInfo: () => request<ServerInfo>('GET', '/api/v1/server-info'),
   orgs: () => request<Org[]>('GET', '/api/v1/orgs'),

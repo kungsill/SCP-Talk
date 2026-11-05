@@ -36,7 +36,7 @@ func (s *Server) webHandler() http.Handler {
 		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", s.webCSP())
-		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(self), payment=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		file := ""
 		if p != "/" && !strings.Contains(p, "/.") {

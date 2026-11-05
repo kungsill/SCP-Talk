@@ -422,6 +422,14 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/approvals/{id}/withdraw", s.withdrawApproval)
 		private("POST /api/v1/approvals/{id}/resubmit", s.resubmitApproval)
 		private("POST /api/v1/approvals/{id}/comments", s.commentApproval)
+
+		private("GET /api/v1/orgs/{id}/attendance/settings", s.getAttendanceSettings)
+		private("PUT /api/v1/orgs/{id}/attendance/settings", s.putAttendanceSettings)
+		private("POST /api/v1/orgs/{id}/attendance/clock", s.clock)
+		private("GET /api/v1/orgs/{id}/attendance/today", s.attendanceToday)
+		private("GET /api/v1/orgs/{id}/attendance/me", s.myAttendance)
+		private("GET /api/v1/orgs/{id}/attendance/report", s.attendanceReport)
+		private("POST /api/v1/orgs/{id}/attendance/corrections", s.requestCorrection)
 		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)

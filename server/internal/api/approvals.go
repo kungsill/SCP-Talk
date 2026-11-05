@@ -115,9 +115,9 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) error {
 	if err := s.seedTemplates(r.Context(), orgID); err != nil {
 		return err
 	}
-	q := `SELECT ` + templateCols + ` FROM approval_templates WHERE org_id = ? AND archived = FALSE ORDER BY created_at, name`
+	q := `SELECT ` + templateCols + ` FROM approval_templates WHERE org_id = ? AND archived = FALSE AND system = '' ORDER BY created_at, name`
 	if r.URL.Query().Get("all") == "1" && roleRank[role] >= roleRank["admin"] {
-		q = `SELECT ` + templateCols + ` FROM approval_templates WHERE org_id = ? ORDER BY archived, created_at, name`
+		q = `SELECT ` + templateCols + ` FROM approval_templates WHERE org_id = ? AND system = '' ORDER BY archived, created_at, name`
 	}
 	rows, err := s.DB.Query(r.Context(), q, orgID)
 	if err != nil {
@@ -248,6 +248,10 @@ func (s *Server) updateTemplate(w http.ResponseWriter, r *http.Request) error {
 	}
 	if _, err := s.requireOrg(r, cur.OrgID, "admin"); err != nil {
 		return err
+	}
+	var system string
+	if err := s.DB.QueryRow(ctx, `SELECT system FROM approval_templates WHERE id = ?`, cur.ID).Scan(&system); err != nil || system != "" {
+		return errNotFound
 	}
 	var in templateDTO
 	if err := decode(r, &in); err != nil {
@@ -533,6 +537,13 @@ func (s *Server) createApproval(w http.ResponseWriter, r *http.Request) error {
 	if t.Archived {
 		return badRequest("แม่แบบนี้ถูกปิดใช้งานแล้ว")
 	}
+	var system string
+	if err := s.DB.QueryRow(ctx, `SELECT system FROM approval_templates WHERE id = ?`, t.ID).Scan(&system); err != nil {
+		return err
+	}
+	if allowed, _ := ctx.Value(ctxAllowSystem).(bool); system != "" && !allowed {
+		return badRequest("แม่แบบนี้ใช้ผ่านหน้าลงเวลาเท่านั้น")
+	}
 	if !s.limiter.allow("approval:"+me, 30) {
 		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
 	}
@@ -563,8 +574,8 @@ func (s *Server) createApproval(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		t0 := now()
-		if _, err := tx.Exec(ctx, `INSERT INTO approval_requests (id, org_id, template_id, template_name, requester_id, title, fields, form, status, current_step, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
-			id, t.OrgID, t.ID, t.Name, me, t.Name+" · "+requesterName, string(fields), string(formJSON), t0, t0); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO approval_requests (id, org_id, template_id, template_name, requester_id, title, fields, form, status, current_step, system, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
+			id, t.OrgID, t.ID, t.Name, me, t.Name+" · "+requesterName, string(fields), string(formJSON), system, t0, t0); err != nil {
 			return err
 		}
 		for i, st := range steps {
@@ -750,6 +761,9 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) error {
 	s.audit(ctx, s.DB, r, a.OrgID, "approval."+decision, id, comment)
 	if len(next) > 0 {
 		s.notifyApprovalTurn(ctx, id, a.TemplateName, a.RequesterName, next)
+	}
+	if a.Status == "approved" {
+		s.onApprovalApproved(ctx, id)
 	}
 	if a.Status != "pending" {
 		label := map[string]string{"approved": "อนุมัติแล้ว", "rejected": "ไม่อนุมัติ", "returned": "ส่งกลับให้แก้ไข"}[a.Status]

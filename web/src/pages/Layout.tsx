@@ -126,6 +126,7 @@ export function Layout() {
             <NavLink to="/chats">แชต</NavLink>
             <NavLink to="/contacts">รายชื่อ</NavLink>
             <NavLink to="/approvals">อนุมัติ</NavLink>
+            <NavLink to="/attendance">ลงเวลา</NavLink>
             <NavLink to="/meetings">การประชุม</NavLink>
             <NavLink to="/org">องค์กร</NavLink>
           </nav>
