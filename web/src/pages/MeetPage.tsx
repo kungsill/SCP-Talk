@@ -6,7 +6,7 @@ import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client
 import { api, errorMessage, type JoinGrant, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
-import { availableInputs, deviceFailureMessage } from '../lib/devices';
+import { availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
 
 type Stage = 'prejoin' | 'connecting' | 'room' | 'left' | 'dropped';
 
@@ -21,6 +21,7 @@ export function MeetPage() {
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [error, setError] = useState('');
   const [inputs, setInputs] = useState({ mic: true, camera: true });
+  const [saved] = useState(loadSavedDevices);
 
   useEffect(() => {
     availableInputs().then(setInputs);
@@ -36,6 +37,7 @@ export function MeetPage() {
   const join = useCallback(
     async (c: LocalUserChoices) => {
       setError('');
+      saveDevices({ audioDeviceId: c.audioDeviceId, videoDeviceId: c.videoDeviceId });
       // Never try to open a device the computer does not have.
       setChoices({ ...c, videoEnabled: c.videoEnabled && inputs.camera, audioEnabled: c.audioEnabled && inputs.mic });
       setStage('connecting');
@@ -123,7 +125,7 @@ export function MeetPage() {
       ) : (
         <div className="prejoin-box">
           <PreJoin
-            defaults={{ username: user?.displayName ?? '', audioEnabled: false, videoEnabled: false }}
+            defaults={{ username: user?.displayName ?? '', audioEnabled: false, videoEnabled: false, ...saved }}
             persistUserChoices={false}
             onSubmit={join}
             onError={(e) => setError(deviceFailureMessage(e.name, undefined))}

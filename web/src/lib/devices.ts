@@ -33,3 +33,40 @@ export async function availableInputs(): Promise<{ mic: boolean; camera: boolean
     return { mic: true, camera: true }; // unknown: let the browser decide
   }
 }
+
+export interface SavedDevices {
+  audioDeviceId?: string;
+  videoDeviceId?: string;
+}
+
+function readJSON(key: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+const pickIds = (o: Record<string, unknown>): SavedDevices => ({
+  ...(typeof o.audioDeviceId === 'string' && o.audioDeviceId ? { audioDeviceId: o.audioDeviceId } : {}),
+  ...(typeof o.videoDeviceId === 'string' && o.videoDeviceId ? { videoDeviceId: o.videoDeviceId } : {}),
+});
+
+/** Last chosen microphone/camera. Only device IDs are remembered; mic and
+ * camera still start off. In-room changes (LiveKit's own key) win. */
+export function loadSavedDevices(): SavedDevices {
+  return { ...pickIds(readJSON('scp.devices')), ...pickIds(readJSON('lk-user-choices')) };
+}
+
+export function saveDevices(d: SavedDevices) {
+  try {
+    const ids = pickIds(d as Record<string, unknown>);
+    localStorage.setItem('scp.devices', JSON.stringify(ids));
+    // Keep LiveKit's in-room record in step so an older choice cannot win.
+    const lk = readJSON('lk-user-choices');
+    if (Object.keys(lk).length) localStorage.setItem('lk-user-choices', JSON.stringify({ ...lk, ...ids }));
+  } catch {
+    /* preference only */
+  }
+}
