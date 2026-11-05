@@ -1,0 +1,17 @@
+{
+  "windows": {
+    "data_received": 25,
+    "video_frames_first": 75,
+    "video_frames_last": 3495,
+    "video_bytes_last": 20831937,
+    "video_interval_seconds": 114
+  },
+  "android": {
+    "data_received": 28,
+    "video_frames_first": 6,
+    "video_frames_last": 285,
+    "video_bytes_last": 12389141,
+    "video_interval_seconds": 47
+  },
+  "scope": "Windows + Android emulator; synthetic video, bidirectional data. No real microphone/camera, screen publication, TLS or TURN acceptance."
+}

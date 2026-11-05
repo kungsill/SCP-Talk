@@ -93,3 +93,13 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - LiveKit self-hosted เป็นตัวเลือกแรกสำหรับทดลอง ยังไม่ย้ายจาก Jitsi connector จนกว่าจะผ่าน spike จริง
 - ลำดับส่งมอบ: Meeting → โทรจากแชต/Push → แชร์จอ/ร่วมประชุม → ปฏิทิน/Drive/บันทึก → AI/Docs → Workflow/AI Table/โมดูลขยาย
 - รอบนี้เป็นการจัดทำแผนเท่านั้น ยังไม่ได้เริ่ม implementation ของระยะใหม่ ไม่สร้างบัญชีบริการหรือ deploy
+
+## ลงมือระยะ 0 (5 พฤศจิกายน 2569)
+
+- สำรอง SQLite/storage/config/build เดิม พร้อม integrity check และ SHA256; เก็บจุดย้อนกลับ Git ในเครื่อง `phase0-baseline`
+- Regression เดิมผ่าน: Go test/vet/build, client core 12 tests, app 10 widget tests และ analyzer
+- แยก Meeting Lab ออกจากแอปหลัก สร้าง Windows Release/Android debug ผ่าน ใช้ LiveKit self-hosted บนเครื่องนี้
+- Windows กับ Android emulator เข้าห้องเดียวกัน ส่ง data สองทิศทาง และรับวิดีโอสังเคราะห์พร้อม decoded frames เพิ่มขึ้นได้จริง
+- Windows เรียกรายการแหล่งแชร์จอได้ ยังไม่ได้ส่งจอจริง; ทำแบบร่างหน้าจอและคู่มือ setup/reproduce
+- ผู้ใช้ให้ใช้ emulator ก่อน ยังรอไมค์/กล้องบน Android จริง การแชร์จอจริง และการทดสอบภายนอกผ่าน TLS/TURN จึงยังไม่ปิดระยะ 0 ครบ
+- รายละเอียดและข้อจำกัดอยู่ใน docs/06-phase0-results.md; ยังไม่ได้ผนวก native meeting เข้ากับ SCP Talk หลัก

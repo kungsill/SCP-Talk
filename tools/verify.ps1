@@ -8,7 +8,12 @@ Push-Location (Join-Path $projectRoot 'server')
 try {
     & go test ./...; if ($LASTEXITCODE) { throw 'Go tests failed' }
     & go vet ./...; if ($LASTEXITCODE) { throw 'Go vet failed' }
-    & go build -o bin/ ./cmd/scptalk-server; if ($LASTEXITCODE) { throw 'Server build failed' }
+    $verificationBinary = Join-Path ([System.IO.Path]::GetTempPath()) ('scptalk-verify-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        & go build -o $verificationBinary ./cmd/scptalk-server; if ($LASTEXITCODE) { throw 'Server build failed' }
+    } finally {
+        if (Test-Path -LiteralPath $verificationBinary) { Remove-Item -LiteralPath $verificationBinary }
+    }
 } finally { Pop-Location }
 Push-Location (Join-Path $projectRoot 'client_core')
 try {

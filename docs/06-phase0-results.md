@@ -1,0 +1,52 @@
+# ผลการทำระยะ 0
+
+วันที่: 5 พฤศจิกายน 2569 (Asia/Bangkok)
+
+สถานะ: ทำส่วนที่ทดสอบในเครื่องและตัวจำลองสำเร็จแล้ว แต่ระยะ 0 ยังไม่ผ่านการตรวจรับครบ ผู้ใช้ยืนยันให้ใช้ตัวจำลองก่อน เพราะยังไม่มีโทรศัพท์ Android จริง
+
+## สิ่งที่เสร็จแล้ว
+
+| งาน | ผลและหลักฐาน |
+|---|---|
+| สำรองฐานระบบ | `.local/backups/phase0-20261104-200855` มี SQLite แบบ online backup, storage, config และ build เดิม 4 ไฟล์ พร้อม SHA256 manifest; integrity_check = ok, 23 ตาราง, 1 บัญชี |
+| จุดย้อนกลับโค้ด | local Git commit `6e6d905`, tag `phase0-baseline`; ไม่ push; ข้อมูลจริงและ credentials อยู่ใน ignored paths |
+| Regression | Go test/vet/build ผ่าน; client core analyze และ 12 tests ผ่าน; app analyze และ 10 widget tests ผ่าน |
+| แก้ตัวตรวจสอบ | `tools/verify.ps1` build เซิร์ฟเวอร์ไปยังชื่อชั่วคราว ไม่ชน executable ที่กำลังรัน |
+| แบบร่างหน้าจอ | [ก่อนเข้าห้อง ห้องประชุม รายชื่อ และสายเรียกเข้า](phase0-meeting-wireframes.md) สำหรับ Windows/มือถือ |
+| SDK spike | แยกแอป `experiments/meeting_spike`; Windows Release และ Android debug APK สร้างผ่าน; Dart analyze ไม่พบปัญหา |
+| Server ทดสอบ | LiveKit native Windows บนเครื่องพัฒนา; HTTP/WS และ token broker ผูก loopback; RTC ใช้ local interfaces และ emulator alias `10.0.2.2`; ไม่เพิ่ม firewall rules |
+| เชื่อมต่อสองฝั่ง | Windows และ Android API 36 emulator เข้าห้องเดียวกันและรับ data-channel ping จากกันได้ทั้งสองทิศทาง |
+| ตรวจ broker ทดสอบ | ลายเซ็น JWT, สิทธิ์ห้องและอายุ 5 นาทีผ่าน; identity นอก allowlist, payload ผิดรูป และ payload เกินขนาดถูกปฏิเสธ |
+| รับวิดีโอ | ทั้งสองฝั่งแสดงวิดีโอสังเคราะห์จาก LiveKit CLI ได้ มี decoded frames เพิ่มขึ้นจริง ดู [ผลตัวเลข](phase0-lab-results.json) |
+| สำรวจแชร์จอ | Windows เรียกรายการจอ/หน้าต่างได้ 11 แหล่งในรอบทดสอบ ยังไม่ได้เลือกส่งภาพหน้าจอจริง |
+
+หลักฐาน regression และ build อยู่ที่ `tools/logs/phase0-baseline-tests.log`, `phase0-windows.log`, `phase0-android.log` ส่วนรายละเอียด RTC และ telemetry สังเคราะห์อยู่ใน `.local/media/` ไม่รวมไว้ใน Git
+
+## เวอร์ชันที่ทดสอบ
+
+- Flutter 3.32.5 / Dart 3.8.1 / VS2019 พร้อม C++ ATL
+- livekit_client 2.5.4 / flutter_webrtc 1.2.1 (pin สำหรับพิสูจน์ compatibility กับ toolchain ปัจจุบัน)
+- LiveKit server 1.13.11 / CLI 2.19.3; ดาวน์โหลด official GitHub release และตรวจ SHA256 กับ manifest ของ release แล้ว
+- Android API 36 x86_64 emulator, compileSdk 36 / NDK 27.0.12077973
+
+SDK รุ่นใหม่กว่ามี dependency ที่ไม่เข้ากับชุด Flutter ปัจจุบัน การทดลองนี้จึงยังไม่ตัดสินใช้ SDK รุ่นที่ pin ไว้ใน production ต้องทบทวนการอัปเกรดและอัปเดตความปลอดภัยก่อนผนวกรวม
+
+Android emulator ใช้เวลาตั้งต้น WebRTC/ถอดรหัสวิดีโอนานและมี skipped frames ผลนี้ยืนยันการเชื่อมต่อและการรับภาพเท่านั้น ไม่ยืนยันคุณภาพ ความหน่วง หรือความลื่นไหลบนโทรศัพท์จริง ในรอบแรกพบ signaling ผ่านแต่ ICE ไม่ผ่าน; แก้ config ให้ประกาศ emulator host alias พร้อม IP ภายในแล้วทดสอบรับส่งสำเร็จ
+
+## สิ่งที่ยังเหลือเพื่อปิดระยะ 0
+
+1. โทรศัพท์ Android จริง + Windows: ทดลองไมค์/กล้องจริงทั้งสองทิศทาง ตรวจเสียงสะท้อน เปิดปิดอุปกรณ์ ไม่อนุญาตอุปกรณ์ และหลุด/ต่อใหม่ งานนี้รออุปกรณ์จริง
+2. ทดลองเลือกและส่งจอ/หน้าต่าง Windows ไป Android แล้วหยุดแชร์; Android ต้องทดลอง MediaProjection พร้อมการยินยอมของระบบ การแสดงรายการแหล่งแชร์ยังไม่นับว่าผ่านการแชร์จริง
+3. เตรียมเครื่องทดสอบภายนอก โดเมนและ certificate แล้วพิสูจน์ WSS/TLS และ TURN บนคนละเครือข่าย รวม Wi-Fi/เครือข่ายมือถือและเงื่อนไขที่ UDP ใช้ไม่ได้ ไม่มีบริการภายนอกขององค์กรพร้อมในขณะนี้ ดู [สิ่งที่ต้องตั้งค่า](phase0-network-setup.md)
+
+## ข้อสรุปสำหรับระยะถัดไป
+
+LiveKit เป็นตัวเลือกที่สร้างแอปบน toolchain ปัจจุบันและเชื่อมต่อสองแพลตฟอร์มได้แล้ว ให้ใช้เป็นต้นแบบต่อได้ แต่ยังไม่ยืนยันใช้จริงจนผ่านรายการค้างด้านบน
+
+ระยะ 1 ถัดไปคือผนวกห้องประชุมใน SCP Talk: ตรวจสมาชิก/องค์กร/สิทธิ์ฝั่ง Go ก่อนออก token อายุสั้น, หน้าเตรียมอุปกรณ์, หน้าห้อง และการเข้าออก/หลุดต่อใหม่ เดโมปัจจุบันใช้ identity สังเคราะห์ ไม่ได้เชื่อมกับบัญชีหรือองค์กรจริง และไม่ใช่ฟีเจอร์ประชุมที่เปิดใช้ใน SCP Talk หลัก
+
+แอปหลักและไฟล์เผยแพร่เดิมใน `dist/` ยังเป็นรุ่นเดิม แอปทดลองติดตั้งแยก package `th.scp.scp_meeting_spike` คู่กับ `th.scp.talk` ไม่ล้างข้อมูลการสมัครของผู้ใช้
+
+## ทดลองซ้ำ
+
+ดู [คู่มือ Meeting Lab](../experiments/meeting_spike/README.md) และรัน `python tools/verify-meeting-lab.py` หลังเปิดเดโมครบสองฝั่ง เพื่อตรวจรับ data receipt และ decoded frames ที่เพิ่มขึ้น ไมค์/กล้องเริ่มปิดเสมอ การเปิดอุปกรณ์และการตอบ permission ต้องทำด้วยตนเอง
