@@ -42,7 +42,8 @@ To download them again, run `tools/setup-meeting-lab.ps1 -WithDemo` from PowerSh
    and heavy swapping. A cold start with `-memory 4096 -cores 4` preserved the
    existing userdata disk and restored available memory to about 2.9 GB.
    For the diagnostic test the user can choose `Share entire screen` in the
-   Android consent dialog to avoid the single-app picker. Never automate consent.
+   Android consent dialog to avoid the single-app picker. Do not automate consent
+   unless the user explicitly instructs it for the data-free emulator; record it.
 9. Leave the room, enable `Force TURN relay (UDP)` and rejoin on each platform.
    Confirm `ice_path` candidateType=relay together with received data.
    Diagnostic peer connection injection rewrites only the local TURN address;

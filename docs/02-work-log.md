@@ -121,3 +121,11 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - หลังแอปทำงาน available ยังประมาณ 2.2 GB และ load ลดเหลือประมาณ 0.56 เตรียมให้ผู้ใช้เลือก Share entire screen ผ่าน Android consent เอง
 - ผู้ใช้ยืนยันว่ายังไม่มีโทรศัพท์จริง และยังไม่มี media server/domain ภายนอก ให้ใช้ชุดตั้งค่าที่เตรียมไว้ก่อน สองรายการนี้ยังไม่ผ่านตรวจรับจริง
 - Android → Windows ยังรอ publication/decoded frames/stop ที่ตรวจได้จริง ไม่นับคำตอบในแชตแทนหลักฐานการส่งสื่อ
+
+## ปิดรายการแชร์จอ Android → Windows (5 พฤศจิกายน 2569)
+
+- ผู้ใช้สั่งให้ทำรายการค้างให้ครบ จึงกดกล่องยินยอม MediaProjection ในตัวจำลองผ่าน adb: เลือก Share entire screen → Share screen ตัวจำลองไม่มีข้อมูลจริง
+- Android ส่ง screen_started; Windows decoded frames จาก screenShareVideo เพิ่มจาก 5 เป็น 96 และภาพหน้าจอ Windows แสดงจอ Android จริง (เก็บใน .local/media/phase0-android-share-on-windows.png ไม่รวมใน Git)
+- กด Stop sharing แล้ว Windows ได้ track_unsubscribed ในวินาทีเดียวกัน และไม่มี mediaProjection foreground service ค้าง
+- verify_meeting_extended.py ให้ android_screen_to_windows verified = true; ผลอยู่ใน docs/phase0-extended-results.json
+- ยังเหลือไมค์/กล้องบนโทรศัพท์จริง และทดสอบข้ามเครือข่ายด้วยเซิร์ฟเวอร์/โดเมนจริง รวม TURN/TLS

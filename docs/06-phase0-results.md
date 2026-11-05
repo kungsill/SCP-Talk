@@ -19,6 +19,7 @@
 | ตรวจ broker ทดสอบ | ลายเซ็น JWT, สิทธิ์ห้องและอายุ 5 นาทีผ่าน; identity นอก allowlist, payload ผิดรูป และ payload เกินขนาดถูกปฏิเสธ |
 | รับวิดีโอ | ทั้งสองฝั่งแสดงวิดีโอสังเคราะห์จาก LiveKit CLI ได้ มี decoded frames เพิ่มขึ้นจริง ดู [ผลตัวเลข](phase0-lab-results.json) |
 | แชร์หน้าต่าง Windows → Android | เลือกหน้าต่าง SCP Share Test Card และส่งภาพเคลื่อนไหวจริงผ่าน TURN; Android decoded frames เพิ่มจาก 20 เป็น 539; หยุดแชร์แล้ว remote track ถูกนำออก |
+| แชร์จอ Android → Windows | ตัวจำลองเลือก Share entire screen ผ่าน MediaProjection; Windows decoded frames เพิ่มจาก 5 เป็น 96 และภาพหน้าจอ Android แสดงในแอป Windows จริง; กด Stop sharing แล้ว Windows ได้ track_unsubscribed ในวินาทีเดียวกัน และ foreground service หยุด การยินยอมของระบบกดผ่าน adb ตามคำสั่งของผู้ใช้ในตัวจำลองที่ไม่มีข้อมูลจริง |
 | TLS ในแล็บ | TLS 1.3 และ WebSocket upgrade 101 ผ่าน; ปฏิเสธ certificate ที่ไม่เชื่อถือและ hostname ที่ไม่ตรง; trust จำกัดเฉพาะแอปทดลอง ไม่เพิ่ม CA ลงระบบ |
 | TURN ในแล็บ | บังคับ relay ทั้ง Windows และ Android ได้; selected candidate และ server log ยืนยัน TURN/UDP พร้อมรับ data จริงทั้งสองทิศทาง |
 | กู้คืนสำรอง | ตรวจ SHA256 และกู้ลง SQLite ชั่วคราวผ่านครบ 23 ตาราง; แก้ ACL ของสำรองเก่าที่อ่านไม่ได้ และสร้างสำรองใหม่ `.local/backups/phase0-20261105-094523` พร้อมตรวจการกู้คืนผ่าน |
@@ -39,13 +40,12 @@ SDK รุ่นใหม่กว่ามี dependency ที่ไม่เ�
 
 Android emulator ใช้เวลาตั้งต้น WebRTC/ถอดรหัสวิดีโอนานและมี skipped frames ผลนี้ยืนยันการเชื่อมต่อและการรับภาพเท่านั้น ไม่ยืนยันคุณภาพ ความหน่วง หรือความลื่นไหลบนโทรศัพท์จริง ในรอบแรกพบ signaling ผ่านแต่ ICE ไม่ผ่าน; แก้ config ให้ประกาศ emulator host alias พร้อม IP ภายในแล้วทดสอบรับส่งสำเร็จ
 
-รอบตรวจ Android ส่งจอกลับพบ System UI ANR บนหน้าจอเลือกแอปแชร์จอ: ตัวจำลอง RAM 2 GB เหลือ available ประมาณ 240 MB และสลับหน่วยความจำหนัก เปิดใหม่ด้วย RAM 4 GB / 4 cores โดยใช้ userdata เดิมแล้ว available เพิ่มเป็นประมาณ 2.9 GB และเชื่อมต่อห้องได้อีกครั้ง เตรียมให้ผู้ใช้เลือก Share entire screen เพื่อข้าม single-app picker; ยังต้องตรวจ publication/รับภาพ/หยุดจริงก่อนนับผ่าน
+รอบตรวจ Android ส่งจอกลับพบ System UI ANR บนหน้าจอเลือกแอปแชร์จอ: ตัวจำลอง RAM 2 GB เหลือ available ประมาณ 240 MB และสลับหน่วยความจำหนัก เปิดใหม่ด้วย RAM 4 GB / 4 cores โดยใช้ userdata เดิมแล้ว available เพิ่มเป็นประมาณ 2.9 GB และเชื่อมต่อห้องได้อีกครั้ง จากนั้นเลือก Share entire screen เพื่อข้าม single-app picker และตรวจ publication/รับภาพ/หยุดผ่านแล้ว
 
 ## สิ่งที่ยังเหลือเพื่อปิดระยะ 0
 
 1. โทรศัพท์ Android จริง + Windows: ทดลองไมค์/กล้องจริงทั้งสองทิศทาง ตรวจเสียงสะท้อน เปิดปิดอุปกรณ์ ไม่อนุญาตอุปกรณ์ และหลุด/ต่อใหม่ งานนี้รออุปกรณ์จริง
-2. Android → Windows ผ่าน MediaProjection: เพิ่ม foreground service ชนิด mediaProjection, notification หยุดแชร์ และปุ่มหยุดในแอปแล้ว แต่ผลล่าสุดยังอยู่ที่กล่องยินยอมของ Android ไม่มี event เริ่มแชร์หรือ decoded frames ที่ปลายทาง จึงยังไม่ผ่าน การเลือกหน้าต่าง Windows → Android และหยุดแชร์ผ่านแล้ว
-3. ทดสอบภายนอกด้วยเครื่อง/โดเมน/certificate จริงบนคนละเครือข่าย รวม Wi-Fi/เครือข่ายมือถือ และ TURN/TLS เมื่อ UDP ใช้ไม่ได้ การผ่าน WSS และ TURN/UDP ในแล็บยังไม่ใช่หลักฐานของเงื่อนไขนี้ ยังไม่มีบริการภายนอกขององค์กรพร้อม ดู [ชุดตั้งค่าที่เตรียมไว้](../experiments/meeting_spike/deploy/README.md)
+2. ทดสอบภายนอกด้วยเครื่อง/โดเมน/certificate จริงบนคนละเครือข่าย รวม Wi-Fi/เครือข่ายมือถือ และ TURN/TLS เมื่อ UDP ใช้ไม่ได้ การผ่าน WSS และ TURN/UDP ในแล็บยังไม่ใช่หลักฐานของเงื่อนไขนี้ ยังไม่มีบริการภายนอกขององค์กรพร้อม ดู [ชุดตั้งค่าที่เตรียมไว้](../experiments/meeting_spike/deploy/README.md)
 
 ## ข้อสรุปสำหรับระยะถัดไป
 
@@ -59,4 +59,4 @@ LiveKit เป็นตัวเลือกที่สร้างแอปบ
 
 ดู [คู่มือ Meeting Lab](../experiments/meeting_spike/README.md) และรัน `python tools/verify-meeting-lab.py` หลังเปิดเดโมครบสองฝั่ง เพื่อตรวจรับ data receipt และ decoded frames ที่เพิ่มขึ้น ไมค์/กล้องเริ่มปิดเสมอ การเปิดอุปกรณ์และการตอบ permission ต้องทำด้วยตนเอง
 
-ใช้ `python tools/verify_meeting_extended.py` สำหรับแชร์หน้าต่าง/หยุดแชร์และ TURN, `python tools/verify_meeting_tls.py` สำหรับ TLS, และ `python tools/verify_phase0_backup.py <snapshot-directory>` สำหรับการกู้คืนสำรองชั่วคราว ผล Android ส่งจอกลับจะเป็น false จนกว่าจะมีหลักฐานเริ่ม/รับภาพ/หยุดจริง
+ใช้ `python tools/verify_meeting_extended.py` สำหรับแชร์หน้าต่าง/หยุดแชร์และ TURN, `python tools/verify_meeting_tls.py` สำหรับ TLS, และ `python tools/verify_phase0_backup.py <snapshot-directory>` สำหรับการกู้คืนสำรองชั่วคราว ผล Android ส่งจอกลับตรวจจาก screen_started, decoded frames ฝั่ง Windows, screen_stopped และ track_unsubscribed
