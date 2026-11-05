@@ -6,7 +6,8 @@ Web client for SCP Talk, starting with meetings. Served by the Go server from
 
 ## Run locally
 
-1. Start LiveKit from the Meeting Lab: `python tools/meeting_lab.py --reuse-key`
+1. Start LiveKit from the Meeting Lab, sending room events to SCP Talk for attendance:
+   `python tools/meeting_lab.py --reuse-key --webhook http://127.0.0.1:8088/api/v1/media/webhook`
 2. `powershell -File tools/start-web-dev.ps1` builds the page and server,
    writes `.local/webdev/.env` (separate test database), and serves
    <http://localhost:8088/>. Registration is open in this dev database: use
