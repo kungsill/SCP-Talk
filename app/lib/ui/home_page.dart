@@ -8,10 +8,12 @@ import '../state/app_state.dart';
 import 'chat_list_page.dart';
 import 'chat_page.dart';
 import 'contacts_page.dart';
+import 'docs_tab_page.dart';
 import 'me_page.dart';
 import 'meetings_page.dart';
 import 'notifications_page.dart';
 import 'theme.dart';
+import 'workbench_page.dart';
 
 /// Main shell. Wide windows (Windows desktop, tablets) get a navigation rail and
 /// a two-pane chat layout; phones get a bottom navigation bar.
@@ -53,7 +55,9 @@ class HomePageState extends State<HomePage> {
       Navigator.of(context).popUntil((r) => r.isFirst);
       MeetingDetailPage.open(context, target.substring(8));
     } else if (target == 'notifications') {
-      setState(() => tab = 3);
+      setState(() => tab = 0);
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => NotificationsPage(onOpenConversation: openConversation)));
     }
   }
 
@@ -77,12 +81,12 @@ class HomePageState extends State<HomePage> {
     final st = context.watch<AppState>();
     final engine = st.engine;
     final unreadChats = engine?.totalUnread ?? 0;
-    final unreadNotif = engine?.unreadNotifications ?? 0;
+    // DingTalk-style tabs; meetings live in the workbench, notifications on the chat list.
     final destinations = [
       (Icons.chat_bubble_outline, Icons.chat_bubble, 'แชต', unreadChats),
+      (Icons.description_outlined, Icons.description, 'เอกสาร', 0),
+      (Icons.apps_outlined, Icons.apps, 'พื้นที่ทำงาน', 0),
       (Icons.people_outline, Icons.people, 'รายชื่อ', 0),
-      (Icons.event_outlined, Icons.event, 'ประชุม', 0),
-      (Icons.notifications_none, Icons.notifications, 'แจ้งเตือน', unreadNotif),
       (Icons.person_outline, Icons.person, 'ฉัน', 0),
     ];
     Widget badge(IconData i, int n) => Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), child: Icon(i));
@@ -99,7 +103,9 @@ class HomePageState extends State<HomePage> {
               ),
             ])
           : ChatListPage(onOpen: openConversation),
-      1 => ContactsPage(onMessage: (uid) async {
+      1 => const DocsTabPage(),
+      2 => WorkbenchPage(isAdmin: st.org?.isAdmin ?? false),
+      3 => ContactsPage(onMessage: (uid) async {
           try {
             final c = await st.openDirect(uid);
             openConversation(c.id);
@@ -107,8 +113,6 @@ class HomePageState extends State<HomePage> {
             if (context.mounted) showError(context, e);
           }
         }),
-      2 => const MeetingsPage(),
-      3 => NotificationsPage(onOpenConversation: openConversation),
       _ => const MePage(),
     };
 

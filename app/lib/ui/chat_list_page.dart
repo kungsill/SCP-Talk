@@ -8,6 +8,7 @@ import 'member_picker.dart';
 import 'message_search_page.dart';
 import 'secret_keys_page.dart';
 import 'theme.dart';
+import 'notifications_page.dart';
 
 String previewOf(Message? m, String? meId) {
   if (m == null) return '';
@@ -100,6 +101,15 @@ class _ChatListPageState extends State<ChatListPage> {
       appBar: AppBar(
         title: const Text('แชต'),
         actions: [
+          IconButton(
+            tooltip: 'แจ้งเตือน',
+            icon: Badge(
+              isLabelVisible: (engine?.unreadNotifications ?? 0) > 0,
+              label: Text('${engine?.unreadNotifications ?? 0}'),
+              child: const Icon(Icons.notifications_none),
+            ),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => NotificationsPage(onOpenConversation: widget.onOpen))),
+          ),
           IconButton(tooltip:'สร้างแชตเข้ารหัส',icon:const Icon(Icons.enhanced_encryption_outlined),onPressed:()=>_newGroup(secret:true)),
           IconButton(key: const Key('new-direct'), tooltip: 'แชตใหม่', icon: const Icon(Icons.edit_square), onPressed: _newDirect),
           IconButton(key: const Key('new-group'), tooltip: 'สร้างกลุ่ม', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup),

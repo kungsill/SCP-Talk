@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scp_talk/services/notifier.dart';
 import 'package:scp_talk/state/app_state.dart';
 import 'package:scp_talk/ui/chat_list_page.dart';
+import 'package:scp_talk/ui/home_page.dart';
+import 'package:scp_talk/ui/workbench_page.dart';
 import 'package:scp_talk/ui/chat_page.dart';
 import 'package:scp_talk/ui/login_page.dart';
 import 'package:scp_talk/ui/message_search_page.dart';
@@ -176,6 +178,36 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('workbench lists office and knowledge apps; organization only for admins', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await show(tester, const WorkbenchPage(isAdmin: false));
+    for (final label in ['อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('งานสำนักงาน'), findsOneWidget);
+    expect(find.text('องค์กร'), findsNothing);
+    await show(tester, const WorkbenchPage(isAdmin: true));
+    expect(find.text('องค์กร'), findsOneWidget);
+  });
+
+  testWidgets('phone home has DingTalk-style tabs in order', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await show(tester, const HomePage());
+    final bar = find.byType(NavigationBar);
+    expect(bar, findsOneWidget);
+    final labels = tester.widgetList<NavigationDestination>(find.descendant(of: bar, matching: find.byType(NavigationDestination))).map((d) => d.label).toList();
+    expect(labels, ['แชต', 'เอกสาร', 'พื้นที่ทำงาน', 'รายชื่อ', 'ฉัน']);
+  });
+
+  testWidgets('chat list has the notifications bell', (tester) async {
+    await show(tester, ChatListPage(onOpen: (_) {}));
+    expect(find.byTooltip('แจ้งเตือน'), findsOneWidget);
+  });
 
   testWidgets('login validates required fields before submitting', (
     tester,
