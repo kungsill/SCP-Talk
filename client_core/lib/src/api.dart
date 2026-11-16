@@ -254,6 +254,16 @@ class ScpApi {
 
   Future<Map<String, dynamic>> serverInfo() async => ((await _send('GET', '/api/v1/server-info', auth: false)) as Map).cast<String, dynamic>();
 
+  /// The Android build the server offers for in-app update, or null when none is published.
+  Future<Map<String, dynamic>?> androidRelease() async {
+    try {
+      return ((await _send('GET', '/api/v1/app/android', auth: false)) as Map).cast<String, dynamic>();
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
   Future<User> register({required String email, required String password, required String displayName, String? inviteCode}) async {
     final j = await _send('POST', '/api/v1/auth/register',
         body: {
