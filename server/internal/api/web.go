@@ -19,7 +19,7 @@ func (s *Server) webCSP() string {
 		}
 		connect += " " + u.Scheme + "://" + u.Host + " " + httpScheme + "://" + u.Host
 	}
-	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; " + // satellite map for clock-in areas
 		"media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:; connect-src " + connect +
 		"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 }

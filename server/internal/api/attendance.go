@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"scptalk/server/internal/db"
+	"scptalk/server/internal/geo"
 )
 
 // Attendance (OA): clock in/out with optional network and location rules,
@@ -33,14 +34,38 @@ type attendanceSettings struct {
 	OfficeLat       *float64 `json:"officeLat"`
 	OfficeLng       *float64 `json:"officeLng"`
 	OfficeRadiusM   int      `json:"officeRadiusM"`
+	// AreaMode is none, circle (office point + radius) or polygon (a drawn
+	// boundary). Stored empty for organizations set up before areas existed.
+	AreaMode    string       `json:"areaMode"`
+	AreaPolygon [][2]float64 `json:"areaPolygon"` // [lat, lng]
+	AreaMarginM int          `json:"areaMarginM"` // GPS allowance outside the boundary
+}
+
+// mode resolves the stored mode, keeping older circle-only settings working.
+func (st *attendanceSettings) mode() string {
+	if st.AreaMode != "" {
+		return st.AreaMode
+	}
+	if st.OfficeLat != nil && st.OfficeRadiusM > 0 {
+		return "circle"
+	}
+	return "none"
+}
+
+func (st *attendanceSettings) polygon() []geo.Point {
+	out := make([]geo.Point, len(st.AreaPolygon))
+	for i, p := range st.AreaPolygon {
+		out[i] = geo.Point{Lat: p[0], Lng: p[1]}
+	}
+	return out
 }
 
 func (s *Server) loadAttendanceSettings(ctx context.Context, q db.Querier, orgID string) (*attendanceSettings, error) {
-	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}}
-	var days, nets string
+	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20}
+	var days, nets, poly string
 	var lat, lng sql.NullFloat64
-	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m FROM attendance_settings WHERE org_id = ?`, orgID).
-		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM)
+	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m FROM attendance_settings WHERE org_id = ?`, orgID).
+		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM)
 	if err == sql.ErrNoRows {
 		return st, nil
 	}
@@ -61,6 +86,12 @@ func (s *Server) loadAttendanceSettings(ctx context.Context, q db.Querier, orgID
 	if lat.Valid && lng.Valid {
 		st.OfficeLat, st.OfficeLng = &lat.Float64, &lng.Float64
 	}
+	if poly != "" {
+		if err := json.Unmarshal([]byte(poly), &st.AreaPolygon); err != nil {
+			return nil, err
+		}
+	}
+	st.AreaMode = st.mode()
 	return st, nil
 }
 
@@ -135,13 +166,33 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 	if in.OfficeLat != nil && (math.Abs(*in.OfficeLat) > 90 || math.Abs(*in.OfficeLng) > 180) {
 		return badRequest("พิกัดไม่ถูกต้อง")
 	}
+	if in.AreaMarginM < 0 || in.AreaMarginM > 200 {
+		return badRequest("ระยะเผื่อ GPS ต้องอยู่ระหว่าง 0–200 เมตร")
+	}
+	switch in.AreaMode {
+	case "", "none":
+	case "circle":
+		if in.OfficeLat == nil || in.OfficeRadiusM <= 0 {
+			return badRequest("พื้นที่แบบวงกลมต้องมีจุดกลางและรัศมี")
+		}
+	case "polygon":
+		if err := geo.Valid(in.polygon()); err != nil {
+			return badRequest(err.Error())
+		}
+	default:
+		return badRequest("รูปแบบพื้นที่ลงเวลาไม่ถูกต้อง")
+	}
+	if in.AreaPolygon == nil {
+		in.AreaPolygon = [][2]float64{}
+	}
+	polyJSON, _ := json.Marshal(in.AreaPolygon)
 	ctx := r.Context()
-	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (org_id) DO UPDATE SET work_start = excluded.work_start, work_end = excluded.work_end, grace_minutes = excluded.grace_minutes,
 		workdays = excluded.workdays, allowed_networks = excluded.allowed_networks, office_lat = excluded.office_lat, office_lng = excluded.office_lng,
-		office_radius_m = excluded.office_radius_m, updated_at = excluded.updated_at`,
-		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, now())
+		office_radius_m = excluded.office_radius_m, area_mode = excluded.area_mode, area_polygon = excluded.area_polygon, area_margin_m = excluded.area_margin_m, updated_at = excluded.updated_at`,
+		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, now())
 	if err != nil {
 		return err
 	}
@@ -340,12 +391,23 @@ func (s *Server) clock(w http.ResponseWriter, r *http.Request) error {
 			return errf(403, "network_not_allowed", "ลงเวลาได้เฉพาะจากเครือข่ายของที่ทำงาน")
 		}
 	}
-	if st.OfficeLat != nil && st.OfficeRadiusM > 0 {
-		if in.Lat == nil || in.Lng == nil {
-			return errf(400, "location_required", "กรุณาอนุญาตตำแหน่งเพื่อลงเวลา")
+	switch mode := st.mode(); {
+	case mode == "none":
+	case in.Lat == nil || in.Lng == nil || math.IsNaN(*in.Lat) || math.IsNaN(*in.Lng):
+		return errf(400, "location_required", "กรุณาอนุญาตตำแหน่งเพื่อลงเวลา")
+	case mode == "circle":
+		if st.OfficeLat == nil {
+			break
 		}
 		if d := distanceM(*st.OfficeLat, *st.OfficeLng, *in.Lat, *in.Lng); d > float64(st.OfficeRadiusM)+math.Min(in.Accuracy, 100) {
 			return errf(403, "out_of_area", fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่าง %.0f เมตร)", d))
+		}
+	case mode == "polygon":
+		// The drawn boundary plus HRD's margin decides; the phone's own accuracy
+		// figure is not trusted to widen it.
+		poly, me := st.polygon(), geo.Point{Lat: *in.Lat, Lng: *in.Lng}
+		if d := geo.DistanceToEdgeM(poly, me); !geo.Contains(poly, me) && d > float64(st.AreaMarginM) {
+			return errf(403, "out_of_area", fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่างจากขอบประมาณ %.0f เมตร)", d))
 		}
 	}
 	t := time.Now()
