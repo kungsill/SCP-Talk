@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:client_core/client_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +11,7 @@ import '../state/app_state.dart';
 import 'member_picker.dart';
 import 'theme.dart';
 import 'security_page.dart';
+import 'update_prompt.dart';
 import 'org_files_page.dart';
 
 class MePage extends StatelessWidget {
@@ -83,6 +86,12 @@ class MePage extends StatelessWidget {
           future: PackageInfo.fromPlatform(),
           builder: (_, snap) => ListTile(leading: const Icon(Icons.info_outline), title: const Text('เวอร์ชัน'), subtitle: Text(snap.hasData ? '${snap.data!.version}+${snap.data!.buildNumber} · ${st.platformName}' : '')),
         ),
+        if (Platform.isAndroid)
+          ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('ตรวจสอบอัปเดต'),
+            onTap: () => checkForUpdate(context, Updater.forApi(st.api), manual: true),
+          ),
         ListTile(
           key: const Key('logout'),
           leading: const Icon(Icons.logout, color: Colors.red),

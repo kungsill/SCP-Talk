@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:client_core/client_core.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'me_page.dart';
 import 'meetings_page.dart';
 import 'notifications_page.dart';
 import 'theme.dart';
+import 'update_prompt.dart';
 import 'workbench_page.dart';
 
 /// Main shell. Wide windows (Windows desktop, tablets) get a navigation rail and
@@ -29,6 +31,7 @@ class HomePageState extends State<HomePage> {
   StreamSubscription? _nav;
 
   static const wideBreakpoint = 840.0;
+  static bool _updateChecked = false; // once per app launch
 
   @override
   void initState() {
@@ -38,6 +41,12 @@ class HomePageState extends State<HomePage> {
     final target = st.pendingPushTarget;
     st.pendingPushTarget = null;
     if (target != null) WidgetsBinding.instance.addPostFrameCallback((_) => _handleNav(target));
+    if (Platform.isAndroid && !_updateChecked) {
+      _updateChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) checkForUpdate(context, Updater.forApi(st.api));
+      });
+    }
   }
 
   @override

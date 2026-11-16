@@ -8,6 +8,8 @@
     <!-- Attendance clock-in inside the app's web view asks for location when used. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- In-app update: open the installer for an APK downloaded from the SCP server. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="SCP Talk"
         android:networkSecurityConfig="@xml/network_security_config"
