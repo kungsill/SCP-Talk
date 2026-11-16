@@ -4,7 +4,7 @@ import { attendance, errorMessage, type AttendanceSettings, type AttendanceSumma
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { saveBlob } from '../lib/download';
-import { areaM2, perimeterM, selfIntersects, type LatLng } from '../lib/geo';
+import { areaM2, areaStatus, perimeterM, selfIntersects, type LatLng } from '../lib/geo';
 import { AreaMap } from './AreaMap';
 
 const statusLabel: Record<DayStatus['status'], string> = {
@@ -85,6 +85,9 @@ function Mine({ orgId }: { orgId: string }) {
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState<{ date: string; kind: 'in' | 'out'; time: string; reason: string } | null>(null);
   const [notice, setNotice] = useState('');
+  const [pos, setPos] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  const [geoError, setGeoError] = useState('');
+  const mode = settings?.areaMode ?? 'none';
 
   const load = useCallback(() => {
     attendance
@@ -101,13 +104,32 @@ function Mine({ orgId }: { orgId: string }) {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  // Follow the phone's GPS while this page is open (DingTalk-style): the
+  // button opens once the person is inside the area. The server re-checks.
+  useEffect(() => {
+    if (mode === 'none') return;
+    if (!navigator.geolocation) {
+      setGeoError('เบราว์เซอร์นี้ไม่รองรับตำแหน่ง');
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (p) => {
+        setGeoError('');
+        setPos({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
+      },
+      (e) => setGeoError(e.code === e.PERMISSION_DENIED ? 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง กรุณาอนุญาตตำแหน่งเพื่อลงเวลา' : 'ยังหาตำแหน่ง GPS ไม่ได้ ลองออกไปที่โล่งหรือเปิด GPS'),
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [mode]);
+  const area = settings ? areaStatus(settings, pos) : { kind: 'free' as const };
+  const inArea = area.kind === 'free' || area.kind === 'inside';
 
   async function clock(kind: 'in' | 'out') {
     setBusy(true);
     setError('');
     try {
-      const needsPos = settings?.officeLat != null && (settings?.officeRadiusM ?? 0) > 0;
-      const r = await attendance.clock(orgId, kind, needsPos ? await position() : undefined);
+      const r = await attendance.clock(orgId, kind, mode === 'none' ? undefined : (pos ?? (await position())));
       setToday(r.today);
       load();
     } catch (e) {
@@ -144,8 +166,27 @@ function Mine({ orgId }: { orgId: string }) {
         {settings && (
           <div className="muted small">
             เวลาทำงาน {settings.workStart}–{settings.workEnd} น. (ผ่อนผัน {settings.graceMinutes} นาที)
-            {settings.officeLat != null && settings.officeRadiusM > 0 && ` · ต้องอยู่ในรัศมี ${settings.officeRadiusM} ม.`}
+            {mode === 'circle' && ` · ต้องอยู่ในรัศมี ${settings.officeRadiusM} ม.`}
+            {mode === 'polygon' && ' · ต้องอยู่ในขอบเขตที่กำหนด'}
           </div>
+        )}
+        {settings && mode !== 'none' && (
+          <>
+            <div className={'area-status ' + area.kind} data-testid="area-status" role="status">
+              {area.kind === 'inside' && '✅ อยู่ในพื้นที่ลงเวลา'}
+              {area.kind === 'outside' && `📍 ยังไม่ถึงพื้นที่ลงเวลา อีกประมาณ ${Math.max(1, Math.round(area.distanceM ?? 0)).toLocaleString('th-TH')} ม.`}
+              {area.kind === 'waiting' && (geoError || 'กำลังหาตำแหน่ง GPS…')}
+            </div>
+            <AreaMap
+              className="small"
+              mode={mode}
+              polygon={settings.areaPolygon}
+              center={settings.officeLat != null && settings.officeLng != null ? [settings.officeLat, settings.officeLng] : null}
+              radiusM={settings.officeRadiusM}
+              me={pos ? [pos.lat, pos.lng] : null}
+              editable={false}
+            />
+          </>
         )}
         {today && (
           <div className="clock-today">
@@ -156,10 +197,10 @@ function Mine({ orgId }: { orgId: string }) {
           </div>
         )}
         <div className="actions">
-          <button className="btn primary big" disabled={busy || !canIn} onClick={() => clock('in')}>
+          <button className="btn primary big" disabled={busy || !canIn || !inArea} onClick={() => clock('in')}>
             ลงเวลาเข้างาน
           </button>
-          <button className="btn big" disabled={busy || !canOut} onClick={() => clock('out')}>
+          <button className="btn big" disabled={busy || !canOut || !inArea} onClick={() => clock('out')}>
             ลงเวลาออกงาน
           </button>
         </div>

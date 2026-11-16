@@ -52,8 +52,9 @@ test('clock in/out inside the office area, correction through approval, monthly 
 
   // Far away: refused. In the office: accepted.
   const away = await open(browser, nurse, '/attendance', { latitude: 13.9, longitude: 100.6 });
-  await away.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
-  await expect(away.getByRole('alert')).toContainText('นอกพื้นที่');
+  // Far away the button stays closed (the server also refuses: see Go tests).
+  await expect(away.getByTestId('area-status')).toContainText('ยังไม่ถึงพื้นที่ลงเวลา');
+  await expect(away.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toBeDisabled();
   const n = await open(browser, nurse, '/attendance', { latitude: 13.7591, longitude: 100.4851 });
   await n.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');

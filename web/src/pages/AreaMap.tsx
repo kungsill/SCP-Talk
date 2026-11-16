@@ -32,6 +32,7 @@ export function AreaMap({ mode, polygon, center, radiusM, me, editable, onChange
   const map = useRef<L.Map | null>(null);
   const shapes = useRef<L.LayerGroup | null>(null);
   const fitted = useRef(false);
+  const sawMe = useRef(false);
   // Latest props for the map's own event handlers.
   const latest = useRef({ mode, polygon, editable, onChange, onCenter });
   latest.current = { mode, polygon, editable, onChange, onCenter };
@@ -82,8 +83,11 @@ export function AreaMap({ mode, polygon, center, radiusM, me, editable, onChange
     }
     if (me) L.circleMarker(me, { radius: 8, color: '#fff', weight: 3, fillColor: '#16a34a', fillOpacity: 1 }).bindTooltip('ตำแหน่งของฉัน').addTo(g);
 
-    // Frame the area once, when there is something to show.
-    if (!fitted.current) {
+    // Frame the area once, when there is something to show — and once more
+    // when the phone's position first arrives, so the person sees both.
+    const firstFix = !editable && !!me && !sawMe.current;
+    if (me) sawMe.current = true;
+    if (!fitted.current || firstFix) {
       const pts: LatLng[] = mode === 'polygon' ? [...polygon] : center ? [center] : [];
       if (me) pts.push(me);
       if (pts.length > 1) {
