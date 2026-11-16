@@ -9,14 +9,10 @@ import { docs, type Comment, type DocumentInfo, type DocMember, type PageNode, t
 import { DocSync, decode, encode } from '../lib/docSync';
 import { errorMessage } from '../lib/api';
 import { AccessForm, VisibilitySelect } from './DocsPage';
+import { saveBlob } from '../lib/download';
 
 function download(name: string, text: string, type = 'text/plain;charset=utf-8') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name.replace(/[<>:"/\\|?*]/g, '_').slice(0, 120);
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveBlob(new Blob([text], { type }), name);
 }
 
 export function DocEditorPage() {

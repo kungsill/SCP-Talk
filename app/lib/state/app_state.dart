@@ -10,6 +10,7 @@ import 'package:local_auth/local_auth.dart';
 import '../services/notifier.dart';
 import '../services/storage.dart';
 import '../services/push_service.dart';
+import '../services/web_bridge.dart';
 
 enum AppStatus { starting, loggedOut, locked, noOrg, ready }
 
@@ -25,6 +26,8 @@ class AppState extends ChangeNotifier {
 
   AppStatus status = AppStatus.starting;
   late ScpApi api;
+  /// Sign-in for website pages shown inside the app (workbench, docs tab).
+  late final webBridge = WebBridge((next) => api.webHandoff(next));
   RealtimeClient? rt;
   ChatEngine? engine;
   SecretChat? secrets;
@@ -237,12 +240,14 @@ class AppState extends ChangeNotifier {
   Future<void> logout() async {
     await push.unbind();
     await _stopEngine();
+    await webBridge.signOut();
     await api.logout();
     _resetSessionState();
   }
 
   void _onAuthLost() {
     unawaited(_stopEngine());
+    unawaited(webBridge.signOut());
     _resetSessionState();
     startupError = 'เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบอีกครั้ง';
   }

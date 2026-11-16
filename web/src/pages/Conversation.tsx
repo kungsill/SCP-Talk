@@ -6,6 +6,7 @@ import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { TaskForm } from './TasksPage';
+import { saveBlob } from '../lib/download';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
 const RECALL_WINDOW = 24 * 60 * 60_000; // server default SCP_RECALL_WINDOW
@@ -853,12 +854,7 @@ function FileLink({ id, name, size }: { id: string; name: string; size: number }
   async function download() {
     setBusy(true);
     try {
-      const url = URL.createObjectURL(await chat.fileBlob(id));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      await saveBlob(await chat.fileBlob(id), name);
     } finally {
       setBusy(false);
     }

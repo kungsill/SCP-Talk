@@ -3,18 +3,14 @@ import { Link, useSearchParams } from 'react-router';
 import { api, chat, drive, errorMessage, type AclEntry, type DriveFile, type DriveFolder, type DriveListing, type Member } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
+import { saveBlob } from '../lib/download';
 
 const roleLabel = { viewer: 'ดูอย่างเดียว', editor: 'แก้ไขได้', manager: 'จัดการ' } as const;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 const icon = (mime: string) => (mime.startsWith('image/') ? '🖼️' : mime === 'application/pdf' ? '📕' : mime.includes('sheet') || mime.includes('excel') ? '📊' : mime.includes('word') ? '📘' : '📄');
 
 async function save(id: string, name: string) {
-  const url = URL.createObjectURL(await chat.fileBlob(id));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  await saveBlob(await chat.fileBlob(id), name);
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {

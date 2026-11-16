@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorMessage, type FormField, type Member } from '../lib/api';
 import { forms, type Survey, type SurveyInput, type SurveyMember, type SurveyResults, type SurveyStatus } from '../lib/forms';
 import { useOrg } from './Layout';
+import { saveBlob } from '../lib/download';
 
 const statusNames: Record<SurveyStatus, string> = {
   draft: 'ฉบับร่าง',
@@ -478,13 +479,7 @@ export function FormDetailPage() {
   async function exportCSV() {
     setBusy(true);
     try {
-      const blob = await forms.export(id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = (data?.form.title ?? 'form').replace(/[<>:"/\\|?*]/g, '_') + '.csv';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await saveBlob(await forms.export(id), (data?.form.title ?? 'form') + '.csv');
     } catch (e) {
       setError(errorMessage(e));
     } finally {

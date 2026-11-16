@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scp_talk/services/web_bridge.dart';
 import 'package:scp_talk/ui/web_nav_policy.dart';
 import 'package:scp_talk/ui/workbench_items.dart';
 
@@ -74,5 +75,39 @@ void main() {
     expect(g.tryRelogin(), isFalse);
     g.reset();
     expect(g.tryRelogin(), isTrue);
+  });
+
+  group('WebBridge', () {
+    late List<String> asked;
+    late WebBridge bridge;
+    setUp(() {
+      asked = [];
+      bridge = WebBridge((next) async {
+        asked.add(next);
+        return Uri.parse('http://localhost:8088/handoff#code=c${asked.length}');
+      });
+    });
+
+    test('first open signs in through a one-time handoff', () async {
+      final u = await bridge.entryUrl('/tasks?embed=1');
+      expect(asked, ['/tasks?embed=1']);
+      expect(u.toString(), 'http://localhost:8088/handoff#code=c1');
+      expect(bridge.origin, Uri.parse('http://localhost:8088'));
+    });
+    test('later opens reuse the web session', () async {
+      await bridge.entryUrl('/tasks?embed=1');
+      final u = await bridge.entryUrl('/drive?embed=1&org=o1');
+      expect(asked.length, 1);
+      expect(u.toString(), 'http://localhost:8088/drive?embed=1&org=o1');
+    });
+    test('forceHandoff signs in again; reset forgets the site', () async {
+      await bridge.entryUrl('/tasks?embed=1');
+      await bridge.entryUrl('/tasks?embed=1', forceHandoff: true);
+      expect(asked.length, 2);
+      bridge.reset();
+      expect(bridge.origin, isNull);
+      await bridge.entryUrl('/docs?embed=1');
+      expect(asked.length, 3);
+    });
   });
 }

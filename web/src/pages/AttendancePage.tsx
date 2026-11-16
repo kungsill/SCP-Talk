@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { attendance, errorMessage, type AttendanceSettings, type AttendanceSummary, type DayStatus } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
+import { saveBlob } from '../lib/download';
 
 const statusLabel: Record<DayStatus['status'], string> = {
   on_time: 'ตรงเวลา',
@@ -269,12 +270,7 @@ function Report({ orgId }: { orgId: string }) {
 
   async function csv() {
     try {
-      const url = URL.createObjectURL(await attendance.reportCsv(orgId, month));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `attendance-${month}.csv`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      await saveBlob(await attendance.reportCsv(orgId, month), `attendance-${month}.csv`);
     } catch (e) {
       setError(errorMessage(e));
     }
