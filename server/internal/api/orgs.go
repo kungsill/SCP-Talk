@@ -246,6 +246,7 @@ type memberDTO struct {
 	DepartmentName *string `json:"departmentName"`
 	JoinedAt       int64   `json:"joinedAt"`
 	Online         bool    `json:"online"`
+	Managed        bool    `json:"managed,omitempty"` // created by this org's staff import; HRD may reset its password
 }
 
 func likePattern(q string) string {
@@ -259,7 +260,8 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	sqlq := `SELECT u.id, u.display_name, u.email, u.phone, CASE WHEN m.title <> '' THEN m.title ELSE u.title END, m.role, m.department_id, d.name, m.joined_at
+	sqlq := `SELECT u.id, u.display_name, u.email, u.phone, CASE WHEN m.title <> '' THEN m.title ELSE u.title END, m.role, m.department_id, d.name, m.joined_at,
+		CASE WHEN u.managed_org_id = m.org_id THEN TRUE ELSE FALSE END
 		FROM org_members m JOIN users u ON u.id = m.user_id LEFT JOIN departments d ON d.id = m.department_id
 		WHERE m.org_id = ? AND m.status = 'active' AND u.disabled = FALSE`
 	args := []any{orgID}
@@ -282,9 +284,10 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var m memberDTO
 		var dep, depName sql.NullString
-		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Email, &m.Phone, &m.Title, &m.Role, &dep, &depName, &m.JoinedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Email, &m.Phone, &m.Title, &m.Role, &dep, &depName, &m.JoinedAt, &m.Managed); err != nil {
 			return err
 		}
+		m.Email = publicEmail(m.Email)
 		if dep.Valid {
 			m.DepartmentID = &dep.String
 		}

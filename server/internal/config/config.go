@@ -16,6 +16,7 @@ type Config struct {
 	DBDriver         string // postgres | sqlite
 	DatabaseURL      string
 	JWTSecret        []byte
+	IDKey            []byte // SCP_ID_KEY: keys national-ID logins; falls back to the JWT secret
 	AccessTTL        time.Duration
 	RefreshTTL       time.Duration
 	StorageDir       string
@@ -104,6 +105,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("SCP_JWT_SECRET must be set and at least 32 characters")
 	}
 	c.JWTSecret = []byte(secret)
+	if k := env("SCP_ID_KEY", ""); k != "" {
+		c.IDKey = []byte(k)
+	}
 	for name, value := range map[string]string{"SCP_SMS_URL": c.SMSURL, "SCP_VIDEO_URL": c.VideoURL} {
 		if value == "" {
 			continue
@@ -205,4 +209,14 @@ func Load() (*Config, error) {
 
 func isLoopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// NationalIDKey is the HMAC key for national-ID logins. Changing it (or the
+// JWT secret when SCP_ID_KEY is unset) breaks those logins until the staff
+// import is run again.
+func (c *Config) NationalIDKey() []byte {
+	if len(c.IDKey) > 0 {
+		return c.IDKey
+	}
+	return c.JWTSecret
 }

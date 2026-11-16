@@ -22,6 +22,8 @@ type userDTO struct {
 	AvatarID    *string `json:"avatarFileId"`
 	CreatedAt   int64   `json:"createdAt"`
 	Online      bool    `json:"online"`
+	// Only on the user's own record: they still use a temporary password.
+	MustChangePassword bool `json:"mustChangePassword,omitempty"`
 }
 
 func (s *Server) loadUser(ctx context.Context, q db.Querier, id string) (*userDTO, error) {
@@ -35,10 +37,31 @@ func (s *Server) loadUser(ctx context.Context, q db.Querier, id string) (*userDT
 	if avatar.Valid {
 		u.AvatarID = &avatar.String
 	}
+	u.Email = publicEmail(u.Email)
 	if s.Hub != nil {
 		u.Online = s.Hub.IsOnline(id)
 	}
 	return u, nil
+}
+
+// loadSelf is loadUser plus what only the user themselves may see.
+func (s *Server) loadSelf(ctx context.Context, q db.Querier, id string) (*userDTO, error) {
+	u, err := s.loadUser(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.QueryRow(ctx, `SELECT must_change_password FROM users WHERE id = ?`, id).Scan(&u.MustChangePassword); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+// publicEmail hides the internal address given to imported staff without one.
+func publicEmail(e string) string {
+	if strings.HasPrefix(e, "staff-") && strings.HasSuffix(e, "@scp.local") {
+		return ""
+	}
+	return e
 }
 
 func normEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
@@ -88,7 +111,7 @@ func (s *Server) issueSession(ctx context.Context, q db.Querier, r *http.Request
 	if err != nil {
 		return nil, err
 	}
-	u, err := s.loadUser(ctx, q, userID)
+	u, err := s.loadSelf(ctx, q, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,27 +239,39 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 
 // passwordLogin verifies credentials and MFA, then opens a session.
 func (s *Server) passwordLogin(r *http.Request, in loginInput) (*tokenResp, error) {
-	in.Email = normEmail(in.Email)
-	if !s.limiter.allow("login:"+s.clientIP(r), limitPerIP) || !s.limiter.allow("login:"+in.Email, limitPerAccount) {
+	// The identifier is an email or a 13-digit national ID. A national ID is
+	// only ever handled as its HMAC; logs and limits see a short prefix of it.
+	col, ident, shown := "email", normEmail(in.Email), normEmail(in.Email)
+	if digits, ok := auth.NormalizeNationalID(in.Email); ok {
+		col, ident = "login_key", auth.LoginKey(s.Cfg.NationalIDKey(), digits)
+		shown = "national-id:" + ident[:12]
+	}
+	if !s.limiter.allow("login:"+s.clientIP(r), limitPerIP) || !s.limiter.allow("login:"+shown, limitPerAccount) {
 		return nil, errf(429, "rate_limited", "พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาที")
 	}
 	var uid, hash string
-	var disabled bool
-	err := s.DB.QueryRow(r.Context(), `SELECT id, password_hash, disabled FROM users WHERE email = ?`, in.Email).Scan(&uid, &hash, &disabled)
+	var disabled, mustChange bool
+	var tempExpires sql.NullInt64
+	err := s.DB.QueryRow(r.Context(), `SELECT id, password_hash, disabled, must_change_password, initial_password_expires_at FROM users WHERE `+col+` = ?`, ident).
+		Scan(&uid, &hash, &disabled, &mustChange, &tempExpires)
 	if err == sql.ErrNoRows {
 		auth.BurnPasswordCheck(in.Password)
-		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", "", in.Email)
-		return nil, errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
+		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", "", shown)
+		return nil, errf(401, "invalid_credentials", "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !auth.CheckPassword(hash, in.Password) {
-		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", uid, in.Email)
-		return nil, errf(401, "invalid_credentials", "อีเมลหรือรหัสผ่านไม่ถูกต้อง")
+		s.audit(r.Context(), s.DB, r, "", "auth.login_failed", uid, shown)
+		return nil, errf(401, "invalid_credentials", "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
 	}
 	if disabled {
 		return nil, errf(403, "account_disabled", "บัญชีนี้ถูกระงับการใช้งาน")
+	}
+	if mustChange && tempExpires.Valid && tempExpires.Int64 < now() {
+		s.audit(r.Context(), s.DB, r, "", "auth.initial_password_expired", uid, "")
+		return nil, errf(403, "initial_password_expired", "รหัสผ่านเริ่มต้นหมดอายุแล้ว กรุณาติดต่อ HRD เพื่อรีเซ็ตรหัสผ่าน")
 	}
 	if err := s.checkMFA(r, uid, in.Code); err != nil {
 		return nil, err
@@ -317,7 +352,7 @@ func (s *Server) rotateRefresh(r *http.Request, token string) (*tokenResp, error
 		if err != nil {
 			return err
 		}
-		u, err := s.loadUser(ctx, tx, uid)
+		u, err := s.loadSelf(ctx, tx, uid)
 		if err != nil {
 			return err
 		}
@@ -341,7 +376,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) error {
-	u, err := s.loadUser(r.Context(), s.DB, userID(r))
+	u, err := s.loadSelf(r.Context(), s.DB, userID(r))
 	if err != nil {
 		return err
 	}
@@ -429,6 +464,9 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err := validatePassword(in.NewPassword); err != nil {
 		return err
 	}
+	if in.NewPassword == in.CurrentPassword {
+		return badRequest("รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม")
+	}
 	nh, err := auth.HashPassword(in.NewPassword)
 	if err != nil {
 		return err
@@ -436,7 +474,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var others []string
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, nh, now(), userID(r)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = ?, must_change_password = FALSE, initial_password_expires_at = NULL, updated_at = ? WHERE id = ?`, nh, now(), userID(r)); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM sessions WHERE user_id = ? AND id <> ? AND revoked_at IS NULL`, userID(r), sessionID(r))

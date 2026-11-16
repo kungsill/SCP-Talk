@@ -150,12 +150,25 @@ func (s *Server) authenticate(ctx context.Context, tok string) (string, string, 
 	}
 	var revoked sql.NullInt64
 	var expires int64
-	var disabled bool
-	err = s.DB.QueryRow(ctx, `SELECT s.revoked_at, s.expires_at, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?`, c.SessionID, c.Subject).Scan(&revoked, &expires, &disabled)
+	var disabled, mustChange bool
+	err = s.DB.QueryRow(ctx, `SELECT s.revoked_at, s.expires_at, u.disabled, u.must_change_password FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?`, c.SessionID, c.Subject).Scan(&revoked, &expires, &disabled, &mustChange)
 	if err != nil || revoked.Valid || expires < now() || disabled {
 		return "", "", errUnauthorized
 	}
+	if mustChange {
+		// A valid session that may only change its temporary password.
+		return c.Subject, c.SessionID, errPasswordChange
+	}
 	return c.Subject, c.SessionID, nil
+}
+
+var errPasswordChange = errf(403, "password_change_required", "กรุณาเปลี่ยนรหัสผ่านก่อนใช้งาน")
+
+// allowedBeforePasswordChange is all a temporary-password session may do.
+var allowedBeforePasswordChange = map[string]bool{
+	"GET /api/v1/me":           true,
+	"POST /api/v1/me/password": true,
+	"POST /api/v1/auth/logout": true,
 }
 
 // Authenticate is used by the WebSocket server.
@@ -175,7 +188,11 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		uid, sid, err := s.authenticate(r.Context(), tok)
-		if err != nil {
+		if err == errPasswordChange && !allowedBeforePasswordChange[r.Method+" "+r.URL.Path] {
+			s.fail(w, r, errPasswordChange)
+			return
+		}
+		if err != nil && err != errPasswordChange {
 			s.fail(w, r, errUnauthorized)
 			return
 		}
@@ -349,6 +366,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/orgs/{id}/members", s.listMembers)
 		private("PATCH /api/v1/orgs/{id}/members/{uid}", s.updateMember)
 		private("DELETE /api/v1/orgs/{id}/members/{uid}", s.removeMember)
+		private("POST /api/v1/orgs/{id}/members/{uid}/reset-password", s.resetStaffPassword)
 		private("POST /api/v1/orgs/{id}/leave", s.leaveOrg)
 		private("GET /api/v1/orgs/{id}/departments", s.listDepartments)
 		private("POST /api/v1/orgs/{id}/departments", s.createDepartment)

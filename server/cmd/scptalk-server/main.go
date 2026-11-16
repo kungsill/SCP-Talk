@@ -5,11 +5,15 @@
 //	scptalk-server reset-password EMAIL PASS    set a user's password, revoke sessions
 //	scptalk-server disable-user EMAIL           disable an account and revoke sessions
 //	scptalk-server enable-user EMAIL            re-enable an account
+//	scptalk-server import-staff ORG [-days 14] [-dry-run] < staff.json
+//	                                            create/update staff from HR (JSON on stdin,
+//	                                            temporary password in SCP_STAFF_INITIAL_PASSWORD)
 //	scptalk-server version
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,6 +30,7 @@ import (
 	"scptalk/server/internal/auth"
 	"scptalk/server/internal/config"
 	"scptalk/server/internal/db"
+	"scptalk/server/internal/staff"
 )
 
 func main() {
@@ -96,6 +101,8 @@ func main() {
 			_, _ = d.Exec(ctx, `UPDATE sessions SET revoked_at = ? WHERE user_id = (SELECT id FROM users WHERE email = ?) AND revoked_at IS NULL`, time.Now().UnixMilli(), email)
 		}
 		fmt.Println(cmd, "done for", email)
+	case "import-staff":
+		importStaff(ctx, cfg, d, args)
 	default:
 		fatal("usage", fmt.Errorf("unknown command %q", cmd))
 	}
@@ -147,4 +154,47 @@ func serve(cfg *config.Config, d *db.DB, log *slog.Logger) {
 func fatal(what string, err error) {
 	fmt.Fprintf(os.Stderr, "scptalk-server: %s: %v\n", what, err)
 	os.Exit(1)
+}
+
+// importStaff reads staff rows (JSON array) from stdin. Only counts are
+// printed: national IDs and names never reach the console or the log.
+func importStaff(ctx context.Context, cfg *config.Config, d *db.DB, args []string) {
+	fs := flag.NewFlagSet("import-staff", flag.ExitOnError)
+	days := fs.Int("days", 14, "days the temporary password works")
+	dry := fs.Bool("dry-run", false, "check everything, write nothing")
+	if len(args) == 0 {
+		fatal("usage", errors.New("import-staff ORG_ID_OR_NAME [-days 14] [-dry-run] < staff.json"))
+	}
+	org := args[0]
+	if err := fs.Parse(args[1:]); err != nil {
+		fatal("usage", err)
+	}
+	pw := os.Getenv("SCP_STAFF_INITIAL_PASSWORD")
+	if pw == "" {
+		fatal("usage", errors.New("set SCP_STAFF_INITIAL_PASSWORD to the temporary password"))
+	}
+	var in []staff.Row
+	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+		fatal("read staff json", err)
+	}
+	var orgID string
+	rows, err := d.Query(ctx, `SELECT id FROM organizations WHERE id = ? OR name = ?`, org, org)
+	if err != nil {
+		fatal("organization", err)
+	}
+	n := 0
+	for rows.Next() {
+		n++
+		_ = rows.Scan(&orgID)
+	}
+	rows.Close()
+	if n != 1 {
+		fatal("organization", fmt.Errorf("%d organizations match %q; use the organization id", n, org))
+	}
+	rep, err := staff.Import(ctx, d, cfg.NationalIDKey(), orgID, pw, in, staff.Options{Days: *days, DryRun: *dry})
+	if err != nil {
+		fatal("import", err)
+	}
+	out, _ := json.Marshal(map[string]any{"org": orgID, "rows": len(in), "dryRun": *dry, "report": rep})
+	fmt.Println(string(out))
 }
