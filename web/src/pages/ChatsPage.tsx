@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { BellOff, Lock, MessagesSquare, Search, SquarePen, Users, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, chat, errorMessage, type Conversation, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
-import { formatDate, formatTime } from '../lib/time';
+import { avatarColor, avatarText, listTime } from '../lib/chatview';
 import { ConversationView, preview } from './Conversation';
 import { useOrg } from './Layout';
 
@@ -48,70 +49,92 @@ export function ChatsPage() {
   return (
     <div className={'chats' + (id || creating ? ' has-open' : '')}>
       <aside className="chat-list card">
-        <form className="chat-list-head" onSubmit={searchMessages}>
-          <input
-            placeholder="ค้นหาแชต / Enter ค้นข้อความ"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              if (!e.target.value) setResults(null);
-            }}
-            aria-label="ค้นหาแชต"
-          />
-          <button type="button" className="btn primary small" onClick={() => setCreating(true)}>
-            แชตใหม่
+        <div className="chat-list-top">
+          <h1>แชต</h1>
+          <button type="button" className="icon-btn" onClick={() => setCreating(true)} aria-label="แชตใหม่" title="แชตใหม่">
+            <SquarePen size={20} aria-hidden />
           </button>
+        </div>
+        <form className="chat-list-head" onSubmit={searchMessages}>
+          <label className="search">
+            <Search size={17} aria-hidden />
+            <input
+              type="search"
+              placeholder="ค้นหาแชต · Enter ค้นในข้อความ"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                if (!e.target.value) setResults(null);
+              }}
+              aria-label="ค้นหาแชต"
+            />
+          </label>
         </form>
         {error && <p className="error pad">{error}</p>}
         {results ? (
           <>
             <div className="list-note">
-              ผลค้นหาข้อความ {results.length} รายการ{' '}
+              <span>ข้อความที่ตรงกัน {results.length} รายการ</span>
               <button className="btn ghost small" onClick={() => setResults(null)}>
-                ล้าง
+                <X size={14} aria-hidden /> ล้าง
               </button>
             </div>
             <ul>
-              {results.map((m) => (
-                <li key={m.id}>
-                  <Link to={`/chats/${m.conversationId}#m-${m.seq}`} className="chat-item">
-                    <span className="chat-item-main">
-                      <span className="chat-item-top">
-                        <strong>{names.get(m.conversationId) ?? 'แชต'}</strong>
-                        <span className="muted small">{formatDate(m.createdAt)}</span>
+              {results.map((m) => {
+                const name = names.get(m.conversationId) ?? 'แชต';
+                return (
+                  <li key={m.id}>
+                    <Link to={`/chats/${m.conversationId}#m-${m.seq}`} className="chat-item">
+                      <Avatar name={name} />
+                      <span className="chat-item-main">
+                        <span className="chat-item-top">
+                          <strong>{name}</strong>
+                          <span className="chat-time">{listTime(m.createdAt)}</span>
+                        </span>
+                        <span className="chat-preview">
+                          {m.senderName}: {preview(m)}
+                        </span>
                       </span>
-                      <span className="small ellipsis">
-                        {m.senderName}: {preview(m)}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </>
         ) : (
           <>
             {list === null && !error && <p className="muted pad">กำลังโหลด…</p>}
-            {list && list.length === 0 && <p className="muted pad">ยังไม่มีแชต กด "แชตใหม่" เพื่อเริ่มคุยกับเพื่อนร่วมงาน</p>}
+            {list && list.length === 0 && (
+              <div className="empty-state">
+                <MessagesSquare size={36} aria-hidden />
+                <p>ยังไม่มีแชต</p>
+                <button className="btn primary small" onClick={() => setCreating(true)}>
+                  เริ่มคุยกับเพื่อนร่วมงาน
+                </button>
+              </div>
+            )}
             <ul>
               {shown.map((c) => (
                 <li key={c.id}>
-                  <Link to={`/chats/${c.id}`} className={'chat-item' + (c.id === id ? ' active' : '')}>
-                    <span className="avatar" aria-hidden>
-                      {c.type === 'group' ? '👥' : c.name.slice(0, 1)}
-                    </span>
+                  <Link to={`/chats/${c.id}`} className={'chat-item' + (c.id === id ? ' active' : '') + (c.unread > 0 ? ' has-unread' : '')}>
+                    <Avatar name={c.name} group={c.type === 'group'} />
                     <span className="chat-item-main">
                       <span className="chat-item-top">
                         <strong>
-                          {c.secret && '🔒 '}
+                          {c.secret && <Lock size={13} aria-label="เข้ารหัส" className="inline-icon" />}
                           {c.name}
-                          {c.muted && ' 🔕'}
+                          {c.muted && <BellOff size={13} aria-label="ปิดเสียง" className="inline-icon muted" />}
                         </strong>
-                        {c.lastMessage && <span className="muted small">{formatTime(c.lastMessage.createdAt)}</span>}
+                        {c.lastMessage && <span className="chat-time">{listTime(c.lastMessage.createdAt)}</span>}
                       </span>
-                      <span className="muted small ellipsis">{preview(c.lastMessage)}</span>
+                      <span className="chat-item-bottom">
+                        <span className="chat-preview">
+                          {c.type === 'group' && c.lastMessage && c.lastMessage.type !== 'system' && c.lastMessage.senderName && <>{c.lastMessage.senderName.split(' ')[0]}: </>}
+                          {preview(c.lastMessage)}
+                        </span>
+                        {c.unread > 0 && <span className={'unread' + (c.muted ? ' muted-badge' : '')}>{c.unread > 99 ? '99+' : c.unread}</span>}
+                      </span>
                     </span>
-                    {c.unread > 0 && <span className={'unread' + (c.muted ? ' muted-badge' : '')}>{c.unread > 99 ? '99+' : c.unread}</span>}
                   </Link>
                 </li>
               ))}
@@ -125,15 +148,27 @@ export function ChatsPage() {
         ) : id ? (
           <ConversationView key={id} id={id} conversations={list ?? []} onChanged={load} />
         ) : (
-          <div className="card empty">
-            <p>เลือกแชตทางซ้าย หรือเริ่มแชตใหม่</p>
+          <div className="card chat-empty">
+            <span className="chat-empty-icon" aria-hidden>
+              <MessagesSquare size={30} />
+            </span>
+            <h2>เลือกแชตเพื่อเริ่มคุย</h2>
             <p className="muted small">
-              หาเพื่อนร่วมงานได้ที่ <Link to="/contacts">รายชื่อ</Link>
+              หรือ <button className="link-btn" onClick={() => setCreating(true)}>เริ่มคุยกับเพื่อนร่วมงาน</button> · หาเพื่อนร่วมงานได้ที่ <Link to="/contacts">รายชื่อ</Link>
             </p>
           </div>
         )}
       </section>
     </div>
+  );
+}
+
+/** A round initial in a colour of its own; a group shows the people icon. */
+export function Avatar({ name, group, size }: { name: string; group?: boolean; size?: 'sm' }) {
+  return (
+    <span className={'avatar chat-avatar' + (size ? ' ' + size : '')} style={{ background: avatarColor(name) }} aria-hidden>
+      {group ? <Users size={size ? 15 : 20} /> : avatarText(name)}
+    </span>
   );
 }
 
@@ -180,17 +215,40 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
 
   return (
     <form className="card form new-chat" onSubmit={submit}>
-      <h2>แชตใหม่</h2>
-      <p className="muted small">เลือก 1 คนเพื่อแชตส่วนตัว หรือหลายคนพร้อมตั้งชื่อเพื่อสร้างกลุ่ม</p>
-      <input placeholder="ค้นหาชื่อหรืออีเมล" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาเพื่อนร่วมงาน" />
-      <ul className="pick">
+      <div className="new-chat-head">
+        <h2>แชตใหม่</h2>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="ปิด">
+          <X size={18} aria-hidden />
+        </button>
+      </div>
+      <p className="muted small">เลือก 1 คนเพื่อแชตส่วนตัว หรือหลายคนเพื่อสร้างกลุ่ม</p>
+      <label className="search">
+        <Search size={17} aria-hidden />
+        <input type="search" placeholder="ค้นหาชื่อหรืออีเมล" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาเพื่อนร่วมงาน" />
+      </label>
+      {picked.size > 0 && (
+        <div className="picked">
+          {members
+            .filter((m) => picked.has(m.userId))
+            .map((m) => (
+              <button type="button" key={m.userId} className="picked-chip" onClick={() => toggle(m.userId)} aria-label={'เอา ' + m.displayName + ' ออก'}>
+                <Avatar name={m.displayName} size="sm" />
+                {m.displayName.split(' ')[0]}
+                <X size={13} aria-hidden />
+              </button>
+            ))}
+        </div>
+      )}
+      <ul className="pick people-pick">
         {others.map((m) => (
           <li key={m.userId}>
-            <label className="check">
-              <input type="checkbox" checked={picked.has(m.userId)} onChange={() => toggle(m.userId)} />
-              <span>
-                {m.displayName} <span className="muted small">{m.title || m.email}</span>
+            <label className={'person-row' + (picked.has(m.userId) ? ' on' : '')}>
+              <Avatar name={m.displayName} />
+              <span className="grow person-text">
+                <strong>{m.displayName}</strong>
+                <span className="muted small">{m.title || m.departmentName || m.email}</span>
               </span>
+              <input type="checkbox" checked={picked.has(m.userId)} onChange={() => toggle(m.userId)} />
             </label>
           </li>
         ))}
@@ -208,7 +266,7 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
           ยกเลิก
         </button>
         <button className="btn primary" disabled={busy || picked.size === 0}>
-          {picked.size > 1 ? 'สร้างกลุ่ม' : 'เริ่มแชต'}
+          {picked.size > 1 ? `สร้างกลุ่ม (${picked.size} คน)` : 'เริ่มแชต'}
         </button>
       </div>
     </form>

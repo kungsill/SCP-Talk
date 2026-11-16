@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { BellRing, Check, ChevronLeft, FileText, Info, Lock, MoreHorizontal, Paperclip, Pencil, Pin, Reply, SendHorizontal, Video, X } from 'lucide-react';
 import { api, chat, errorMessage, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
+import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
+import { Avatar } from './ChatsPage';
 import { useOrg } from './Layout';
 import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';
@@ -143,26 +146,32 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
   const pinned = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
   const isGroup = conv?.type === 'group';
+  const runs = useMemo(() => messageRuns(msgs), [msgs]);
   let lastDay = '';
 
   return (
     <div className="conversation card">
       <header className="conv-head">
-        <Link to="/chats" className="btn ghost small back" aria-label="กลับไปรายการแชต">
-          ←
+        <Link to="/chats" className="icon-btn back" aria-label="กลับไปรายการแชต">
+          <ChevronLeft size={22} aria-hidden />
         </Link>
-        <div className="grow">
-          <h2>{conv?.name ?? '…'}</h2>
-          {conv && <span className="muted small">{isGroup ? `${conv.memberCount} คน` : 'แชตส่วนตัว'}</span>}
+        {conv && <Avatar name={conv.name} group={isGroup} />}
+        <div className="grow conv-title">
+          <h2>
+            {conv?.secret && <Lock size={14} aria-label="เข้ารหัส" className="inline-icon" />}
+            {conv?.name ?? '…'}
+          </h2>
+          {conv && <span className="muted small">{isGroup ? `สมาชิก ${conv.memberCount} คน` : 'แชตส่วนตัว'}</span>}
         </div>
         {conv && !conv.secret && (
-          <button className="btn small" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้">
-            📹 ประชุม
+          <button className="btn small conv-meet" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้" aria-label="ประชุม">
+            <Video size={17} aria-hidden />
+            <span className="conv-meet-label">ประชุม</span>
           </button>
         )}
         {conv && (
-          <button className="btn small" onClick={() => setOverlay({ kind: 'info' })} aria-label="ข้อมูลแชต">
-            ⓘ
+          <button className="icon-btn" onClick={() => setOverlay({ kind: 'info' })} aria-label="ข้อมูลแชต" title="ข้อมูลแชต">
+            <Info size={20} aria-hidden />
           </button>
         )}
       </header>
@@ -170,7 +179,10 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       {pins.length > 0 && (
         <div className="pins-bar">
           <button className="pins-toggle" onClick={() => setShowPins((v) => !v)}>
-            📌 ปักหมุด {pins.length} ข้อความ: {preview(pins[0])}
+            <Pin size={14} aria-hidden className="pin-icon" />
+            <span className="ellipsis">
+              <strong>ปักหมุด {pins.length}</strong> · {preview(pins[0])}
+            </span>
           </button>
           {showPins && (
             <ul>
@@ -193,8 +205,10 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
         <div className="ding-bar" role="alert">
           {dings.map((d) => (
             <div key={d.id} className="ding-item">
-              <span>
-                🔔 DING จาก <strong>{d.senderName}</strong>: {preview(d)}
+              <BellRing size={18} aria-hidden className="ding-icon" />
+              <span className="grow ding-text">
+                <span className="small">DING จาก {d.senderName}</span>
+                <span className="ding-body">{preview(d)}</span>
               </span>
               <button
                 className="btn primary small"
@@ -216,16 +230,22 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             โหลดข้อความก่อนหน้า
           </button>
         )}
-        {msgs.map((m) => {
-          const day = formatDate(m.createdAt);
+        {msgs.map((m, i) => {
+          const day = dayLabel(m.createdAt);
           const sep = day !== lastDay;
           lastDay = day;
           const mine = m.senderId === user?.id;
           return (
-            <div key={m.id} id={`m-${m.seq}`}>
-              {sep && <div className="day-sep">{day}</div>}
+            <div key={m.id} id={`m-${m.seq}`} className={runs[i]?.first ? 'run-start' : undefined}>
+              {sep && (
+                <div className="day-sep">
+                  <span>{day}</span>
+                </div>
+              )}
               <MessageRow
                 m={m}
+                first={runs[i]?.first ?? true}
+                last={runs[i]?.last ?? true}
                 mine={mine}
                 group={isGroup}
                 me={user?.id ?? ''}
@@ -257,7 +277,9 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       )}
 
       {conv?.secret ? (
-        <p className="notice">🔒 แชตเข้ารหัส: กุญแจอยู่ในอุปกรณ์ของสมาชิก อ่านและส่งข้อความได้ในแอป SCP Talk เท่านั้น</p>
+        <p className="notice secret-notice">
+          <Lock size={16} aria-hidden /> แชตเข้ารหัส: กุญแจอยู่ในอุปกรณ์ของสมาชิก อ่านและส่งข้อความได้ในแอป SCP Talk เท่านั้น
+        </p>
       ) : conv ? (
         <Composer
           conv={conv}
@@ -316,6 +338,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
 
 interface RowProps {
   m: Message;
+  first: boolean;
+  last: boolean;
   mine: boolean;
   group: boolean;
   me: string;
@@ -336,7 +360,12 @@ interface RowProps {
 function MessageRow(p: RowProps) {
   const { m, mine } = p;
   const [menu, setMenu] = useState(false);
-  if (m.type === 'system') return <div className="sys-msg">{m.body}</div>;
+  if (m.type === 'system')
+    return (
+      <div className="sys-msg">
+        <span>{m.body}</span>
+      </div>
+    );
   const encrypted = m.body.startsWith('enc:v1:');
   const recent = Date.now() - m.createdAt < RECALL_WINDOW;
   const mentionsMe = m.mentions?.includes(p.me) || m.mentions?.includes('all');
@@ -345,11 +374,25 @@ function MessageRow(p: RowProps) {
     fn();
   };
   return (
-    <div className={'msg' + (mine ? ' mine' : '')} data-seq={m.seq}>
-      {!mine && p.group && <div className="msg-sender">{m.senderName}</div>}
+    <div className={'msg' + (mine ? ' mine' : '') + (p.first ? ' first' : '') + (p.last ? ' last' : '') + (!mine && p.group ? ' with-avatar' : '')} data-seq={m.seq}>
+      {!mine && p.group && p.first && (
+        <div className="msg-sender" style={{ '--c': avatarColor(m.senderName) } as React.CSSProperties}>
+          {m.senderName}
+        </div>
+      )}
       <div className="msg-line">
-        <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '')}>
-          {p.pinned && <span className="pin-mark" title="ปักหมุดแล้ว">📌</span>}
+        {!mine && p.group && (p.last ? <Avatar name={m.senderName} size="sm" /> : <span className="avatar-gap" aria-hidden />)}
+        <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + (m.type === 'image' && !m.recalled ? ' media' : '')}>
+          {p.pinned && (
+            <span className="pin-mark" title="ปักหมุดแล้ว">
+              <Pin size={12} aria-hidden />
+            </span>
+          )}
+          {m.ding && (
+            <span className="ding-tag">
+              <BellRing size={12} aria-hidden /> DING
+            </span>
+          )}
           {m.forwardedFrom && <div className="muted small">ส่งต่อจาก {m.forwardedFrom}</div>}
           {m.replyTo && (
             <div className="quote">
@@ -365,7 +408,9 @@ function MessageRow(p: RowProps) {
           {m.recalled ? (
             <em className="muted">ข้อความถูกยกเลิก</em>
           ) : encrypted ? (
-            <em className="muted">🔒 ข้อความเข้ารหัส เปิดอ่านในแอป</em>
+            <em className="muted">
+              <Lock size={13} aria-hidden className="inline-icon" /> ข้อความเข้ารหัส เปิดอ่านในแอป
+            </em>
           ) : m.type === 'image' && m.file ? (
             <ImageThumb id={m.file.id} name={m.file.name} />
           ) : m.type === 'file' && m.file ? (
@@ -374,7 +419,6 @@ function MessageRow(p: RowProps) {
             <RichText text={m.body} myName={p.myName} />
           )}
           <span className="msg-time">
-            {m.ding && 'DING · '}
             {m.editedAt && 'แก้ไขแล้ว · '}
             {formatTime(m.createdAt)}
           </span>
@@ -382,7 +426,7 @@ function MessageRow(p: RowProps) {
         {!m.recalled && (
           <div className="msg-menu">
             <button className="menu-btn" aria-label="ตัวเลือกข้อความ" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-              ⋯
+              <MoreHorizontal size={16} aria-hidden />
             </button>
             {menu && (
               <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
@@ -556,16 +600,27 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
       {(replyTo || editing) && (
         <div className="composer-context">
           <span>
-            {editing ? '✏️ แก้ไขข้อความ' : <>↩ ตอบกลับ <strong>{replyTo!.senderName}</strong>: {preview(replyTo)}</>}
+            {editing ? (
+              <>
+                <Pencil size={15} aria-hidden /> <strong>แก้ไขข้อความ</strong>
+              </>
+            ) : (
+              <>
+                <Reply size={15} aria-hidden /> ตอบกลับ <strong>{replyTo!.senderName}</strong>
+                <span className="ellipsis composer-quote">{preview(replyTo)}</span>
+              </>
+            )}
           </span>
           <button
-            className="btn ghost small"
+            type="button"
+            className="icon-btn"
+            aria-label="ยกเลิก"
             onClick={() => {
               onCancel();
               if (editing) setText('');
             }}
           >
-            ยกเลิก
+            <X size={16} aria-hidden />
           </button>
         </div>
       )}
@@ -583,8 +638,8 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
       <form className="composer" onSubmit={send}>
         <input ref={fileInput} type="file" hidden onChange={(e) => attach(e.target.files)} aria-label="แนบไฟล์" />
         {!editing && (
-          <button type="button" className="btn ghost" onClick={() => fileInput.current?.click()} disabled={sending} title="แนบไฟล์หรือรูป">
-            📎
+          <button type="button" className="icon-btn" onClick={() => fileInput.current?.click()} disabled={sending} title="แนบไฟล์หรือรูป" aria-label="แนบไฟล์หรือรูป">
+            <Paperclip size={20} aria-hidden />
           </button>
         )}
         <textarea
@@ -593,17 +648,19 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder={isGroup ? 'พิมพ์ข้อความ… @ เพื่อกล่าวถึง (Enter ส่ง)' : 'พิมพ์ข้อความ… (Enter ส่ง, Shift+Enter ขึ้นบรรทัดใหม่)'}
+          placeholder={isGroup ? 'พิมพ์ข้อความ… พิมพ์ @ เพื่อกล่าวถึง' : 'พิมพ์ข้อความ…'}
           aria-label="พิมพ์ข้อความ"
           maxLength={5000}
         />
         {!editing && conv.retentionSeconds === 0 && (
-          <label className="ding-toggle" title="DING: ผู้รับต้องกดรับทราบ">
-            <input type="checkbox" checked={ding} onChange={(e) => setDing(e.target.checked)} /> DING
+          <label className={'ding-toggle' + (ding ? ' on' : '')} title="DING: ผู้รับต้องกดรับทราบ">
+            <input type="checkbox" checked={ding} onChange={(e) => setDing(e.target.checked)} />
+            <BellRing size={16} aria-hidden />
+            <span>DING</span>
           </label>
         )}
-        <button className="btn primary" disabled={sending || !text.trim()}>
-          {editing ? 'บันทึก' : 'ส่ง'}
+        <button className="send-btn" disabled={sending || !text.trim()} aria-label={editing ? 'บันทึก' : 'ส่ง'} title={editing ? 'บันทึก' : 'ส่ง (Enter)'}>
+          {editing ? <Check size={20} aria-hidden /> : <SendHorizontal size={20} aria-hidden />}
         </button>
       </form>
     </div>
@@ -849,6 +906,8 @@ function ImageThumb({ id, name }: { id: string; name: string }) {
   );
 }
 
+const fileSize = (b: number) => (b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+
 function FileLink({ id, name, size }: { id: string; name: string; size: number }) {
   const [busy, setBusy] = useState(false);
   async function download() {
@@ -861,7 +920,13 @@ function FileLink({ id, name, size }: { id: string; name: string; size: number }
   }
   return (
     <button type="button" className="file-link" onClick={download} disabled={busy}>
-      📎 {name} <span className="muted small">({Math.max(1, Math.round(size / 1024))} KB)</span>
+      <span className="file-icon" aria-hidden>
+        <FileText size={20} />
+      </span>
+      <span className="file-text">
+        <span className="file-name">{name}</span>
+        <span className="small file-size">{busy ? 'กำลังดาวน์โหลด…' : fileSize(size)}</span>
+      </span>
     </button>
   );
 }
