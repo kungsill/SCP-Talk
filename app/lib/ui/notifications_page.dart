@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import 'chat_list_page.dart';
 import 'meetings_page.dart';
+import 'web_module_page.dart';
+import 'workbench_items.dart';
 
 class NotificationsPage extends StatefulWidget {
   final void Function(String conversationId) onOpenConversation;
@@ -89,7 +91,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
                             }
                             final conv = n.data['conversationId'] as String?;
                             final meeting = n.data['meetingId'] as String?;
-                            if (conv != null) {
+                            final announcement = n.data['announcementId'] as String?;
+                            if (announcement != null) {
+                              await openWebModule(context, title: 'ประกาศ', path: embedPath('/announcements?open=$announcement', st.org?.id));
+                            } else if (conv != null) {
                               widget.onOpenConversation(conv);
                             } else if (meeting != null) {
                               await MeetingDetailPage.open(context, meeting);

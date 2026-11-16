@@ -44,15 +44,15 @@ void main() {
   });
 
   group('workbenchItems', () {
-    test('members see eight apps, no organization admin', () {
+    test('members see nine apps, no organization admin', () {
       final items = workbenchItems(isAdmin: false);
-      expect(items.length, 8);
+      expect(items.length, 9);
       expect(items.map((i) => i.path), isNot(contains('/org')));
     });
     test('admins also get the organization page, in order', () {
       final items = workbenchItems(isAdmin: true);
-      expect(items.map((i) => i.path).toList(), ['/approvals', '/attendance', '/tasks', '/forms', null, '/drive', '/docs', '/wiki', '/org']);
-      expect(items.map((i) => i.label).toList(), ['อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้', 'องค์กร']);
+      expect(items.map((i) => i.path).toList(), ['/announcements', '/approvals', '/attendance', '/tasks', '/forms', null, '/drive', '/docs', '/wiki', '/org']);
+      expect(items.map((i) => i.label).toList(), ['ประกาศ', 'อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้', 'องค์กร']);
       expect(items.map((i) => i.section).toSet().toList(), ['งานสำนักงาน', 'เอกสารและความรู้', 'จัดการ']);
     });
   });
@@ -61,6 +61,10 @@ void main() {
     test('adds the embed flag and organization', () {
       expect(embedPath('/drive', 'o 1'), '/drive?embed=1&org=o%201');
       expect(embedPath('/drive', null), '/drive?embed=1');
+    });
+    test('keeps a query the page already has', () {
+      expect(embedPath('/announcements?open=a1', 'o1'), '/announcements?open=a1&embed=1&org=o1');
+      expect(validNextPath(embedPath('/announcements?open=a1', 'o1')), isTrue);
     });
     test('always passes the server handoff rule', () {
       for (final i in workbenchItems(isAdmin: true).where((i) => i.path != null)) {

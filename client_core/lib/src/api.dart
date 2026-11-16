@@ -545,6 +545,11 @@ class ScpApi {
   }
 
   Future<void> readNotification(String id) => _send('POST', '/api/v1/notifications/$id/read');
+
+  Future<List<Announcement>> announcements(String orgId) async =>
+      [for (final a in (await _send('GET', '/api/v1/orgs/$orgId/announcements')) as List) Announcement.fromJson((a as Map).cast<String, dynamic>())];
+  Future<void> readAnnouncement(String id) => _send('POST', '/api/v1/announcements/$id/read');
+  Future<void> ackAnnouncement(String id) => _send('POST', '/api/v1/announcements/$id/ack');
   Future<void> readAllNotifications() => _send('POST', '/api/v1/notifications/read-all');
 
   // ---------------- meetings ----------------

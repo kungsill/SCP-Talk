@@ -12,6 +12,7 @@ import 'package:scp_talk/ui/workbench_page.dart';
 import 'package:scp_talk/ui/chat_page.dart';
 import 'package:scp_talk/ui/login_page.dart';
 import 'package:scp_talk/ui/forced_password_page.dart';
+import 'package:scp_talk/ui/announcement_dialog.dart';
 import 'package:scp_talk/ui/message_search_page.dart';
 import 'package:scp_talk/ui/calendar_page.dart';
 import 'package:scp_talk/ui/security_page.dart';
@@ -160,6 +161,25 @@ class RejectedSessionApi extends FakeApi {
   Future<List<Org>> orgs() async => throw ApiException(401, 'unauthorized', 'กรุณาเข้าสู่ระบบ');
 }
 
+Announcement ann(String id, String title, {bool ack = false, bool pinned = false, int day = 1, bool read = false}) => Announcement(
+      id: id, orgId: 'o1', title: title, body: 'รายละเอียด $title', authorName: 'HRD', requireAck: ack, pinned: pinned,
+      audience: const [], createdAt: DateTime(2026, 11, day), recipient: true, readAt: read ? DateTime(2026, 11, day) : null);
+
+class AnnouncementApi extends FakeApi {
+  final read = <String>[];
+  final acked = <String>[];
+  @override
+  Future<List<Announcement>> announcements(String orgId) async => [
+        ann('old', 'ตรวจสุขภาพประจำปี', day: 1),
+        ann('lift', 'ปิดลิฟต์ตึก 2', ack: true, pinned: true, day: 2),
+        ann('seen', 'อ่านแล้ว', day: 3, read: true),
+      ];
+  @override
+  Future<void> readAnnouncement(String id) async => read.add(id);
+  @override
+  Future<void> ackAnnouncement(String id) async => acked.add(id);
+}
+
 /// A restored session whose user still has the temporary staff password.
 class TempPasswordApi extends FakeApi {
   @override
@@ -283,6 +303,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));
     temp.close();
+  });
+
+  testWidgets('pending announcements pop up one at a time, pinned first; acknowledge or close', (tester) async {
+    final a = AnnouncementApi();
+    await show(tester, Builder(builder: (ctx) => TextButton(onPressed: () => showPendingAnnouncements(ctx, a, 'o1'), child: const Text('go'))));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(find.text('ปิดลิฟต์ตึก 2'), findsOneWidget);
+    expect(find.text('รายละเอียด ปิดลิฟต์ตึก 2'), findsOneWidget);
+    expect(find.text('ปิด'), findsNothing); // must be acknowledged
+    await tester.tap(find.text('รับทราบ'));
+    await tester.pumpAndSettle();
+    expect(a.acked, ['lift']);
+    expect(find.text('ตรวจสุขภาพประจำปี'), findsOneWidget);
+    await tester.tap(find.text('ปิด'));
+    await tester.pumpAndSettle();
+    expect(a.read, ['old']);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('อ่านแล้ว'), findsNothing);
+    a.close();
   });
 
   testWidgets('chat list has the notifications bell', (tester) async {

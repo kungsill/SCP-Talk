@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import 'announcement_dialog.dart';
 import 'chat_list_page.dart';
 import 'chat_page.dart';
 import 'contacts_page.dart';
@@ -29,6 +30,7 @@ class HomePageState extends State<HomePage> {
   int tab = 0;
   String? selectedConversation;
   StreamSubscription? _nav;
+  StreamSubscription? _announce;
 
   static const wideBreakpoint = 840.0;
   static bool _updateChecked = false; // once per app launch
@@ -41,6 +43,9 @@ class HomePageState extends State<HomePage> {
     final target = st.pendingPushTarget;
     st.pendingPushTarget = null;
     if (target != null) WidgetsBinding.instance.addPostFrameCallback((_) => _handleNav(target));
+    // Announcements pop up at start and whenever a new one arrives.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAnnouncements());
+    _announce = st.engine?.notifications.where((n) => n.type == 'announcement.new').listen((_) => _checkAnnouncements());
     if (Platform.isAndroid && !_updateChecked) {
       _updateChecked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -49,8 +54,15 @@ class HomePageState extends State<HomePage> {
     }
   }
 
+  void _checkAnnouncements() {
+    final st = context.read<AppState>();
+    final orgId = st.org?.id;
+    if (mounted && orgId != null) showPendingAnnouncements(context, st.api, orgId);
+  }
+
   @override
   void dispose() {
+    _announce?.cancel();
     _nav?.cancel();
     super.dispose();
   }

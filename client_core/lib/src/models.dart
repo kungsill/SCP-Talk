@@ -391,3 +391,54 @@ class AuditEntry {
         createdAt: _ms(j['createdAt']),
       );
 }
+
+/// An announcement (ประกาศ) from the organization.
+class Announcement {
+  final String id;
+  final String orgId;
+  final String title;
+  final String body;
+  final String authorName;
+  final bool requireAck;
+  final bool pinned;
+  /// Department names; empty = the whole organization.
+  final List<String> audience;
+  final DateTime createdAt;
+  final bool recipient;
+  final DateTime? readAt;
+  final DateTime? ackedAt;
+  Announcement({
+    required this.id,
+    required this.orgId,
+    required this.title,
+    required this.body,
+    required this.authorName,
+    required this.requireAck,
+    required this.pinned,
+    required this.audience,
+    required this.createdAt,
+    required this.recipient,
+    this.readAt,
+    this.ackedAt,
+  });
+
+  /// Still waiting for this person: unread, or unacknowledged when asked.
+  bool get pending => recipient && (requireAck ? ackedAt == null : readAt == null);
+
+  static DateTime? _time(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+
+  factory Announcement.fromJson(Map<String, dynamic> j) => Announcement(
+        id: _str(j['id']),
+        orgId: _str(j['orgId']),
+        title: _str(j['title']),
+        body: _str(j['body']),
+        authorName: _str(j['authorName']),
+        requireAck: j['requireAck'] == true,
+        pinned: j['pinned'] == true,
+        audience: [for (final a in (j['audience'] as List? ?? const [])) '$a'],
+        createdAt: _time(j['createdAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+        recipient: j['recipient'] == true,
+        readAt: _time(j['readAt']),
+        ackedAt: _time(j['ackedAt']),
+      );
+}

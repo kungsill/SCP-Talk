@@ -16,6 +16,7 @@ const _knowledge = 'เอกสารและความรู้';
 const _admin = 'จัดการ';
 
 List<WorkbenchItem> workbenchItems({required bool isAdmin}) => [
+      const WorkbenchItem('ประกาศ', Icons.campaign_outlined, '/announcements', _office, Color(0xFFE11D48)),
       const WorkbenchItem('อนุมัติ', Icons.fact_check_outlined, '/approvals', _office, Color(0xFFF59E0B)),
       const WorkbenchItem('ลงเวลา', Icons.schedule_outlined, '/attendance', _office, Color(0xFF10B981)),
       const WorkbenchItem('งาน', Icons.task_alt_outlined, '/tasks', _office, Color(0xFF3B82F6)),
@@ -29,5 +30,7 @@ List<WorkbenchItem> workbenchItems({required bool isAdmin}) => [
 
 /// The first URL path for an embedded page: the web hides its own menu bar
 /// and shows the same organization as the app.
-String embedPath(String path, String? orgId) =>
-    orgId == null ? '$path?embed=1' : '$path?embed=1&org=${Uri.encodeQueryComponent(orgId).replaceAll('+', '%20')}';
+String embedPath(String path, String? orgId) {
+  final sep = path.contains('?') ? '&' : '?';
+  return orgId == null ? '$path${sep}embed=1' : '$path${sep}embed=1&org=${Uri.encodeQueryComponent(orgId).replaceAll('+', '%20')}';
+}
