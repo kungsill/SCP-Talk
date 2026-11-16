@@ -560,6 +560,49 @@ export interface Task {
   comments?: { id: string; userId: string; userName: string; body: string; createdAt: number }[];
 }
 
+// ---------- announcements (ประกาศ) ----------
+export interface Announcement {
+  id: string;
+  orgId: string;
+  title: string;
+  body: string;
+  authorId: string;
+  authorName: string;
+  requireAck: boolean;
+  pinned: boolean;
+  /** Department names; empty = the whole organization. */
+  audience: string[];
+  createdAt: number;
+  recipient: boolean;
+  readAt: number | null;
+  ackedAt: number | null;
+  stats?: { recipients: number; read: number; acked: number };
+}
+
+export interface AnnouncementReceipt {
+  userId: string;
+  name: string;
+  departmentName: string | null;
+  readAt: number | null;
+  ackedAt: number | null;
+}
+
+/** Still waiting for this person: unread, or unacknowledged when asked. */
+export function announcementPending(a: Announcement): boolean {
+  return a.recipient && (a.requireAck ? !a.ackedAt : !a.readAt);
+}
+
+export const announcements = {
+  list: (orgId: string) => request<Announcement[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/announcements`),
+  create: (orgId: string, a: { title: string; body: string; requireAck: boolean; pinned: boolean; departmentIds: string[] }) =>
+    request<Announcement>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/announcements`, a),
+  read: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/read`),
+  ack: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/ack`),
+  receipts: (id: string) => request<AnnouncementReceipt[]>('GET', `/api/v1/announcements/${encodeURIComponent(id)}/receipts`),
+  setPinned: (id: string, pinned: boolean) => request<void>('PATCH', `/api/v1/announcements/${encodeURIComponent(id)}`, { pinned }),
+  remove: (id: string) => request<void>('DELETE', `/api/v1/announcements/${encodeURIComponent(id)}`),
+};
+
 export const tasks = {
   list: (orgId: string, view: string, status: string) => request<Task[]>('GET', `/api/v1/tasks?orgId=${encodeURIComponent(orgId)}&view=${view}&status=${status}`),
   get: (id: string) => request<Task>('GET', `/api/v1/tasks/${encodeURIComponent(id)}`),
@@ -634,7 +677,7 @@ export const drive = {
   links: (id: string) => request<{ id: string; createdBy: string; createdAt: number; expiresAt: number; active: boolean; downloads: number }[]>('GET', `/api/v1/files/${encodeURIComponent(id)}/links`),
   createLink: (id: string, expiresInDays: number) => request<{ id: string; path: string; url?: string; expiresAt: number }>('POST', `/api/v1/files/${encodeURIComponent(id)}/links`, { expiresInDays }),
   revokeLink: (id: string, lid: string) => request<null>('DELETE', `/api/v1/files/${encodeURIComponent(id)}/links/${encodeURIComponent(lid)}`),
-  departments: (orgId: string) => request<{ id: string; name: string }[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`),
+  departments: (orgId: string) => request<{ id: string; name: string; parentId?: string | null }[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`),
   async upload(query: string, file: File): Promise<FileInfo> {
     const form = new FormData();
     form.append('file', file, file.name);

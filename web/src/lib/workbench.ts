@@ -1,4 +1,4 @@
-import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
+import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Megaphone, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
 
 /** One app on the DingTalk-style workbench — the same list as the Android app (app/lib/ui/workbench_items.dart). */
 export interface WorkbenchItem {
@@ -20,6 +20,7 @@ export function isAdmin(role: string): boolean {
 /** superadmin adds the web-only ผู้ดูแลระบบ tile (not in the Android app). */
 export function workbenchItems(admin: boolean, superadmin = false): WorkbenchItem[] {
   const items: WorkbenchItem[] = [
+    { label: 'ประกาศ', path: '/announcements', section: OFFICE, color: '#E11D48', icon: Megaphone },
     { label: 'อนุมัติ', path: '/approvals', section: OFFICE, color: '#F59E0B', icon: ClipboardCheck },
     { label: 'ลงเวลา', path: '/attendance', section: OFFICE, color: '#10B981', icon: Clock },
     { label: 'งาน', path: '/tasks', section: OFFICE, color: '#3B82F6', icon: CircleCheck },

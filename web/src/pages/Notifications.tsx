@@ -39,6 +39,7 @@ export function NotificationBell() {
     else if (d.meetingId) navigate(`/meetings/${d.meetingId}`);
     else if (d.approvalId) navigate(`/approvals/${d.approvalId}`);
     else if (d.taskId) navigate(`/tasks?open=${d.taskId}`);
+    else if (d.announcementId) navigate(`/announcements?open=${d.announcementId}`);
     else if (d.docId) navigate(`/docs/${d.docId}`);
   }
 

@@ -2,7 +2,7 @@
 export const TABS = [
   { label: 'แชต', path: '/chats', owns: ['/chats'] },
   { label: 'เอกสาร', path: '/docs', owns: ['/docs', '/drive', '/wiki'] },
-  { label: 'พื้นที่ทำงาน', path: '/work', owns: ['/work', '/approvals', '/attendance', '/tasks', '/forms', '/meetings', '/org'] },
+  { label: 'พื้นที่ทำงาน', path: '/work', owns: ['/work', '/announcements', '/approvals', '/attendance', '/tasks', '/forms', '/meetings', '/org', '/admin'] },
   { label: 'รายชื่อ', path: '/contacts', owns: ['/contacts'] },
   { label: 'ฉัน', path: '/me', owns: ['/me'] },
 ] as const;

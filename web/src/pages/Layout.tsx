@@ -10,6 +10,7 @@ import {
   Folder,
   LayoutGrid,
   LogOut,
+  Megaphone,
   MessageCircle,
   ShieldCheck,
   User,
@@ -23,6 +24,7 @@ import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
 import { useMobile } from '../lib/useMobile';
+import { AnnouncementPopup } from './AnnouncementPopup';
 import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
 
@@ -41,6 +43,7 @@ const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: Lu
     label: 'สื่อสาร',
     items: [
       { to: '/chats', label: 'แชต', icon: MessageCircle },
+      { to: '/announcements', label: 'ประกาศ', icon: Megaphone },
       { to: '/contacts', label: 'รายชื่อ', icon: Users },
       { to: '/meetings', label: 'การประชุม', icon: Video },
     ],
@@ -282,6 +285,7 @@ export function Layout() {
         )}
       </main>
       {ready && mobile && !inChat && <TabBar pathname={pathname} />}
+      {ready && !embedded && org && pathname !== '/announcements' && <AnnouncementPopup key={org.id} orgId={org.id} />}
     </div>
   );
 }

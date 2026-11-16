@@ -205,10 +205,10 @@ function Accounts({ onShowLog }: { onShowLog: (u: AdminUser) => void }) {
                   <span className="acc-name">{u.displayName}</span>
                   <span className="muted small acc-meta">{[u.title, u.email].filter(Boolean).join(' · ') || '—'}</span>
                   <span className="acc-badges">
-                    <span className={u.disabled ? 'badge off' : 'badge ok'}>{u.disabled ? 'ระงับแล้ว' : 'ใช้งาน'}</span>
-                    {u.mustChangePassword && <span className="badge wait">รอเปลี่ยนรหัส</span>}
-                    {u.superadmin && <span className="badge brand">ผู้ดูแลระบบ</span>}
-                    {u.managed && <span className="badge">นำเข้าจาก HR</span>}
+                    <span className={u.disabled ? 'sbadge off' : 'sbadge ok'}>{u.disabled ? 'ระงับแล้ว' : 'ใช้งาน'}</span>
+                    {u.mustChangePassword && <span className="sbadge wait">รอเปลี่ยนรหัส</span>}
+                    {u.superadmin && <span className="sbadge brand">ผู้ดูแลระบบ</span>}
+                    {u.managed && <span className="sbadge">นำเข้าจาก HR</span>}
                   </span>
                 </span>
                 <span className="acc-actions">
