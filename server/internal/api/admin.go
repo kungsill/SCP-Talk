@@ -50,10 +50,24 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := `SELECT id, display_name, email, title, disabled, is_superadmin, managed_org_id IS NOT NULL, must_change_password, created_at FROM users`
 	var args []any
+	var where []string
 	if term := strings.TrimSpace(r.URL.Query().Get("q")); term != "" {
 		p := likePattern(term)
-		q += ` WHERE LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(email) LIKE ? ESCAPE '\' OR LOWER(title) LIKE ? ESCAPE '\'`
+		where = append(where, `(LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(email) LIKE ? ESCAPE '\' OR LOWER(title) LIKE ? ESCAPE '\')`)
 		args = append(args, p, p, p)
+	}
+	switch r.URL.Query().Get("status") {
+	case "active":
+		where = append(where, `disabled = FALSE`)
+	case "disabled":
+		where = append(where, `disabled = TRUE`)
+	case "mustChange":
+		where = append(where, `must_change_password = TRUE`)
+	case "superadmin":
+		where = append(where, `is_superadmin = TRUE`)
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	rows, err := s.DB.Query(r.Context(), q+` ORDER BY display_name LIMIT 500`, args...)
 	if err != nil {
@@ -71,6 +85,22 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, 200, out)
 	return rows.Err()
+}
+
+// adminSummary counts every account for the cards on top of the page.
+func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) error {
+	if err := s.requireSuperadmin(r); err != nil {
+		return err
+	}
+	var total, disabled, mustChange, supers int
+	if err := s.DB.QueryRow(r.Context(), `SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN disabled THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN must_change_password THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN is_superadmin THEN 1 ELSE 0 END), 0) FROM users`).Scan(&total, &disabled, &mustChange, &supers); err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]int{"total": total, "active": total - disabled, "disabled": disabled, "mustChange": mustChange, "superadmins": supers})
+	return nil
 }
 
 // target loads the account an admin action applies to; never the caller.

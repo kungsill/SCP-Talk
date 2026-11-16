@@ -129,6 +129,33 @@ func TestSuperadmin(t *testing.T) {
 		}
 	})
 
+	t.Run("summary counts and status filters", func(t *testing.T) {
+		boss.call("POST", "/api/v1/admin/users/"+plain.id()+"/disable", nil, nil)
+		defer boss.call("POST", "/api/v1/admin/users/"+plain.id()+"/enable", nil, nil)
+		var sum map[string]float64
+		if st := boss.call("GET", "/api/v1/admin/summary", nil, &sum); st != 200 {
+			t.Fatalf("summary: %d", st)
+		}
+		var all []map[string]any
+		boss.call("GET", "/api/v1/admin/users", nil, &all)
+		if int(sum["total"]) != len(all) || sum["disabled"] != 1 || sum["superadmins"] != 1 || sum["active"] != sum["total"]-1 || sum["mustChange"] < 1 {
+			t.Fatalf("summary %v for %d accounts", sum, len(all))
+		}
+		var off []map[string]any
+		boss.call("GET", "/api/v1/admin/users?status=disabled", nil, &off)
+		if len(off) != 1 || off[0]["id"] != plain.id() {
+			t.Fatalf("disabled filter: %v", off)
+		}
+		var waiting []map[string]any
+		boss.call("GET", "/api/v1/admin/users?status=mustChange", nil, &waiting)
+		if len(waiting) != int(sum["mustChange"]) {
+			t.Fatalf("mustChange filter: %d vs %v", len(waiting), sum["mustChange"])
+		}
+		if st := plain.call("GET", "/api/v1/admin/summary", nil, nil); st != 401 && st != 403 {
+			t.Fatalf("summary for others: %d", st)
+		}
+	})
+
 	t.Run("audit log shows who did what to whom", func(t *testing.T) {
 		var log []map[string]any
 		if st := boss.call("GET", "/api/v1/admin/audit?user="+nurse.id()+"&action=admin.", nil, &log); st != 200 {

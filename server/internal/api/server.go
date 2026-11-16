@@ -368,6 +368,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("DELETE /api/v1/orgs/{id}/members/{uid}", s.removeMember)
 		private("POST /api/v1/orgs/{id}/members/{uid}/reset-password", s.resetStaffPassword)
 		private("GET /api/v1/admin/users", s.adminUsers)
+		private("GET /api/v1/admin/summary", s.adminSummary)
 		private("POST /api/v1/admin/users/{id}/reset-password", s.adminResetPassword)
 		private("POST /api/v1/admin/users/{id}/disable", s.adminSetDisabled(true))
 		private("POST /api/v1/admin/users/{id}/enable", s.adminSetDisabled(false))
