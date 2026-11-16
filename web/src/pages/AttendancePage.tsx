@@ -4,6 +4,8 @@ import { attendance, errorMessage, type AttendanceSettings, type AttendanceSumma
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { saveBlob } from '../lib/download';
+import { areaM2, perimeterM, selfIntersects, type LatLng } from '../lib/geo';
+import { AreaMap } from './AreaMap';
 
 const statusLabel: Record<DayStatus['status'], string> = {
   on_time: 'ตรงเวลา',
@@ -324,6 +326,7 @@ function Settings({ orgId }: { orgId: string }) {
   const [nets, setNets] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [focus, setFocus] = useState<LatLng | null>(null);
   useEffect(() => {
     attendance
       .settings(orgId)
@@ -351,7 +354,9 @@ function Settings({ orgId }: { orgId: string }) {
   async function here() {
     try {
       const p = await position();
-      if (s) setS({ ...s, officeLat: Number(p.lat.toFixed(6)), officeLng: Number(p.lng.toFixed(6)), officeRadiusM: s.officeRadiusM || 200 });
+      const ll: LatLng = [Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))];
+      setFocus(ll);
+      if (s?.areaMode === 'circle') setS({ ...s, officeLat: ll[0], officeLng: ll[1], officeRadiusM: s.officeRadiusM || 200 });
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -394,16 +399,83 @@ function Settings({ orgId }: { orgId: string }) {
         <input value={nets} placeholder="เช่น 203.0.113.10, 10.0.0.0/16" onChange={(e) => setNets(e.target.value)} />
       </label>
       <fieldset>
-        <legend>ตำแหน่งที่ทำงาน (ไม่บังคับ)</legend>
-        <div className="row-form wrap">
-          <input aria-label="ละติจูด" placeholder="ละติจูด" value={s.officeLat ?? ''} onChange={(e) => setS({ ...s, officeLat: e.target.value === '' ? null : Number(e.target.value) })} />
-          <input aria-label="ลองจิจูด" placeholder="ลองจิจูด" value={s.officeLng ?? ''} onChange={(e) => setS({ ...s, officeLng: e.target.value === '' ? null : Number(e.target.value) })} />
-          <input aria-label="รัศมี (เมตร)" type="number" min={0} placeholder="รัศมี (ม.)" value={s.officeRadiusM} onChange={(e) => setS({ ...s, officeRadiusM: Number(e.target.value) })} />
-          <button type="button" className="btn small" onClick={here}>
-            ใช้ตำแหน่งปัจจุบัน
-          </button>
+        <legend>พื้นที่ลงเวลา</legend>
+        <div className="area-modes" role="radiogroup" aria-label="รูปแบบพื้นที่ลงเวลา">
+          {(
+            [
+              ['none', 'ไม่จำกัด'],
+              ['circle', 'วงกลม (จุดกลาง + รัศมี)'],
+              ['polygon', 'ขอบเขต (วาดบนแผนที่)'],
+            ] as const
+          ).map(([mode, label]) => (
+            <label key={mode} className="check">
+              <input type="radio" name="areaMode" checked={s.areaMode === mode} onChange={() => setS({ ...s, areaMode: mode })} />
+              {label}
+            </label>
+          ))}
         </div>
-        <p className="muted small">ตำแหน่งจากเบราว์เซอร์ปลอมได้ ควรใช้ร่วมกับการจำกัดเครือข่าย</p>
+        {s.areaMode === 'circle' && (
+          <div className="grid3">
+            <label>
+              ละติจูด
+              <input inputMode="decimal" value={s.officeLat ?? ''} onChange={(e) => setS({ ...s, officeLat: e.target.value === '' ? null : Number(e.target.value) })} />
+            </label>
+            <label>
+              ลองจิจูด
+              <input inputMode="decimal" value={s.officeLng ?? ''} onChange={(e) => setS({ ...s, officeLng: e.target.value === '' ? null : Number(e.target.value) })} />
+            </label>
+            <label>
+              รัศมี (ม.)
+              <input type="number" min={0} max={50000} value={s.officeRadiusM} onChange={(e) => setS({ ...s, officeRadiusM: Number(e.target.value) })} />
+            </label>
+          </div>
+        )}
+        {s.areaMode === 'polygon' && (
+          <label>
+            ระยะเผื่อ GPS (ม.) — อยู่นอกเส้นไม่เกินระยะนี้ยังลงเวลาได้
+            <input type="number" min={0} max={200} value={s.areaMarginM} onChange={(e) => setS({ ...s, areaMarginM: Number(e.target.value) })} />
+          </label>
+        )}
+        {s.areaMode !== 'none' && (
+          <>
+            <AreaMap
+              mode={s.areaMode}
+              polygon={s.areaPolygon}
+              center={s.officeLat != null && s.officeLng != null ? [s.officeLat, s.officeLng] : null}
+              radiusM={s.officeRadiusM}
+              editable
+              focus={focus}
+              onChange={(poly) => setS({ ...s, areaPolygon: poly })}
+              onCenter={(c) => setS({ ...s, officeLat: c[0], officeLng: c[1], officeRadiusM: s.officeRadiusM || 200 })}
+            />
+            <div className="row-form wrap">
+              <button type="button" className="btn small" onClick={here}>
+                ใช้ตำแหน่งปัจจุบัน
+              </button>
+              {s.areaMode === 'polygon' && (
+                <>
+                  <button type="button" className="btn small" disabled={s.areaPolygon.length === 0} onClick={() => setS({ ...s, areaPolygon: s.areaPolygon.slice(0, -1) })}>
+                    ลบจุดล่าสุด
+                  </button>
+                  <button type="button" className="btn small" disabled={s.areaPolygon.length === 0} onClick={() => setS({ ...s, areaPolygon: [] })}>
+                    ล้าง
+                  </button>
+                </>
+              )}
+            </div>
+            {s.areaMode === 'polygon' && (
+              <p className="muted small" data-testid="area-size">
+                {s.areaPolygon.length} จุด · พื้นที่ {Math.round(areaM2(s.areaPolygon)).toLocaleString('th-TH')} ตร.ม. · เส้นรอบ{' '}
+                {Math.round(perimeterM(s.areaPolygon)).toLocaleString('th-TH')} ม.
+                {s.areaPolygon.length < 3 && ' — คลิกบนแผนที่เพื่อเพิ่มจุดอย่างน้อย 3 จุด'}
+                {selfIntersects(s.areaPolygon) && ' — เส้นตัดกันเอง กรุณาลากจุดใหม่'}
+              </p>
+            )}
+            <p className="muted small">
+              {s.areaMode === 'polygon' ? 'คลิกเพิ่มจุดตามแนวรั้ว ลากจุดเพื่อปรับ' : 'คลิกบนแผนที่เพื่อย้ายจุดกลาง'} · ตำแหน่งจากมือถือปลอมได้ ควรใช้ร่วมกับการจำกัดเครือข่าย
+            </p>
+          </>
+        )}
       </fieldset>
       {error && <p className="error">{error}</p>}
       {msg && <p className="notice">{msg}</p>}

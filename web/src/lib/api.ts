@@ -440,6 +440,10 @@ export interface AttendanceSettings {
   officeLat: number | null;
   officeLng: number | null;
   officeRadiusM: number;
+  /** none, circle (office point + radius) or polygon (a boundary drawn by HRD). */
+  areaMode: 'none' | 'circle' | 'polygon';
+  areaPolygon: [number, number][]; // [lat, lng]
+  areaMarginM: number;
 }
 
 export interface DayStatus {

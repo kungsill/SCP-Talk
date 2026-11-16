@@ -99,6 +99,7 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 
 .form { display: grid; gap: 0.9rem; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
 .pick { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; display: grid; gap: 0.15rem; }
 .check { display: flex; align-items: center; gap: 0.6rem; font-weight: 400; padding: 0.3rem 0.2rem; cursor: pointer; }
 .check input { width: auto; }
@@ -129,7 +130,7 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .lk-prejoin .lk-username-container input[type='text'] { display: none; }
 
 @media (max-width: 600px) {
-  .grid2 { grid-template-columns: 1fr; }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
   .row { flex-wrap: wrap; }
   .row-main { flex-basis: 100%; }
   .topbar .user { display: none; }
@@ -401,3 +402,13 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .preview-frame { width: 100%; height: 65vh; border: 0; }
 .dialog:has(.preview-frame) { width: min(900px, 100%); }
 @media (max-width: 700px) { .drive-row { grid-template-columns: 1fr; gap: 0.2rem; } .drive-actions { justify-content: flex-start; } }
+
+/* Clock-in area map */
+.area-map { height: 380px; width: 100%; border-radius: 12px; border: 1px solid var(--border); z-index: 0; }
+.area-map.small { height: 200px; }
+.area-vertex { background: #fff; border: 3px solid #2563eb; border-radius: 50%; box-sizing: border-box; cursor: grab; }
+.area-modes { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.area-status { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.8rem; border-radius: 10px; font-weight: 600; }
+.area-status.inside, .area-status.free { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }
+.area-status.outside { background: color-mix(in srgb, #dc2626 12%, transparent); color: #b91c1c; }
+.area-status.waiting { background: var(--surface-2, rgba(127,127,127,.12)); color: var(--muted); }

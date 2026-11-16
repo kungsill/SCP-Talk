@@ -41,6 +41,7 @@ test('clock in/out inside the office area, correction through approval, monthly 
 
   // Admin sets the office location from the browser and a 200 m radius.
   const h = await open(browser, head, '/attendance?tab=settings', OFFICE);
+  await h.getByLabel('วงกลม (จุดกลาง + รัศมี)').check();
   await h.getByRole('button', { name: 'ใช้ตำแหน่งปัจจุบัน' }).click();
   await expect(h.getByLabel('ละติจูด')).toHaveValue('13.759');
   await h.getByRole('button', { name: 'บันทึก' }).click();
