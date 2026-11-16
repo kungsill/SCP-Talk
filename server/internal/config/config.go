@@ -19,6 +19,7 @@ type Config struct {
 	AccessTTL        time.Duration
 	RefreshTTL       time.Duration
 	StorageDir       string
+	AppDir           string // Android release manifest + APK for in-app updates
 	MaxUploadBytes   int64
 	BlockedExts      map[string]bool
 	RegistrationMode string // open | invite | closed
@@ -87,6 +88,7 @@ func Load() (*Config, error) {
 		DBDriver:         strings.ToLower(env("SCP_DB_DRIVER", "sqlite")),
 		DatabaseURL:      env("SCP_DATABASE_URL", "./data/scptalk.db"),
 		StorageDir:       env("SCP_STORAGE_DIR", "./data/files"),
+		AppDir:           env("SCP_APP_DIR", "./data/app"),
 		RegistrationMode: strings.ToLower(env("SCP_REGISTRATION_MODE", "open")),
 		Role:             strings.ToLower(env("SCP_ROLE", "all")),
 		Broker:           strings.ToLower(env("SCP_BROKER", "auto")),

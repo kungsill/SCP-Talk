@@ -312,6 +312,8 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 	})
 
 	if s.Cfg.Role != "realtime" {
+		public("GET /api/v1/app/android", s.androidRelease)
+		public("GET /api/v1/app/android/apk", s.androidAPK)
 		public("POST /api/v1/auth/register", s.register)
 		public("POST /api/v1/auth/login", s.login)
 		public("POST /api/v1/auth/qr", s.createQRLogin)
