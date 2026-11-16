@@ -94,3 +94,18 @@ test('computer keeps the top menu and has no bottom tabs', async ({ browser, req
   await expect(p.locator('header.topbar')).toBeVisible();
   await expect(p.getByRole('navigation', { name: 'เมนูหลัก' })).toHaveCount(0);
 });
+
+test('can be added to the home screen like an app', async ({ page }) => {
+  await page.goto('/login');
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+  const r = await page.request.get(href!);
+  expect(r.headers()['content-type']).toContain('application/manifest+json');
+  const m = await r.json();
+  expect(m).toMatchObject({ name: 'SCP Talk', short_name: 'SCP Talk', start_url: '/chats', display: 'standalone', lang: 'th' });
+  expect(m.icons.map((i: { sizes: string }) => i.sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']));
+  for (const i of m.icons) expect((await page.request.get(i.src)).status()).toBe(200);
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  expect((await page.request.get(touch!)).status()).toBe(200);
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
+});

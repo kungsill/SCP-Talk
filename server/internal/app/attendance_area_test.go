@@ -95,3 +95,19 @@ func TestMapTilesAllowedByCSP(t *testing.T) {
 		t.Fatal(csp)
 	}
 }
+
+// The phone web app is added to the home screen from this manifest.
+func TestWebManifestServedAsManifest(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html>"), 0o644)
+	os.WriteFile(filepath.Join(dir, "manifest.webmanifest"), []byte(`{"name":"SCP Talk"}`), 0o644)
+	e := newEnv(t, func(c *config.Config) { c.WebDir = dir })
+	resp, err := http.Get(e.url + "/manifest.webmanifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); resp.StatusCode != 200 || ct != "application/manifest+json" {
+		t.Fatal(resp.StatusCode, ct)
+	}
+}

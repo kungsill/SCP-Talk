@@ -56,6 +56,9 @@ func (s *Server) webHandler() http.Handler {
 		if strings.HasPrefix(p, "/assets/") {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable") // content-hashed names
 		}
+		if path.Ext(file) == ".webmanifest" {
+			h.Set("Content-Type", "application/manifest+json") // home-screen install
+		}
 		http.ServeFile(w, r, file)
 	})
 }
