@@ -12,7 +12,7 @@ import '../services/storage.dart';
 import '../services/push_service.dart';
 import '../services/web_bridge.dart';
 
-enum AppStatus { starting, loggedOut, locked, noOrg, ready }
+enum AppStatus { starting, loggedOut, locked, mustChangePassword, noOrg, ready }
 
 /// Top-level application state: session, organization, chat engine.
 class AppState extends ChangeNotifier {
@@ -130,6 +130,30 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _afterLogin() async {
+    // Imported staff set their own password before anything else; a restored
+    // session may only learn that from the server's refusal.
+    if (api.me?.mustChangePassword == true) return _needPasswordChange();
+    try {
+      await _openSession();
+    } on ApiException catch (e) {
+      if (e.code != 'password_change_required') rethrow;
+      _needPasswordChange();
+    }
+  }
+
+  void _needPasswordChange() {
+    status = AppStatus.mustChangePassword;
+    notifyListeners();
+  }
+
+  /// Replaces the temporary staff password, then opens the app.
+  Future<void> changeInitialPassword(String current, String next) async {
+    await api.changePassword(current, next);
+    await api.getMe();
+    await _afterLogin();
+  }
+
+  Future<void> _openSession() async {
     await push.bind(api);
     try {
       orgs = await api.orgs();

@@ -11,6 +11,7 @@ import 'package:scp_talk/ui/home_page.dart';
 import 'package:scp_talk/ui/workbench_page.dart';
 import 'package:scp_talk/ui/chat_page.dart';
 import 'package:scp_talk/ui/login_page.dart';
+import 'package:scp_talk/ui/forced_password_page.dart';
 import 'package:scp_talk/ui/message_search_page.dart';
 import 'package:scp_talk/ui/calendar_page.dart';
 import 'package:scp_talk/ui/security_page.dart';
@@ -159,6 +160,21 @@ class RejectedSessionApi extends FakeApi {
   Future<List<Org>> orgs() async => throw ApiException(401, 'unauthorized', 'กรุณาเข้าสู่ระบบ');
 }
 
+/// A restored session whose user still has the temporary staff password.
+class TempPasswordApi extends FakeApi {
+  @override
+  Future<bool> restore() async => true;
+  @override
+  Future<List<Org>> orgs() async => changed.isEmpty
+      ? throw ApiException(403, 'password_change_required', 'กรุณาเปลี่ยนรหัสผ่านก่อนใช้งาน')
+      : [];
+  final List<String> changed = [];
+  @override
+  Future<void> changePassword(String current, String next) async => changed.addAll([current, next]);
+  @override
+  Future<User> getMe() async => User(id: 'u', email: '', displayName: 'นางสมศรี ใจดี');
+}
+
 void main() {
   late AppState state;
   late FakeApi api;
@@ -220,6 +236,55 @@ void main() {
     rejected.close();
   });
 
+  testWidgets('login accepts a national ID or an email', (tester) async {
+    await show(tester, const LoginPage());
+    expect(find.text('เลขบัตรประชาชนหรืออีเมล'), findsOneWidget);
+    Future<String?> check(String v) async {
+      await tester.enterText(find.byKey(const Key('email')), v);
+      await tester.ensureVisible(find.byKey(const Key('submit')));
+      await tester.tap(find.byKey(const Key('submit')));
+      await tester.pumpAndSettle();
+      return find.text('เลขบัตรประชาชนหรืออีเมลไม่ถูกต้อง').evaluate().isEmpty ? null : 'bad';
+    }
+    expect(await check('1-1017-00230-70-1'), isNull);
+    expect(await check('nurse@hospital.go.th'), isNull);
+    expect(await check('12345'), 'bad');
+  });
+
+  test('a restored session on the temporary password opens the new-password page', () async {
+    final temp = TempPasswordApi();
+    state.api = temp;
+    await state.resumeSession();
+    expect(state.status, AppStatus.mustChangePassword);
+    temp.close();
+  });
+
+  testWidgets('the new-password page refuses the temporary password and then lets the user in', (tester) async {
+    final temp = TempPasswordApi();
+    state.api = temp;
+    await state.resumeSession();
+    await show(tester, const ForcedPasswordPage());
+    expect(find.text('ตั้งรหัสผ่านใหม่'), findsWidgets);
+    await tester.enterText(find.byKey(const Key('current-password')), 'Scp.temp@123');
+    await tester.enterText(find.byKey(const Key('new-password')), 'Scp.temp@123');
+    await tester.enterText(find.byKey(const Key('confirm-password')), 'Scp.temp@123');
+    await tester.tap(find.byKey(const Key('save-password')));
+    await tester.pumpAndSettle();
+    expect(find.text('รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเริ่มต้น'), findsOneWidget);
+    expect(temp.changed, isEmpty);
+    await tester.enterText(find.byKey(const Key('new-password')), 'MyOwn2569x');
+    await tester.enterText(find.byKey(const Key('confirm-password')), 'MyOwn2569x');
+    await tester.tap(find.byKey(const Key('save-password')));
+    await tester.pumpAndSettle();
+    expect(temp.changed, ['Scp.temp@123', 'MyOwn2569x']);
+    expect(state.status, AppStatus.noOrg);
+    // The app opened for real: stop its chat engine so no timers outlive the test.
+    await tester.runAsync(() async => state.engine?.stop());
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+    temp.close();
+  });
+
   testWidgets('chat list has the notifications bell', (tester) async {
     await show(tester, ChatListPage(onOpen: (_) {}));
     expect(find.byTooltip('แจ้งเตือน'), findsOneWidget);
@@ -233,7 +298,7 @@ void main() {
     await tester.tap(find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
     expect(find.text('กรุณาระบุที่อยู่เซิร์ฟเวอร์'), findsOneWidget);
-    expect(find.text('อีเมลไม่ถูกต้อง'), findsOneWidget);
+    expect(find.text('กรุณาระบุเลขบัตรประชาชนหรืออีเมล'), findsOneWidget);
     expect(find.text('กรุณาระบุรหัสผ่าน'), findsOneWidget);
   });
 

@@ -9,6 +9,7 @@ import 'state/app_state.dart';
 import 'ui/home_page.dart';
 import 'ui/login_page.dart';
 import 'ui/onboarding_page.dart';
+import 'ui/forced_password_page.dart';
 import 'ui/theme.dart';
 import 'ui/security_page.dart';
 
@@ -83,6 +84,7 @@ class _Root extends StatelessWidget {
       AppStatus.starting => const Scaffold(body: Center(child: CircularProgressIndicator())),
       AppStatus.loggedOut => const LoginPage(),
       AppStatus.locked => const DeviceUnlockPage(),
+      AppStatus.mustChangePassword => const ForcedPasswordPage(),
       AppStatus.noOrg => const OnboardingPage(),
       AppStatus.ready => const HomePage(),
     };

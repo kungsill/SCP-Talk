@@ -11,7 +11,9 @@ class User {
   final String phone;
   final String title;
   final bool online;
-  User({required this.id, required this.email, required this.displayName, this.phone = '', this.title = '', this.online = false});
+  /// Still on the temporary password from the staff import.
+  final bool mustChangePassword;
+  User({required this.id, required this.email, required this.displayName, this.phone = '', this.title = '', this.online = false, this.mustChangePassword = false});
   factory User.fromJson(Map<String, dynamic> j) => User(
         id: _str(j['id']),
         email: _str(j['email']),
@@ -19,8 +21,9 @@ class User {
         phone: _str(j['phone']),
         title: _str(j['title']),
         online: j['online'] == true,
+        mustChangePassword: j['mustChangePassword'] == true,
       );
-  Map<String, dynamic> toJson() => {'id': id, 'email': email, 'displayName': displayName, 'phone': phone, 'title': title};
+  Map<String, dynamic> toJson() => {'id': id, 'email': email, 'displayName': displayName, 'phone': phone, 'title': title, if (mustChangePassword) 'mustChangePassword': true};
 }
 
 class Org {

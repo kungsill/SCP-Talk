@@ -136,10 +136,14 @@ class _LoginPageState extends State<LoginPage> {
                   TextFormField(
                     key: const Key('email'),
                     controller: _email,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(labelText: 'อีเมล', prefixIcon: Icon(Icons.alternate_email)),
-                    validator: (v) => (v == null || !v.contains('@')) ? 'อีเมลไม่ถูกต้อง' : null,
+                    keyboardType: _register ? TextInputType.emailAddress : TextInputType.text,
+                    autocorrect: false,
+                    autofillHints: _register ? const [AutofillHints.email] : const [AutofillHints.username],
+                    decoration: InputDecoration(
+                      labelText: _register ? 'อีเมล' : 'เลขบัตรประชาชนหรืออีเมล',
+                      prefixIcon: Icon(_register ? Icons.alternate_email : Icons.badge_outlined),
+                    ),
+                    validator: (v) => _register ? ((v == null || !v.contains('@')) ? 'อีเมลไม่ถูกต้อง' : null) : loginIdProblem(v ?? ''),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -209,4 +213,13 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+}
+
+/// The login field takes an email or a 13-digit national ID (spaces and
+/// dashes allowed); null when it looks usable.
+String? loginIdProblem(String v) {
+  final t = v.trim();
+  if (t.isEmpty) return 'กรุณาระบุเลขบัตรประชาชนหรืออีเมล';
+  if (t.contains('@')) return null;
+  return RegExp(r'^\d{13}$').hasMatch(t.replaceAll(RegExp(r'[\s-]'), '')) ? null : 'เลขบัตรประชาชนหรืออีเมลไม่ถูกต้อง';
 }
