@@ -10,6 +10,7 @@
   --ok: #1d8a4e;
   --warn: #a46200;
   --radius: 10px;
+  --accent: #c2257a; /* the Android app's pink, for phone tabs */
   color-scheme: light;
   font-family: 'Segoe UI', 'Noto Sans Thai', 'Leelawadee UI', system-ui, sans-serif;
 }
@@ -24,6 +25,7 @@
     --danger: #ef6b62;
     --ok: #4cc283;
     --warn: #e0a23a;
+    --accent: #ff8cc6;
     color-scheme: dark;
   }
 }
@@ -412,3 +414,33 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .area-status.inside, .area-status.free { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }
 .area-status.outside { background: color-mix(in srgb, #dc2626 12%, transparent); color: #b91c1c; }
 .area-status.waiting { background: var(--surface-2, rgba(127,127,127,.12)); color: var(--muted); }
+
+/* ---- Phone shell: looks like the Android app (bottom tabs, workbench, Me) ---- */
+.shell.mobile { --tabbar-h: 60px; }
+.mtop {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 0.6rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) 16px 0.5rem; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.mtop-org { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell.mobile .content { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1.5rem); }
+.shell.mobile.in-chat .content { padding-bottom: 0.5rem; }
+.shell.mobile .chats { height: calc(100dvh - 52px - var(--tabbar-h) - env(safe-area-inset-bottom) - 2.5rem); }
+.shell.mobile.in-chat .chats { height: calc(100dvh - 1.75rem - env(safe-area-inset-top)); }
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.tabbar a { display: grid; place-items: center; align-content: center; gap: 2px; color: var(--muted); font-size: 0.72rem; }
+.tabbar a[aria-current='page'] { color: var(--accent); font-weight: 600; }
+.segments { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--surface); }
+.segments a { text-align: center; padding: 0.45rem 0.25rem; color: var(--text); font-size: 0.9rem; }
+.segments a + a { border-left: 1px solid var(--border); }
+.segments a[aria-current='page'] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 600; }
+.workbench h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem 0.5rem; }
+.tile { display: grid; justify-items: center; gap: 0.35rem; color: var(--text); font-size: 0.82rem; text-align: center; }
+.tile-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; }
+.me-card { display: flex; align-items: center; gap: 0.9rem; }
+.avatar { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.4rem; font-weight: 700; flex: none; }
+@media (min-width: 761px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }

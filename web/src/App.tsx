@@ -15,6 +15,8 @@ import { TasksPage } from './pages/TasksPage';
 import { DrivePage } from './pages/DrivePage';
 import { DocsPage, WikiSpacePage } from './pages/DocsPage';
 import { FormsPage, FormBuilderPage, FormDetailPage } from './pages/FormsPage';
+import { MePage } from './pages/MePage';
+import { WorkbenchPage } from './pages/WorkbenchPage';
 const DocEditorPage = lazy(() => import('./pages/DocEditorPage').then(m => ({default:m.DocEditorPage})));
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
@@ -74,6 +76,8 @@ export function App() {
         <Route path="/meetings/:id" element={<MeetingDetailPage />} />
         <Route path="/meetings/:id/edit" element={<MeetingFormPage />} />
         <Route path="/org" element={<OrgPage />} />
+        <Route path="/work" element={<WorkbenchPage />} />
+        <Route path="/me" element={<MePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

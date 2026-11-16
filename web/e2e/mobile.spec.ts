@@ -1,0 +1,96 @@
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+
+// On a phone the website looks like the Android app: bottom tabs, a
+// workbench of colored tiles, a Me page, and admin tiles only for admins.
+const PASSWORD = 'Passw0rd!web';
+const tag = Date.now().toString(36);
+const PHONE = { viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true };
+
+async function register(request: APIRequestContext, name: string) {
+  const email = `${name.toLowerCase()}-${tag}-${Math.random().toString(36).slice(2, 6)}@e2e.local`;
+  const b = await (await request.post('/api/v1/auth/register', { data: { email, password: PASSWORD, displayName: name, platform: 'e2e' } })).json();
+  return { email, name, token: b.accessToken as string };
+}
+type Account = Awaited<ReturnType<typeof register>>;
+const auth = (a: Account) => ({ Authorization: 'Bearer ' + a.token });
+
+async function open(browser: Browser, a: Account, size: object = PHONE): Promise<Page> {
+  const page = await (await browser.newContext(size)).newPage();
+  await page.goto('/login?next=' + encodeURIComponent('/chats'));
+  await page.getByLabel('อีเมล').fill(a.email);
+  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
+  await page.waitForURL('**/chats*');
+  return page;
+}
+
+async function fitsPhone(page: Page) {
+  const { sw, iw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  expect(sw).toBeLessThanOrEqual(iw);
+}
+
+test('phone web: Android-style tabs, workbench by role, docs segments, Me page', async ({ browser, request }) => {
+  const head = await register(request, 'Head');
+  const nurse = await register(request, 'Nurse');
+  const org = await (await request.post('/api/v1/orgs', { headers: auth(head), data: { name: 'มือถือ ' + tag } })).json();
+  await request.post('/api/v1/orgs/join', { headers: auth(nurse), data: { inviteCode: org.inviteCode } });
+
+  const n = await open(browser, nurse);
+  const tabs = n.getByRole('navigation', { name: 'เมนูหลัก' });
+  await expect(tabs.getByRole('link')).toHaveText(['แชต', 'เอกสาร', 'พื้นที่ทำงาน', 'รายชื่อ', 'ฉัน']);
+  await expect(n.locator('header.topbar')).toHaveCount(0);
+  await fitsPhone(n);
+
+  await tabs.getByRole('link', { name: 'พื้นที่ทำงาน' }).click();
+  await expect(n).toHaveURL(/\/work$/);
+  for (const label of ['อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้']) {
+    await expect(n.locator('.tile', { hasText: label }).first()).toBeVisible();
+  }
+  await expect(n.locator('.tile', { hasText: 'องค์กร' })).toHaveCount(0);
+  await fitsPhone(n);
+  await n.locator('.tile', { hasText: 'ลงเวลา' }).click();
+  await expect(n).toHaveURL(/\/attendance$/);
+  await expect(tabs.getByRole('link', { name: 'พื้นที่ทำงาน' })).toHaveAttribute('aria-current', 'page');
+
+  await tabs.getByRole('link', { name: 'เอกสาร' }).click();
+  const seg = n.getByRole('navigation', { name: 'ประเภทเอกสาร' });
+  await expect(seg.getByRole('link')).toHaveText(['เอกสาร', 'ไฟล์', 'คลังความรู้']);
+  await seg.getByRole('link', { name: 'ไฟล์' }).click();
+  await expect(n).toHaveURL(/\/drive$/);
+  await expect(tabs.getByRole('link', { name: 'เอกสาร' })).toHaveAttribute('aria-current', 'page');
+  await fitsPhone(n);
+
+  await tabs.getByRole('link', { name: 'รายชื่อ' }).click();
+  await expect(n).toHaveURL(/\/contacts$/);
+  await fitsPhone(n);
+
+  await tabs.getByRole('link', { name: 'ฉัน' }).click();
+  await expect(n.getByText('Nurse', { exact: true })).toBeVisible();
+  await expect(n.getByText(nurse.email)).toBeVisible();
+  await expect(n.locator('main').getByText('มือถือ ' + tag)).toBeVisible();
+  await expect(n.getByText('สมาชิก', { exact: true })).toBeVisible();
+  await expect(n.getByText('เพิ่มลงหน้าจอโฮม')).toBeVisible();
+  await fitsPhone(n);
+
+  // The last item of a long page is not hidden behind the tab bar.
+  const bar = await tabs.boundingBox();
+  await n.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const logout = await n.getByRole('button', { name: 'ออกจากระบบ' }).boundingBox();
+  expect(logout!.y + logout!.height).toBeLessThanOrEqual(bar!.y);
+  await n.getByRole('button', { name: 'ออกจากระบบ' }).click();
+  await n.waitForURL('**/login*');
+
+  const h = await open(browser, head);
+  await h.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('link', { name: 'พื้นที่ทำงาน' }).click();
+  await expect(h.locator('.tile', { hasText: 'องค์กร' })).toBeVisible();
+  await h.getByRole('navigation', { name: 'เมนูหลัก' }).getByRole('link', { name: 'ฉัน' }).click();
+  await expect(h.getByText('เจ้าของ', { exact: true })).toBeVisible();
+});
+
+test('computer keeps the top menu and has no bottom tabs', async ({ browser, request }) => {
+  const a = await register(request, 'Desk');
+  await request.post('/api/v1/orgs', { headers: auth(a), data: { name: 'จอใหญ่ ' + tag } });
+  const p = await open(browser, a, { viewport: { width: 1280, height: 800 } });
+  await expect(p.locator('header.topbar')).toBeVisible();
+  await expect(p.getByRole('navigation', { name: 'เมนูหลัก' })).toHaveCount(0);
+});

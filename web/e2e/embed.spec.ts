@@ -64,10 +64,11 @@ test('app workbench pages open embedded: no website top bar, same org, phone wid
     await page.goto(path); // later loads in the same tab stay embedded
     await expect(page.locator('main.content')).toBeVisible();
     await expect(page.locator('header.topbar')).toHaveCount(0);
+    await expect(page.locator('.tabbar, .mtop')).toHaveCount(0); // the app has its own tabs
     await fitsPhone(page);
   }
 
-  // A normal browser tab still gets the full website.
+  // A normal phone browser tab gets the website's own phone shell.
   const normal = await (
     await page
       .context()
@@ -82,5 +83,5 @@ test('app workbench pages open embedded: no website top bar, same org, phone wid
   ).json();
   await normal.goto(h2.url ?? h2.path);
   await normal.waitForURL('**/tasks*');
-  await expect(normal.locator('header.topbar')).toBeVisible();
+  await expect(normal.getByRole('navigation', { name: 'เมนูหลัก' })).toBeVisible();
 });

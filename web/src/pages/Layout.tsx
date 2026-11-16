@@ -1,13 +1,51 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { FileText, LayoutGrid, MessageCircle, User, Users, type LucideIcon } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, errorMessage, logout, type Org } from '../lib/api';
 import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
+import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
+import { useMobile } from '../lib/useMobile';
 import { NotificationBell } from './Notifications';
 
 export interface OrgContext {
   orgs: Org[];
   org: Org | null;
+  pick: (id: string) => void;
+  signOut: () => void;
+}
+
+const TAB_ICONS: Record<string, LucideIcon> = { '/chats': MessageCircle, '/docs': FileText, '/work': LayoutGrid, '/contacts': Users, '/me': User };
+
+/** Android-style bottom tabs for phones. */
+function TabBar({ pathname }: { pathname: string }) {
+  const active = activeTab(pathname);
+  return (
+    <nav className="tabbar" aria-label="เมนูหลัก">
+      {TABS.map((t) => {
+        const Icon = TAB_ICONS[t.path];
+        return (
+          <Link key={t.path} to={t.path} aria-current={active === t.path ? 'page' : undefined}>
+            <Icon size={22} aria-hidden />
+            <span>{t.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** เอกสาร | ไฟล์ | คลังความรู้: the docs tab's segmented button, as in the Android app. */
+function DocSegments({ pathname }: { pathname: string }) {
+  return (
+    <nav className="segments" aria-label="ประเภทเอกสาร">
+      {DOC_SEGMENTS.map((d) => (
+        <Link key={d.path} to={d.path} aria-current={pathname === d.path ? 'page' : undefined}>
+          {d.label}
+        </Link>
+      ))}
+    </nav>
+  );
 }
 
 export function useOrg(): OrgContext {
@@ -82,6 +120,9 @@ export function Layout() {
   const navigate = useNavigate();
   // Runs before orgId's initializer so an org chosen in the app wins.
   const [embedded] = useState(() => initEmbed(location.search, tabStore(), (id) => prefs.set('org', id)));
+  const { pathname } = useLocation();
+  const mobile = useMobile() && !embedded;
+  const inChat = pathname.startsWith('/chats/');
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [orgId, setOrgId] = useState<string | null>(prefs.get('org'));
   const [error, setError] = useState('');
@@ -105,9 +146,21 @@ export function Layout() {
     navigate('/login', { replace: true });
   }
 
+  const ready = !!orgs && orgs.length > 0;
+  const shellClass = embedded ? 'shell embedded' : mobile ? 'shell mobile' + (inChat ? ' in-chat' : '') : 'shell';
   return (
-    <div className={embedded ? 'shell embedded' : 'shell'}>
-      {!embedded && (
+    <div className={shellClass}>
+      {mobile && !inChat && (
+        <header className="mtop">
+          <span className="logo" aria-hidden>
+            S
+          </span>
+          <span className="mtop-org">{org?.name ?? 'SCP Talk'}</span>
+          <span className="spacer" />
+          {ready && <NotificationBell />}
+        </header>
+      )}
+      {!embedded && !mobile && (
         <header className="topbar">
           <Link to="/meetings" className="brand">
             <span className="logo" aria-hidden>
@@ -142,9 +195,9 @@ export function Layout() {
           )}
           <span className="spacer" />
           {orgs && orgs.length > 0 && <NotificationBell />}
-          <span className="user" title={user?.email}>
+          <Link to="/me" className="user" title={user?.email}>
             {user?.displayName}
-          </span>
+          </Link>
           <button className="btn ghost" onClick={signOut}>
             ออกจากระบบ
           </button>
@@ -166,8 +219,10 @@ export function Layout() {
             }}
           />
         )}
-        {orgs && orgs.length > 0 && <Outlet context={{ orgs, org } satisfies OrgContext} />}
+        {ready && mobile && DOC_SEGMENTS.some((d) => d.path === pathname) && <DocSegments pathname={pathname} />}
+        {ready && <Outlet context={{ orgs, org, pick, signOut } satisfies OrgContext} />}
       </main>
+      {ready && mobile && !inChat && <TabBar pathname={pathname} />}
     </div>
   );
 }
