@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CalendarClock, Check, ListChecks, MessageSquare, Plus, Search, SendHorizontal, UserRound, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { api, errorMessage, tasks, type Member, type Task, type TaskPriority, type TaskStatus } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
+import { dueLabel, groupTasks, taskCounts } from '../lib/taskview';
 import { formatDate, formatTime, fromLocalInput, toLocalInput } from '../lib/time';
 import { useOrg } from './Layout';
+import { Loading } from './Loading';
 
 export const statusText: Record<TaskStatus, string> = { todo: 'ต้องทำ', doing: 'กำลังทำ', done: 'เสร็จแล้ว', cancelled: 'ยกเลิก' };
 const statusChip: Record<TaskStatus, string> = { todo: 'pending', doing: 'soon', done: 'accepted', cancelled: 'ended' };
@@ -105,26 +108,39 @@ export function TaskForm({
   );
 }
 
+type Quick = 'all' | 'todo' | 'doing' | 'overdue';
+
 export function TasksPage() {
   const { org } = useOrg();
+  const { user } = useSession();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') ?? 'assigned';
   const status = params.get('status') ?? 'open';
   const openId = params.get('open');
   const [list, setList] = useState<Task[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [quick, setQuick] = useState<Quick>('all');
+  const [q, setQ] = useState('');
   const [error, setError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
   const admin = org && (org.myRole === 'owner' || org.myRole === 'admin');
 
   const load = useCallback(() => {
     if (org)
       tasks
         .list(org.id, view, status)
-        .then(setList)
+        .then((l) => {
+          setList(l);
+          setNow(Date.now());
+        })
         .catch((e) => setError(errorMessage(e)));
   }, [org, view, status]);
   useEffect(load, [load]);
   useEffect(() => subscribe((ev) => ev.type === 'task.updated' && load()), [load]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
   const set = (k: string, v: string | null) => {
     const p = new URLSearchParams(params);
     if (v === null) p.delete(k);
@@ -132,55 +148,158 @@ export function TasksPage() {
     setParams(p);
   };
 
+  async function toggleDone(t: Task) {
+    setError('');
+    try {
+      await tasks.update(t.id, { status: t.status === 'done' ? 'todo' : 'done' });
+      load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   if (!org) return null;
+  const counts = taskCounts(list ?? []);
+  const term = q.trim().toLowerCase();
+  const shown = (list ?? []).filter(
+    (t) =>
+      (quick === 'all' || (quick === 'overdue' ? t.overdue : t.status === quick)) &&
+      (!term || t.title.toLowerCase().includes(term) || t.assigneeName.toLowerCase().includes(term) || t.creatorName.toLowerCase().includes(term)),
+  );
+  const groups = status === 'open' ? groupTasks(shown, now) : [{ key: 'none', label: '', items: shown }];
+  const quickItems: { key: Quick; label: string; n: number; tone: string }[] = [
+    { key: 'all', label: 'ทั้งหมด', n: counts.all, tone: 'brand' },
+    { key: 'todo', label: 'ต้องทำ', n: counts.todo, tone: '' },
+    { key: 'doing', label: 'กำลังทำ', n: counts.doing, tone: 'wait' },
+    { key: 'overdue', label: 'เลยกำหนด', n: counts.overdue, tone: 'off' },
+  ];
+
   return (
     <>
       <div className="page-head">
-        <h1>งาน</h1>
+        <div>
+          <h1>งาน</h1>
+          <p className="muted small">ติดตามงานที่ได้รับมอบหมาย และงานที่คุณสั่ง</p>
+        </div>
         <button className="btn primary" onClick={() => setCreating(true)}>
-          + งานใหม่
+          <Plus size={18} aria-hidden />
+          งานใหม่
         </button>
       </div>
-      <div className="tabs-row" role="tablist">
-        {[
-          ['assigned', 'มอบให้ฉัน'],
-          ['created', 'ที่ฉันสั่ง'],
-          ...(admin ? [['all', 'ทั้งองค์กร']] : []),
-        ].map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'active' : ''} onClick={() => set('view', k)}>
-            {label}
-          </button>
-        ))}
-        <span className="spacer" />
+      <div className="task-toolbar">
+        <div className="seg" role="tablist">
+          {[
+            ['assigned', 'มอบให้ฉัน'],
+            ['created', 'ที่ฉันสั่ง'],
+            ...(admin ? [['all', 'ทั้งองค์กร']] : []),
+          ].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'active' : ''} onClick={() => set('view', k)}>
+              {label}
+            </button>
+          ))}
+        </div>
         <select aria-label="สถานะงาน" value={status} onChange={(e) => set('status', e.target.value)}>
           <option value="open">ยังไม่เสร็จ</option>
           <option value="closed">เสร็จ/ยกเลิก</option>
           <option value="">ทั้งหมด</option>
         </select>
       </div>
-      {error && <p className="error">{error}</p>}
-      {list && list.length === 0 && <div className="card empty muted">ไม่มีงาน</div>}
-      <ul className="list">
-        {list?.map((t) => (
-          <li key={t.id} className={'card row task-row' + (t.overdue ? ' overdue' : '')}>
-            <button className="row-main link-like" onClick={() => set('open', t.id)}>
-              <span className="row-title">
-                {t.priority !== 'normal' && <span className={'prio ' + t.priority}>{priorityText[t.priority]}</span>} {t.title}
-              </span>
-              <span className="muted small">
-                {view === 'assigned' ? `จาก ${t.creatorName}` : `ถึง ${t.assigneeName}`}
-                {t.dueAt && ` · กำหนด ${formatDate(t.dueAt)} ${formatTime(t.dueAt)}`}
-                {t.overdue && ' · เลยกำหนด'}
-              </span>
+      {status === 'open' && list && list.length > 0 && (
+        <div className="pills" role="group" aria-label="กรองงาน">
+          {quickItems.map((x) => (
+            <button key={x.key} className={'pill count ' + x.tone + (quick === x.key ? ' on' : '')} aria-pressed={quick === x.key} onClick={() => setQuick(x.key)}>
+              {x.label}
+              <span className="pill-n">{x.n}</span>
             </button>
-            <span className={'chip ' + statusChip[t.status]}>{statusText[t.status]}</span>
-          </li>
+          ))}
+        </div>
+      )}
+      {list && list.length > 5 && (
+        <label className="search">
+          <span className="sr-only">ค้นหางาน</span>
+          <Search size={18} aria-hidden />
+          <input type="search" aria-label="ค้นหางาน" placeholder="ค้นหาชื่องานหรือชื่อคน" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+      )}
+      {error && <p className="error">{error}</p>}
+      {!list && !error && <Loading />}
+      {list && shown.length === 0 && (
+        <div className="empty-state card">
+          <ListChecks size={40} aria-hidden />
+          <p>{list.length === 0 ? (status === 'open' ? 'ไม่มีงานค้าง เยี่ยมมาก!' : 'ไม่มีงาน') : 'ไม่พบงานที่ตรงกับตัวกรอง'}</p>
+          {list.length === 0 && status === 'open' && (
+            <button className="btn" onClick={() => setCreating(true)}>
+              <Plus size={16} aria-hidden />
+              สร้างงานใหม่
+            </button>
+          )}
+        </div>
+      )}
+      {groups
+        .filter((g) => g.items.length > 0)
+        .map((g) => (
+          <section key={g.key} className="task-group">
+            {g.label && (
+              <h3 className={'task-group-title ' + g.key}>
+                {g.label} <span className="muted">{g.items.length}</span>
+              </h3>
+            )}
+            <ul className="task-list card">
+              {g.items.map((t) => {
+                const mine = t.assigneeId === user?.id || t.creatorId === user?.id || admin;
+                const closed = t.status === 'done' || t.status === 'cancelled';
+                return (
+                  <li key={t.id} className={'task-row' + (t.overdue ? ' overdue' : '') + (closed ? ' closed' : '') + ' prio-' + t.priority}>
+                    {mine && t.status !== 'cancelled' ? (
+                      <button
+                        className={'task-check' + (t.status === 'done' ? ' on' : '')}
+                        aria-label={(t.status === 'done' ? 'เปิดงานอีกครั้ง: ' : 'ทำเครื่องหมายว่าเสร็จ: ') + t.title}
+                        onClick={() => toggleDone(t)}
+                      >
+                        <Check size={14} aria-hidden />
+                      </button>
+                    ) : (
+                      <span className="task-check ghost" aria-hidden />
+                    )}
+                    <button className="row-main link-like" onClick={() => set('open', t.id)}>
+                      <span className="row-title">
+                        {t.priority !== 'normal' && <span className={'prio ' + t.priority}>{priorityText[t.priority]}</span>} {t.title}
+                      </span>
+                      <span className="task-meta small">
+                        <span>
+                          <UserRound size={13} aria-hidden />
+                          {view === 'assigned' ? `จาก ${t.creatorName}` : `ถึง ${t.assigneeName}`}
+                        </span>
+                        {t.dueAt && (
+                          <span className={t.overdue ? 'due late' : 'due'}>
+                            <CalendarClock size={13} aria-hidden />
+                            {closed ? `${formatDate(t.dueAt)} ${formatTime(t.dueAt)}` : dueLabel(t.dueAt, now)}
+                          </span>
+                        )}
+                        {t.sourceConversationId && (
+                          <span>
+                            <MessageSquare size={13} aria-hidden />
+                            จากแชต
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <span className={'chip ' + statusChip[t.status]}>{statusText[t.status]}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ))}
-      </ul>
       {creating && (
         <div className="dialog-backdrop" onClick={() => setCreating(false)}>
           <div className="dialog card" role="dialog" aria-label="งานใหม่" onClick={(e) => e.stopPropagation()}>
-            <h2>งานใหม่</h2>
+            <header>
+              <h2>งานใหม่</h2>
+              <button className="btn ghost small" onClick={() => setCreating(false)} aria-label="ปิด">
+                <X size={18} aria-hidden />
+              </button>
+            </header>
             <TaskForm
               orgId={org.id}
               onCancel={() => setCreating(false)}
@@ -228,9 +347,17 @@ function TaskDetail({ id, onClose, onChanged }: { id: string; onClose: () => voi
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog card task-detail" role="dialog" aria-label="รายละเอียดงาน" onClick={(e) => e.stopPropagation()}>
         <header>
-          <h2>{t?.title ?? '…'}</h2>
+          <div className="task-detail-head">
+            {t && (
+              <span className="task-detail-chips">
+                <span className={'chip ' + statusChip[t.status]}>{statusText[t.status]}</span>
+                {t.priority !== 'normal' && <span className={'prio ' + t.priority}>{priorityText[t.priority]}</span>}
+              </span>
+            )}
+            <h2>{t?.title ?? '…'}</h2>
+          </div>
           <button className="btn ghost small" onClick={onClose} aria-label="ปิด">
-            ✕
+            <X size={18} aria-hidden />
           </button>
         </header>
         {error && <p className="error">{error}</p>}
@@ -287,12 +414,15 @@ function TaskDetail({ id, onClose, onChanged }: { id: string; onClose: () => voi
               </div>
             </dl>
             {canStatus && (
-              <div className="actions wrap">
-                {(['todo', 'doing', 'done'] as TaskStatus[]).map((s) => (
-                  <button key={s} className={'btn small ' + (t.status === s ? 'primary' : '')} onClick={() => run(() => tasks.update(t.id, { status: s }))}>
-                    {statusText[s]}
-                  </button>
-                ))}
+              <div className="actions wrap status-row">
+                <div className="seg" role="group" aria-label="สถานะ">
+                  {(['todo', 'doing', 'done'] as TaskStatus[]).map((s) => (
+                    <button key={s} aria-pressed={t.status === s} className={t.status === s ? 'active ' + s : ''} onClick={() => run(() => tasks.update(t.id, { status: s }))}>
+                      {s === 'done' && <Check size={15} aria-hidden />}
+                      {statusText[s]}
+                    </button>
+                  ))}
+                </div>
                 {canEdit && t.status !== 'cancelled' && (
                   <button className="btn small danger" onClick={() => window.confirm('ยกเลิกงานนี้?') && run(() => tasks.update(t.id, { status: 'cancelled' }))}>
                     ยกเลิกงาน
@@ -303,19 +433,23 @@ function TaskDetail({ id, onClose, onChanged }: { id: string; onClose: () => voi
             <h3 className="section-title">ความคืบหน้าและความเห็น</h3>
             <ul className="timeline">
               {t.comments?.map((c) => (
-                <li key={c.id}>
-                  <span className="muted small">
-                    {formatDate(c.createdAt)} {formatTime(c.createdAt)}
-                  </span>{' '}
-                  {c.userName ? (
-                    <>
-                      <strong>{c.userName}</strong>: <span className="pre">{c.body}</span>
-                    </>
-                  ) : (
-                    <span className="muted">{c.body}</span>
-                  )}
+                <li key={c.id} className={c.userName ? 'by-person' : 'by-system'}>
+                  <span className="tl-dot" aria-hidden />
+                  <div>
+                    {c.userName ? (
+                      <>
+                        <strong>{c.userName}</strong> <span className="muted small">{formatDate(c.createdAt)} {formatTime(c.createdAt)}</span>
+                        <div className="pre tl-body">{c.body}</div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="muted">{c.body}</span> <span className="muted small">· {formatDate(c.createdAt)} {formatTime(c.createdAt)}</span>
+                      </>
+                    )}
+                  </div>
                 </li>
               ))}
+              {!t.comments?.length && <li className="by-system muted small">ยังไม่มีความเคลื่อนไหว</li>}
             </ul>
             <form
               className="row-form"
@@ -325,7 +459,8 @@ function TaskDetail({ id, onClose, onChanged }: { id: string; onClose: () => voi
               }}
             >
               <input placeholder="อัปเดตความคืบหน้า…" aria-label="เพิ่มความเห็นงาน" value={comment} onChange={(e) => setComment(e.target.value)} />
-              <button className="btn small" disabled={!comment.trim()}>
+              <button className="btn primary" disabled={!comment.trim()}>
+                <SendHorizontal size={16} aria-hidden />
                 ส่ง
               </button>
             </form>

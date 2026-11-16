@@ -72,3 +72,33 @@ test('task from a chat message: assign, progress, comment, complete', async ({ b
   await a.goto('/tasks?view=created&status=closed');
   await expect(a.locator('.task-row', { hasText: 'ตรวจนับยา' }).locator('.chip')).toHaveText('เสร็จแล้ว');
 });
+
+test('task list: grouped by deadline, quick filters, tick done and reopen', async ({ browser, request }) => {
+  const kim = await register(request, 'Kim');
+  const org = await (await request.post('/api/v1/orgs', { headers: auth(kim), data: { name: 'กลุ่มงาน ' + tag } })).json();
+  const hour = 3600e3;
+  const mk = (title: string, dueAt: number | null, priority = 'normal') =>
+    request.post('/api/v1/tasks', { headers: auth(kim), data: { orgId: org.id, title, assigneeId: kim.id, dueAt, priority } });
+  await mk('รายงานค้าง', Date.now() - 30 * hour, 'urgent');
+  await mk('งานไม่มีกำหนด', null);
+  const p = await open(browser, kim, '/tasks');
+
+  await expect(p.locator('.task-group-title.overdue')).toContainText('เลยกำหนด');
+  await expect(p.locator('.task-row', { hasText: 'รายงานค้าง' })).toContainText('เลยกำหนด 1 วัน');
+  await expect(p.locator('.task-group-title.none')).toContainText('ไม่มีกำหนดส่ง');
+
+  await p.getByRole('button', { name: /^เลยกำหนด/ }).click();
+  await expect(p.locator('.task-row')).toHaveCount(1);
+  await p.getByRole('button', { name: /^ทั้งหมด/ }).click();
+  await expect(p.locator('.task-row')).toHaveCount(2);
+
+  await p.getByRole('button', { name: 'ทำเครื่องหมายว่าเสร็จ: งานไม่มีกำหนด' }).click();
+  await expect(p.locator('.task-row', { hasText: 'งานไม่มีกำหนด' })).toHaveCount(0);
+  await p.getByLabel('สถานะงาน').selectOption('closed');
+  const row = p.locator('.task-row', { hasText: 'งานไม่มีกำหนด' });
+  await expect(row.locator('.chip')).toHaveText('เสร็จแล้ว');
+  await row.getByRole('button', { name: 'เปิดงานอีกครั้ง: งานไม่มีกำหนด' }).click();
+  await expect(row).toHaveCount(0);
+  await p.getByLabel('สถานะงาน').selectOption('open');
+  await expect(p.locator('.task-row', { hasText: 'งานไม่มีกำหนด' }).locator('.chip')).toHaveText('ต้องทำ');
+});
