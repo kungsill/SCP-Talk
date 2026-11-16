@@ -95,8 +95,17 @@ export function LoginPage() {
           </label>
         )}
         <label>
-          อีเมล
-          <input type="email" autoComplete={registering ? 'email' : 'username'} required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={!registering} />
+          {registering ? 'อีเมล' : 'เลขบัตรประชาชนหรืออีเมล'}
+          <input
+            type={registering ? 'email' : 'text'}
+            autoComplete={registering ? 'email' : 'username'}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus={!registering}
+          />
         </label>
         <label>
           รหัสผ่าน

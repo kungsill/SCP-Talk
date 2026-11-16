@@ -17,6 +17,7 @@ import { DocsPage, WikiSpacePage } from './pages/DocsPage';
 import { FormsPage, FormBuilderPage, FormDetailPage } from './pages/FormsPage';
 import { MePage } from './pages/MePage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
+import { ForcedPasswordPage } from './pages/ForcedPasswordPage';
 const DocEditorPage = lazy(() => import('./pages/DocEditorPage').then(m => ({default:m.DocEditorPage})));
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
@@ -27,6 +28,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const loc = useLocation();
   if (!ready) return <div className="center muted">กำลังโหลด…</div>;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent(loc.pathname + loc.search)} replace />;
+  // Imported staff set their own password before anything else.
+  if (user.mustChangePassword) return <ForcedPasswordPage />;
   return <>{children}</>;
 }
 

@@ -11,6 +11,7 @@ export function OrgPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!current) return;
@@ -42,6 +43,18 @@ export function OrgPage() {
     }
   }
 
+  async function resetPassword(m: Member) {
+    if (!org || !window.confirm(`รีเซ็ตรหัสผ่านของ ${m.displayName} กลับเป็นรหัสผ่านเริ่มต้น? เขาจะถูกออกจากระบบทุกอุปกรณ์ และต้องตั้งรหัสใหม่ภายใน 14 วัน`)) return;
+    setError('');
+    try {
+      await api.resetStaffPassword(org.id, m.userId);
+      setNotice(`รีเซ็ตแล้ว: ${m.displayName} เข้าสู่ระบบด้วยเลขบัตรประชาชนและรหัสผ่านเริ่มต้นได้อีก 14 วัน`);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  const isAdmin = org?.myRole === 'owner' || org?.myRole === 'admin';
   if (!org) return error ? <p className="error">{error}</p> : <p className="muted">กำลังโหลด…</p>;
   const signUpLink = `${location.origin}/login?mode=register`;
 
@@ -75,6 +88,11 @@ export function OrgPage() {
       )}
       <section>
         <h2 className="section-title">สมาชิก ({members.length})</h2>
+        {notice && (
+          <p className="notice" role="status">
+            {notice}
+          </p>
+        )}
         <ul className="people card">
           {members.map((m) => (
             <li key={m.userId}>
@@ -83,9 +101,14 @@ export function OrgPage() {
               </span>
               <span className="grow">
                 {m.displayName}
-                <span className="muted small"> {m.title || m.email}</span>
+                <span className="muted small"> {[m.title || m.email, m.departmentName].filter(Boolean).join(' · ')}</span>
               </span>
               <span className="chip small">{roleLabel[m.role] ?? m.role}</span>
+              {isAdmin && m.managed && (
+                <button className="btn ghost small" onClick={() => resetPassword(m)}>
+                  รีเซ็ตรหัสผ่าน
+                </button>
+              )}
             </li>
           ))}
         </ul>

@@ -7,6 +7,8 @@ export interface User {
   email: string;
   displayName: string;
   title: string;
+  /** Still on the temporary password from the staff import. */
+  mustChangePassword?: boolean;
 }
 
 export interface Org {
@@ -23,6 +25,9 @@ export interface Member {
   email: string;
   title: string;
   role: string;
+  departmentName?: string | null;
+  /** Created by the org's staff import: HRD may reset its password. */
+  managed?: boolean;
 }
 
 export interface Participant {
@@ -142,6 +147,14 @@ function setSession(s: SessionResponse | null) {
 }
 
 export function getUser(): User | null {
+  return currentUser;
+}
+
+/** Changes the signed-in user's password and refreshes who they are. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<User> {
+  await request<void>('POST', '/api/v1/me/password', { currentPassword, newPassword });
+  currentUser = await request<User>('GET', '/api/v1/me');
+  listeners.forEach((l) => l(currentUser));
   return currentUser;
 }
 
@@ -602,6 +615,8 @@ export const api = {
   org: (id: string) => request<Org>('GET', `/api/v1/orgs/${encodeURIComponent(id)}`),
   rotateInvite: (id: string) => request<Org>('POST', `/api/v1/orgs/${encodeURIComponent(id)}/invite-code`),
   members: (orgId: string) => request<Member[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/members`),
+  resetStaffPassword: (orgId: string, userId: string) =>
+    request<void>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/reset-password`),
   meetings: (from: number, to: number) => request<Meeting[]>('GET', `/api/v1/meetings?from=${from}&to=${to}`),
   meeting: (id: string) => request<Meeting>('GET', `/api/v1/meetings/${encodeURIComponent(id)}`),
   createMeeting: (m: MeetingInput) => request<Meeting>('POST', '/api/v1/meetings', m),
