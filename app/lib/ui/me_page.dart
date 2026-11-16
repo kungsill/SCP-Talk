@@ -14,6 +14,9 @@ import 'security_page.dart';
 import 'update_prompt.dart';
 import 'org_files_page.dart';
 
+/// Set by tools/publish-android.ps1; also proves the APK carries fresh Dart code.
+const _buildRev = String.fromEnvironment('SCP_BUILD_REV');
+
 class MePage extends StatelessWidget {
   const MePage({super.key});
 
@@ -84,7 +87,7 @@ class MePage extends StatelessWidget {
         ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('เซิร์ฟเวอร์'), subtitle: Text(st.api.baseUrl)),
         FutureBuilder(
           future: PackageInfo.fromPlatform(),
-          builder: (_, snap) => ListTile(leading: const Icon(Icons.info_outline), title: const Text('เวอร์ชัน'), subtitle: Text(snap.hasData ? '${snap.data!.version}+${snap.data!.buildNumber} · ${st.platformName}' : '')),
+          builder: (_, snap) => ListTile(leading: const Icon(Icons.info_outline), title: const Text('เวอร์ชัน'), subtitle: Text(snap.hasData ? '${snap.data!.version}+${snap.data!.buildNumber} · ${st.platformName}${_buildRev.isEmpty ? '' : ' · $_buildRev'}' : '')),
         ),
         if (Platform.isAndroid)
           ListTile(

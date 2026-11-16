@@ -151,6 +151,14 @@ class FakeApi extends ScpApi {
   Future<void> markRead(String id, int seq) async {}
 }
 
+/// A saved session the server no longer accepts (revoked or expired).
+class RejectedSessionApi extends FakeApi {
+  @override
+  Future<bool> restore() async => true;
+  @override
+  Future<List<Org>> orgs() async => throw ApiException(401, 'unauthorized', 'กรุณาเข้าสู่ระบบ');
+}
+
 void main() {
   late AppState state;
   late FakeApi api;
@@ -202,6 +210,14 @@ void main() {
     expect(bar, findsOneWidget);
     final labels = tester.widgetList<NavigationDestination>(find.descendant(of: bar, matching: find.byType(NavigationDestination))).map((d) => d.label).toList();
     expect(labels, ['แชต', 'เอกสาร', 'พื้นที่ทำงาน', 'รายชื่อ', 'ฉัน']);
+  });
+
+  test('a saved session the server rejects opens the login page instead of failing startup', () async {
+    final rejected = RejectedSessionApi();
+    state.api = rejected;
+    await state.resumeSession();
+    expect(state.status, AppStatus.loggedOut);
+    rejected.close();
   });
 
   testWidgets('chat list has the notifications bell', (tester) async {

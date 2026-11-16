@@ -80,9 +80,25 @@ class AppState extends ChangeNotifier {
     _subs.add(Connectivity().onConnectivityChanged.listen((r) {
       if (!r.contains(ConnectivityResult.none)) rt?.nudge();
     }));
+    await resumeSession();
+  }
+
+  /// Opens the saved session, if any, at app start.
+  Future<void> resumeSession() async {
     if (await api.restore()) {
       if(deviceLockEnabled) { status = AppStatus.locked; notifyListeners(); }
-      else { await _afterLogin(); }
+      else {
+        try {
+          await _afterLogin();
+        } on ApiException catch (e) {
+          // The server no longer accepts this session: show login, never a blank start.
+          // (ScpApi's onAuthLost already ran the sign-out clean-up.)
+          if (e.status != 401) rethrow;
+          _resetSessionState();
+          startupError = 'เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบอีกครั้ง';
+          notifyListeners();
+        }
+      }
     } else {
       status = AppStatus.loggedOut;
       notifyListeners();
