@@ -78,7 +78,7 @@ test('clock in/out inside the office area, correction through approval, monthly 
   const approvalUrl = new URL(n.url()).pathname;
   await h.goto(approvalUrl);
   await h.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
-  await expect(h.locator('.page-head .chip')).toHaveText('อนุมัติแล้ว');
+  await expect(h.locator('.appr-status')).toHaveText('อนุมัติแล้ว');
   await n.goto('/attendance');
   const fixed = n.locator('.att-table tbody tr', { hasText: 'แก้ไขแล้ว' });
   await expect(fixed).toHaveCount(1);

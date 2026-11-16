@@ -6,7 +6,7 @@ import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
-import { Avatar } from './ChatsPage';
+import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
 import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';

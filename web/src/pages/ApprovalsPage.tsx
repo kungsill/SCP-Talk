@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Check, ChevronLeft, ChevronRight, Clock, CornerUpLeft, FileText, Inbox, Send, Settings2, X } from 'lucide-react';
 import { api, approvals, errorMessage, type Approval, type ApprovalStatus, type ApprovalTemplate, type FormField, type Member, type StepDef } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
+import { avatarColor, listTime } from '../lib/chatview';
+import { stepState, statusTone, type StepState } from '../lib/approvalview';
+import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
 
 export const statusLabel: Record<ApprovalStatus, string> = {
@@ -13,7 +17,33 @@ export const statusLabel: Record<ApprovalStatus, string> = {
   returned: 'ส่งกลับแก้ไข',
   withdrawn: 'ถอนคำขอ',
 };
-const statusChip: Record<ApprovalStatus, string> = { pending: 'soon', approved: 'accepted', rejected: 'declined', returned: 'tentative', withdrawn: 'ended' };
+const decisionTone: Record<string, string> = { approved: 'ok', rejected: 'off', returned: 'brand', pending: 'mute' };
+const modeLabel = (m: string) => (m === 'all' ? 'ทุกคนต้องอนุมัติ' : 'คนใดคนหนึ่งอนุมัติ');
+const emptyText: Record<string, string> = {
+  todo: 'ไม่มีคำขอรอคุณอนุมัติ',
+  mine: 'คุณยังไม่ได้ส่งคำขอ เลือกแม่แบบด้านบนเพื่อเริ่ม',
+  done: 'ยังไม่มีคำขอที่คุณพิจารณาแล้ว',
+  cc: 'ยังไม่มีคำขอที่ส่งสำเนาถึงคุณ',
+  all: 'ยังไม่มีคำขอในองค์กร',
+};
+
+/** The template's emoji (or a document icon) on a soft tile of its own colour. */
+function TemplateIcon({ icon, name }: { icon: string; name: string }) {
+  return (
+    <span className="template-icon" style={{ '--c': avatarColor(name) } as React.CSSProperties} aria-hidden>
+      {icon || <FileText size={20} />}
+    </span>
+  );
+}
+
+function StepDot({ state, n }: { state: StepState; n: number }) {
+  const icon = { approved: <Check size={15} />, rejected: <X size={15} />, returned: <CornerUpLeft size={14} />, current: <Clock size={14} />, upcoming: n }[state];
+  return (
+    <span className="step-dot" aria-hidden>
+      {icon}
+    </span>
+  );
+}
 const actionLabel: Record<string, string> = {
   submitted: 'ส่งคำขอ',
   resubmitted: 'แก้ไขและส่งใหม่',
@@ -67,52 +97,71 @@ export function ApprovalsPage() {
     if (org) approvals.templates(org.id).then(setTemplates).catch((e) => setError(errorMessage(e)));
   }, [org]);
 
+  const icons = new Map(templates.map((t) => [t.id, t.icon]));
+  const tabs = [...boxes, ...(admin ? [{ key: 'all', label: 'ทั้งหมด' }] : [])];
   return (
     <>
       <div className="page-head">
-        <h1>อนุมัติ</h1>
+        <div>
+          <h1>อนุมัติ</h1>
+          <p className="muted small page-sub">ส่งคำขอ ติดตามสถานะ และพิจารณาคำขอของทีม</p>
+        </div>
         {admin && (
           <Link className="btn ghost" to="/approvals/templates">
-            จัดการแม่แบบ
+            <Settings2 size={16} aria-hidden /> จัดการแม่แบบ
           </Link>
         )}
       </div>
-      <section>
+      <section className="appr-new">
         <h2 className="section-title">ส่งคำขอใหม่</h2>
         <div className="template-grid">
           {templates.map((t) => (
             <Link key={t.id} to={`/approvals/new/${t.id}`} className="template-card card">
-              <span className="template-icon" aria-hidden>
-                {t.icon || '📝'}
+              <TemplateIcon icon={t.icon} name={t.name} />
+              <span className="template-text">
+                <strong>{t.name}</strong>
+                {t.description && <span className="muted small">{t.description}</span>}
               </span>
-              <strong>{t.name}</strong>
-              <span className="muted small">{t.description}</span>
+              <ChevronRight size={18} className="template-go" aria-hidden />
             </Link>
           ))}
+          {templates.length === 0 && <p className="muted small">ยังไม่มีแม่แบบ{admin ? ' กด "จัดการแม่แบบ" เพื่อสร้าง' : ''}</p>}
         </div>
       </section>
-      <div className="tabs-row" role="tablist">
-        {[...boxes, ...(admin ? [{ key: 'all', label: 'ทั้งหมด' }] : [])].map((b) => (
+      <div className="seg appr-boxes" role="tablist" aria-label="กล่องคำขอ">
+        {tabs.map((b) => (
           <button key={b.key} role="tab" aria-selected={box === b.key} className={box === b.key ? 'active' : ''} onClick={() => setParams({ box: b.key })}>
             {b.label}
-            {b.key === 'todo' && todo > 0 && <span className="badge">{todo}</span>}
+            {b.key === 'todo' && todo > 0 && <span className="box-count">{todo}</span>}
           </button>
         ))}
       </div>
       {error && <p className="error">{error}</p>}
       {items === null && !error && <p className="muted">กำลังโหลด…</p>}
-      {items && items.length === 0 && <div className="card empty muted">ไม่มีรายการ</div>}
-      <ul className="list">
+      {items && items.length === 0 && (
+        <div className="empty-state card">
+          <Inbox size={34} aria-hidden />
+          <p>{emptyText[box] ?? 'ไม่มีรายการ'}</p>
+        </div>
+      )}
+      <ul className="appr-list">
         {items?.map((a) => (
-          <li key={a.id} className="card row">
-            <Link to={`/approvals/${a.id}`} className="row-main">
-              <span className="row-title">{a.title}</span>
-              <span className="muted small ellipsis">{a.summary}</span>
-              <span className="muted small">
-                ส่งเมื่อ {formatDate(a.createdAt)} {formatTime(a.createdAt)}
+          <li key={a.id}>
+            <Link to={`/approvals/${a.id}`} className={'card appr-row' + (a.myTurn || box === 'todo' ? ' my-turn' : '')}>
+              <TemplateIcon icon={(a.templateId && icons.get(a.templateId)) || ''} name={a.templateName || a.title} />
+              <span className="appr-main">
+                <span className="appr-title">
+                  <strong>{a.title}</strong>
+                  {(a.myTurn || box === 'todo') && <span className="sbadge brand">ถึงคิวคุณ</span>}
+                </span>
+                {a.summary && <span className="muted small ellipsis">{a.summary}</span>}
+                <span className="appr-meta muted small">
+                  <span className={'sbadge appr-status-inline ' + statusTone[a.status]}>{statusLabel[a.status]}</span>
+                  ส่งเมื่อ {listTime(a.createdAt)}
+                </span>
               </span>
+              <span className={'sbadge appr-status-side ' + statusTone[a.status]}>{statusLabel[a.status]}</span>
             </Link>
-            <span className={'chip ' + statusChip[a.status]}>{statusLabel[a.status]}</span>
           </li>
         ))}
       </ul>
@@ -148,8 +197,15 @@ function FormFields({ fields, form, onChange }: { fields: FormField[]; form: Rec
     <>
       {fields.map((f) => (
         <label key={f.key}>
-          {f.label}
-          {f.required && <span className="req"> *</span>}
+          <span className="field-label">
+            {f.label}
+            {f.required && (
+              <span className="req" aria-hidden>
+                {' '}
+                *
+              </span>
+            )}
+          </span>
           <FieldInput f={f} value={form[f.key] ?? ''} onChange={(v) => onChange({ ...form, [f.key]: v })} />
         </label>
       ))}
@@ -164,10 +220,11 @@ function PeoplePicker({ members, value, onChange, exclude, label }: { members: M
     <div className="people-picker">
       <div className="chips">
         {value.map((id) => (
-          <span key={id} className="chip">
+          <span key={id} className="person-chip">
+            <Avatar name={byId.get(id)?.displayName ?? '?'} size="sm" />
             {byId.get(id)?.displayName ?? id}
             <button type="button" aria-label={`เอา ${byId.get(id)?.displayName} ออก`} onClick={() => onChange(value.filter((v) => v !== id))}>
-              ×
+              <X size={13} aria-hidden />
             </button>
           </span>
         ))}
@@ -255,17 +312,34 @@ export function NewApprovalPage() {
   if (!tpl) return error ? <p className="error">{error}</p> : <p className="muted">กำลังโหลด…</p>;
   const byId = new Map(members.map((m) => [m.userId, m.displayName]));
   return (
-    <form className="card form" onSubmit={submit}>
-      <h1>
-        {tpl.icon} {tpl.name}
-      </h1>
+    <form className="card form appr-form" onSubmit={submit}>
+      <div className="appr-form-head">
+        <TemplateIcon icon={tpl.icon} name={tpl.name} />
+        <div>
+          <h1>{tpl.name}</h1>
+          {tpl.description && <p className="muted small">{tpl.description}</p>}
+        </div>
+      </div>
       <FormFields fields={tpl.fields} form={form} onChange={setForm} />
       <h2 className="section-title">สายอนุมัติ</h2>
       {tpl.steps.length > 0 ? (
-        <ol className="fixed-steps">
+        <ol className="appr-chain">
           {tpl.steps.map((s, i) => (
-            <li key={i}>
-              <strong>{s.name}</strong> ({s.mode === 'all' ? 'ทุกคนต้องอนุมัติ' : 'คนใดคนหนึ่ง'}): {s.approverIds.map((id) => byId.get(id) ?? '…').join(', ')}
+            <li key={i} className="step upcoming">
+              <StepDot state="upcoming" n={i + 1} />
+              <div className="step-body">
+                <div className="step-head">
+                  <strong>{s.name}</strong> <span className="muted small">{modeLabel(s.mode)}</span>
+                </div>
+                <div className="chips">
+                  {s.approverIds.map((id) => (
+                    <span key={id} className="person-chip">
+                      <Avatar name={byId.get(id) ?? '?'} size="sm" />
+                      {byId.get(id) ?? '…'}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </li>
           ))}
         </ol>
@@ -330,14 +404,19 @@ export function ApprovalDetailPage() {
 
   return (
     <article className="card detail approval">
-      <div className="page-head">
-        <h1>{a.title}</h1>
-        <span className={'chip ' + statusChip[a.status]}>{statusLabel[a.status]}</span>
+      <div className="page-head appr-head">
+        <div className="appr-head-main">
+          <TemplateIcon icon="" name={a.templateName || a.title} />
+          <div>
+            <h1>{a.title}</h1>
+            <p className="muted small">
+              ส่งเมื่อ {formatDate(a.createdAt)} {formatTime(a.createdAt)}
+              {a.finishedAt && ` · สิ้นสุด ${formatDate(a.finishedAt)} ${formatTime(a.finishedAt)}`}
+            </p>
+          </div>
+        </div>
+        <span className={'sbadge appr-status ' + statusTone[a.status]}>{statusLabel[a.status]}</span>
       </div>
-      <p className="muted small">
-        ส่งเมื่อ {formatDate(a.createdAt)} {formatTime(a.createdAt)}
-        {a.finishedAt && ` · สิ้นสุด ${formatDate(a.finishedAt)} ${formatTime(a.finishedAt)}`}
-      </p>
 
       {editForm ? (
         <form
@@ -358,7 +437,7 @@ export function ApprovalDetailPage() {
           </div>
         </form>
       ) : (
-        <dl className="values">
+        <dl className="values appr-values">
           {a.fields?.map((f) => (
             <div key={f.key}>
               <dt>{f.label}</dt>
@@ -368,41 +447,32 @@ export function ApprovalDetailPage() {
         </dl>
       )}
 
-      <h2 className="section-title">สายอนุมัติ</h2>
-      <ol className="chain">
-        {a.steps?.map((s) => (
-          <li key={s.index} className={s.index === a.currentStep && a.status === 'pending' ? 'current' : ''}>
-            <strong>{s.name}</strong> <span className="muted small">({s.mode === 'all' ? 'ทุกคนต้องอนุมัติ' : 'คนใดคนหนึ่ง'})</span>
-            <ul>
-              {s.approvers.map((p) => (
-                <li key={p.userId}>
-                  {p.displayName}{' '}
-                  <span className={'chip small ' + (p.decision === 'approved' ? 'accepted' : p.decision === 'rejected' ? 'declined' : p.decision === 'returned' ? 'tentative' : 'pending')}>
-                    {p.decision === 'pending' ? 'รอ' : statusLabel[p.decision as ApprovalStatus] ?? p.decision}
-                  </span>
-                  {p.comment && <span className="muted small"> “{p.comment}”</span>}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
-      {a.cc && a.cc.length > 0 && <p className="muted small">สำเนาถึง: {a.cc.map((c) => c.displayName).join(', ')}</p>}
-
       {(a.myTurn || (mine && open)) && (
-        <section className="decision">
+        <section className={'decision' + (a.myTurn ? ' my-turn' : '')}>
+          {a.myTurn ? (
+            <div className="decision-title">
+              <Clock size={16} aria-hidden /> ถึงคิวคุณพิจารณาคำขอนี้
+            </div>
+          ) : (
+            mine &&
+            a.status === 'returned' && (
+              <div className="decision-title returned">
+                <CornerUpLeft size={16} aria-hidden /> คำขอถูกส่งกลับให้แก้ไข ดูเหตุผลในประวัติด้านล่าง
+              </div>
+            )
+          )}
           <textarea rows={2} placeholder={a.myTurn ? 'ความเห็น (จำเป็นเมื่อไม่อนุมัติหรือส่งกลับ)' : 'ความเห็น'} value={comment} onChange={(e) => setComment(e.target.value)} aria-label="ความเห็น" />
-          <div className="actions wrap">
+          <div className="actions wrap decision-actions">
             {a.myTurn && (
               <>
-                <button className="btn primary" disabled={busy} onClick={() => run(() => approvals.decide(a.id, 'approve', comment))}>
-                  อนุมัติ
+                <button className="btn danger" disabled={busy} onClick={() => run(() => approvals.decide(a.id, 'reject', comment))}>
+                  <X size={16} aria-hidden /> ไม่อนุมัติ
                 </button>
                 <button className="btn" disabled={busy} onClick={() => run(() => approvals.decide(a.id, 'return', comment))}>
-                  ส่งกลับแก้ไข
+                  <CornerUpLeft size={16} aria-hidden /> ส่งกลับแก้ไข
                 </button>
-                <button className="btn danger" disabled={busy} onClick={() => run(() => approvals.decide(a.id, 'reject', comment))}>
-                  ไม่อนุมัติ
+                <button className="btn primary" disabled={busy} onClick={() => run(() => approvals.decide(a.id, 'approve', comment))}>
+                  <Check size={16} aria-hidden /> อนุมัติ
                 </button>
               </>
             )}
@@ -420,15 +490,76 @@ export function ApprovalDetailPage() {
         </section>
       )}
 
+      <h2 className="section-title">สายอนุมัติ</h2>
+      <ol className="appr-chain">
+        <li className="step approved">
+          <span className="step-dot" aria-hidden>
+            <Send size={13} />
+          </span>
+          <div className="step-body">
+            <div className="step-head">
+              <strong>ส่งคำขอ</strong> <span className="muted small">{a.requesterName}</span>
+            </div>
+          </div>
+        </li>
+        {a.steps?.map((s) => {
+          const st = stepState(s, a.currentStep, a.status);
+          return (
+            <li key={s.index} className={'step ' + st + (s.index === a.currentStep && a.status === 'pending' ? ' current' : '')}>
+              <StepDot state={st} n={s.index + 1} />
+              <div className="step-body">
+                <div className="step-head">
+                  <strong>{s.name}</strong> <span className="muted small">{modeLabel(s.mode)}</span>
+                </div>
+                <ul className="step-people">
+                  {s.approvers.map((p) => (
+                    <li key={p.userId}>
+                      <Avatar name={p.displayName} size="sm" />
+                      <span className="step-person">
+                        {p.displayName}
+                        {p.decidedAt && (
+                          <span className="muted small">
+                            {' '}
+                            · {formatDate(p.decidedAt)} {formatTime(p.decidedAt)}
+                          </span>
+                        )}
+                      </span>
+                      <span className={'sbadge ' + (decisionTone[p.decision] ?? 'mute')}>{p.decision === 'pending' ? 'รอ' : statusLabel[p.decision as ApprovalStatus] ?? p.decision}</span>
+                      {p.comment && <div className="pre tl-body step-comment">{p.comment}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {a.cc && a.cc.length > 0 && (
+        <div className="appr-cc">
+          <span className="muted small">สำเนาถึง</span>
+          <div className="chips">
+            {a.cc.map((c) => (
+              <span key={c.userId} className="person-chip">
+                <Avatar name={c.displayName} size="sm" />
+                {c.displayName}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <h2 className="section-title">ประวัติและความเห็น</h2>
       <ul className="timeline">
         {a.events?.map((e, i) => (
-          <li key={i}>
-            <span className="muted small">
-              {formatDate(e.createdAt)} {formatTime(e.createdAt)}
-            </span>{' '}
-            <strong>{e.actorName}</strong> {actionLabel[e.action] ?? e.action}
-            {e.detail && <div className="pre event-detail">{e.detail}</div>}
+          <li key={i} className={e.actorId ? 'by-person' : 'by-system'}>
+            <span className="tl-dot" aria-hidden />
+            <div>
+              <strong>{e.actorName}</strong> {actionLabel[e.action] ?? e.action}{' '}
+              <span className="muted small">
+                · {formatDate(e.createdAt)} {formatTime(e.createdAt)}
+              </span>
+              {e.detail && <div className="pre tl-body">{e.detail}</div>}
+            </div>
           </li>
         ))}
       </ul>
@@ -556,9 +687,10 @@ export function ApprovalTemplatesPage() {
       <ul className="list">
         {list?.map((t) => (
           <li key={t.id} className="card row">
+            <TemplateIcon icon={t.icon} name={t.name} />
             <span className="row-main">
               <span className="row-title">
-                {t.icon} {t.name} {t.archived && <span className="chip ended">ปิดใช้งาน</span>}
+                {t.name} {t.archived && <span className="sbadge mute">ปิดใช้งาน</span>}
               </span>
               <span className="muted small">
                 {t.fields.length} ช่อง · {t.steps.length ? `${t.steps.length} ขั้นอนุมัติ` : 'ผู้ขอเลือกผู้อนุมัติ'}
@@ -570,7 +702,9 @@ export function ApprovalTemplatesPage() {
           </li>
         ))}
       </ul>
-      <Link to="/approvals">← กลับ</Link>
+      <Link to="/approvals" className="back-link">
+        <ChevronLeft size={16} aria-hidden /> กลับไปหน้าอนุมัติ
+      </Link>
     </>
   );
 }

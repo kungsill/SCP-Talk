@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BellOff, Lock, MessagesSquare, Search, SquarePen, Users, X } from 'lucide-react';
+import { BellOff, Lock, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, chat, errorMessage, type Conversation, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
-import { avatarColor, avatarText, listTime } from '../lib/chatview';
+import { listTime } from '../lib/chatview';
+import { Avatar } from './Avatar';
 import { ConversationView, preview } from './Conversation';
 import { useOrg } from './Layout';
 
@@ -160,15 +161,6 @@ export function ChatsPage() {
         )}
       </section>
     </div>
-  );
-}
-
-/** A round initial in a colour of its own; a group shows the people icon. */
-export function Avatar({ name, group, size }: { name: string; group?: boolean; size?: 'sm' }) {
-  return (
-    <span className={'avatar chat-avatar' + (size ? ' ' + size : '')} style={{ background: avatarColor(name) }} aria-hidden>
-      {group ? <Users size={size ? 15 : 20} /> : avatarText(name)}
-    </span>
   );
 }
 

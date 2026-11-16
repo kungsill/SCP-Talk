@@ -51,16 +51,16 @@ test('leave request: submit, return, resubmit, approve; admin template with two 
   await n.getByLabel('เพิ่มผู้อนุมัติขั้นที่ 1').selectOption({ label: 'Boss' });
   await shot(n, '20-approval-new');
   await n.getByRole('button', { name: 'ส่งคำขอ' }).click();
-  await expect(n.locator('.chip', { hasText: 'รออนุมัติ' })).toBeVisible();
+  await expect(n.locator('.appr-status', { hasText: 'รออนุมัติ' })).toBeVisible();
   const url = n.url();
 
   // Boss sees it in "รออนุมัติ" and returns it for a medical certificate.
   const b = await open(browser, boss, '/approvals');
-  await expect(b.locator('.tabs-row .badge')).toHaveText('1');
-  await b.locator('.list .row', { hasText: 'Nurse' }).click();
+  await expect(b.locator('.appr-boxes .box-count')).toHaveText('1');
+  await b.locator('.appr-row', { hasText: 'Nurse' }).click();
   await b.getByLabel('ความเห็น', { exact: true }).fill('ขอใบรับรองแพทย์ด้วย');
   await b.getByRole('button', { name: 'ส่งกลับแก้ไข' }).click();
-  await expect(b.locator('.page-head .chip')).toHaveText('ส่งกลับแก้ไข');
+  await expect(b.locator('.appr-status')).toHaveText('ส่งกลับแก้ไข');
 
   // Nurse edits and resubmits; Boss approves.
   await n.reload();
@@ -68,11 +68,11 @@ test('leave request: submit, return, resubmit, approve; admin template with two 
   await n.getByRole('button', { name: 'แก้ไขและส่งใหม่' }).click();
   await n.getByLabel('เหตุผล').fill('ไข้หวัด แนบใบรับรองแพทย์');
   await n.getByRole('button', { name: 'ส่งใหม่' }).click();
-  await expect(n.locator('.page-head .chip')).toHaveText('รออนุมัติ');
+  await expect(n.locator('.appr-status')).toHaveText('รออนุมัติ');
   await b.goto(url);
   await b.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
-  await expect(b.locator('.page-head .chip')).toHaveText('อนุมัติแล้ว');
-  await expect(n.locator('.page-head .chip')).toHaveText('อนุมัติแล้ว', { timeout: 10_000 }); // realtime
+  await expect(b.locator('.appr-status')).toHaveText('อนุมัติแล้ว');
+  await expect(n.locator('.appr-status')).toHaveText('อนุมัติแล้ว', { timeout: 10_000 }); // realtime
   await expect(n.locator('.bell .badge')).toBeVisible();
   await shot(n, '21-approval-detail');
 
@@ -94,26 +94,26 @@ test('leave request: submit, return, resubmit, approve; admin template with two 
   // Nurse submits it; it passes Boss, then Finance.
   await n.goto('/approvals');
   await n.getByRole('link', { name: /เบิกค่าเดินทาง/ }).click();
-  await expect(n.locator('.fixed-steps')).toContainText('Finance');
+  await expect(n.locator('.appr-chain')).toContainText('Finance');
   await n.getByLabel('จำนวนเงิน').fill('350');
   await n.getByRole('button', { name: 'ส่งคำขอ' }).click();
   await expect(n.locator('dd', { hasText: '350.00 บาท' })).toBeVisible();
   const travel = n.url();
   const f = await open(browser, finance, '/approvals');
-  await expect(f.locator('.list .row')).toHaveCount(0); // not Finance's turn yet
+  await expect(f.locator('.appr-row')).toHaveCount(0); // not Finance's turn yet
   await b.goto(travel);
   await b.getByRole('button', { name: 'อนุมัติ', exact: true }).click();
   await f.reload();
-  await f.locator('.list .row', { hasText: 'เบิกค่าเดินทาง' }).click();
+  await f.locator('.appr-row', { hasText: 'เบิกค่าเดินทาง' }).click();
   await f.getByRole('button', { name: 'ไม่อนุมัติ' }).click();
   await expect(f.getByRole('alert')).toContainText('กรุณาระบุเหตุผล');
   await f.getByLabel('ความเห็น', { exact: true }).fill('ไม่มีใบเสร็จ');
   await f.getByRole('button', { name: 'ไม่อนุมัติ' }).click();
-  await expect(f.locator('.page-head .chip')).toHaveText('ไม่อนุมัติ');
+  await expect(f.locator('.appr-status')).toHaveText('ไม่อนุมัติ');
 
   // Admin overview lists both; an uninvolved colleague cannot open them.
   await h.goto('/approvals?box=all');
-  await expect(h.locator('.list .row')).toHaveCount(2);
+  await expect(h.locator('.appr-row')).toHaveCount(2);
   const stranger = await register(request, 'Stranger');
   await request.post('/api/v1/orgs/join', { headers: auth(stranger), data: { inviteCode: org.inviteCode } });
   expect((await request.get('/api/v1/approvals/' + travel.split('/').pop(), { headers: auth(stranger) })).status()).toBe(404);
