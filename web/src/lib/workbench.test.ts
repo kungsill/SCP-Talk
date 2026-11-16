@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { isAdmin, workbenchItems } from './workbench';
+
+// Mirrors app/lib/ui/workbench_items.dart so the phone web and the Android app look the same.
+describe('workbench', () => {
+  it('lists office and knowledge apps in the Android order', () => {
+    expect(workbenchItems(false).map((i) => i.label)).toEqual(['อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้']);
+    expect(workbenchItems(false).map((i) => i.section)).toEqual([
+      'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'เอกสารและความรู้', 'เอกสารและความรู้', 'เอกสารและความรู้',
+    ]);
+  });
+  it('opens meetings on the web', () => {
+    expect(workbenchItems(false).find((i) => i.label === 'ประชุม')?.path).toBe('/meetings');
+  });
+  it('shows the organization tile to admins only', () => {
+    const admin = workbenchItems(true);
+    expect(admin.at(-1)).toMatchObject({ label: 'องค์กร', path: '/org', section: 'จัดการ' });
+    expect(workbenchItems(false).some((i) => i.path === '/org')).toBe(false);
+  });
+  it('treats owners and admins as admins', () => {
+    expect(isAdmin('owner')).toBe(true);
+    expect(isAdmin('admin')).toBe(true);
+    expect(isAdmin('member')).toBe(false);
+    expect(isAdmin('')).toBe(false);
+  });
+});

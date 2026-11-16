@@ -1,0 +1,33 @@
+import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Video, type LucideIcon } from 'lucide-react';
+
+/** One app on the DingTalk-style workbench — the same list as the Android app (app/lib/ui/workbench_items.dart). */
+export interface WorkbenchItem {
+  label: string;
+  path: string;
+  section: string;
+  color: string;
+  icon: LucideIcon;
+}
+
+const OFFICE = 'งานสำนักงาน';
+const KNOWLEDGE = 'เอกสารและความรู้';
+const ADMIN = 'จัดการ';
+
+export function isAdmin(role: string): boolean {
+  return role === 'admin' || role === 'owner';
+}
+
+export function workbenchItems(admin: boolean): WorkbenchItem[] {
+  const items: WorkbenchItem[] = [
+    { label: 'อนุมัติ', path: '/approvals', section: OFFICE, color: '#F59E0B', icon: ClipboardCheck },
+    { label: 'ลงเวลา', path: '/attendance', section: OFFICE, color: '#10B981', icon: Clock },
+    { label: 'งาน', path: '/tasks', section: OFFICE, color: '#3B82F6', icon: CircleCheck },
+    { label: 'ฟอร์ม', path: '/forms', section: OFFICE, color: '#8B5CF6', icon: ClipboardList },
+    { label: 'ประชุม', path: '/meetings', section: OFFICE, color: '#0EA5E9', icon: Video },
+    { label: 'ไฟล์', path: '/drive', section: KNOWLEDGE, color: '#F97316', icon: Folder },
+    { label: 'เอกสาร', path: '/docs', section: KNOWLEDGE, color: '#2563EB', icon: FileText },
+    { label: 'คลังความรู้', path: '/wiki', section: KNOWLEDGE, color: '#14B8A6', icon: BookOpen },
+  ];
+  if (admin) items.push({ label: 'องค์กร', path: '/org', section: ADMIN, color: '#64748B', icon: Building2 });
+  return items;
+}
