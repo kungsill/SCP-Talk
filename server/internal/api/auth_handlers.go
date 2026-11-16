@@ -24,6 +24,7 @@ type userDTO struct {
 	Online      bool    `json:"online"`
 	// Only on the user's own record: they still use a temporary password.
 	MustChangePassword bool `json:"mustChangePassword,omitempty"`
+	Superadmin         bool `json:"superadmin,omitempty"`
 }
 
 func (s *Server) loadUser(ctx context.Context, q db.Querier, id string) (*userDTO, error) {
@@ -50,7 +51,7 @@ func (s *Server) loadSelf(ctx context.Context, q db.Querier, id string) (*userDT
 	if err != nil {
 		return nil, err
 	}
-	if err := q.QueryRow(ctx, `SELECT must_change_password FROM users WHERE id = ?`, id).Scan(&u.MustChangePassword); err != nil {
+	if err := q.QueryRow(ctx, `SELECT must_change_password, is_superadmin FROM users WHERE id = ?`, id).Scan(&u.MustChangePassword, &u.Superadmin); err != nil {
 		return nil, err
 	}
 	return u, nil

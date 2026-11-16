@@ -5,6 +5,8 @@
 //	scptalk-server reset-password EMAIL PASS    set a user's password, revoke sessions
 //	scptalk-server disable-user EMAIL           disable an account and revoke sessions
 //	scptalk-server enable-user EMAIL            re-enable an account
+//	scptalk-server make-superadmin EMAIL        let an account manage every account on the web
+//	scptalk-server revoke-superadmin EMAIL      take that away again
 //	scptalk-server import-staff ORG [-days 14] [-dry-run] < staff.json
 //	                                            create/update staff from HR (JSON on stdin,
 //	                                            temporary password in SCP_STAFF_INITIAL_PASSWORD)
@@ -100,6 +102,14 @@ func main() {
 		if cmd == "disable-user" {
 			_, _ = d.Exec(ctx, `UPDATE sessions SET revoked_at = ? WHERE user_id = (SELECT id FROM users WHERE email = ?) AND revoked_at IS NULL`, time.Now().UnixMilli(), email)
 		}
+		fmt.Println(cmd, "done for", email)
+	case "make-superadmin", "revoke-superadmin":
+		if len(args) != 1 {
+			fatal("usage", errors.New(cmd+" EMAIL"))
+		}
+		email := strings.ToLower(strings.TrimSpace(args[0]))
+		res, err := d.Exec(ctx, `UPDATE users SET is_superadmin = ?, updated_at = ? WHERE email = ?`, cmd == "make-superadmin", time.Now().UnixMilli(), email)
+		mustOne(res, err, email)
 		fmt.Println(cmd, "done for", email)
 	case "import-staff":
 		importStaff(ctx, cfg, d, args)
