@@ -75,9 +75,7 @@ export function LoginPage() {
     <main className="auth">
       <form className="card auth-card" onSubmit={submit}>
         <div className="brand-lg">
-          <span className="logo" aria-hidden>
-            S
-          </span>
+          <img className="brand-logo" src="/icon-192.png" alt="" />
           SCP Talk
         </div>
         {regMode !== 'closed' && (

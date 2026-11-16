@@ -41,6 +41,18 @@ test('phone web: Android-style tabs, workbench by role, docs segments, Me page',
   await expect(n.locator('header.topbar')).toHaveCount(0);
   await fitsPhone(n);
 
+  // The hospital logo, as in the Android app (not a letter badge).
+  await expect(n.locator('header.mtop img.brand-logo')).toHaveAttribute('src', '/icon-192.png');
+  expect(await n.locator('header.mtop img.brand-logo').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+
+  // New chat: rows keep their natural height instead of stretching to the screen.
+  await n.getByRole('button', { name: 'แชตใหม่' }).click();
+  const search = await n.getByLabel('ค้นหาเพื่อนร่วมงาน').boundingBox();
+  expect(search!.height).toBeLessThan(60);
+  const start = await n.getByRole('button', { name: 'เริ่มแชต' }).boundingBox();
+  expect(start!.height).toBeLessThan(60);
+  await n.getByRole('button', { name: 'ยกเลิก' }).click();
+
   await tabs.getByRole('link', { name: 'พื้นที่ทำงาน' }).click();
   await expect(n).toHaveURL(/\/work$/);
   for (const label of ['อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้']) {

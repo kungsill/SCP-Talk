@@ -152,9 +152,7 @@ export function Layout() {
     <div className={shellClass}>
       {mobile && !inChat && (
         <header className="mtop">
-          <span className="logo" aria-hidden>
-            S
-          </span>
+          <img className="brand-logo" src="/icon-192.png" alt="" />
           <span className="mtop-org">{org?.name ?? 'SCP Talk'}</span>
           <span className="spacer" />
           {ready && <NotificationBell />}
@@ -163,9 +161,7 @@ export function Layout() {
       {!embedded && !mobile && (
         <header className="topbar">
           <Link to="/meetings" className="brand">
-            <span className="logo" aria-hidden>
-              S
-            </span>
+            <img className="brand-logo" src="/icon-192.png" alt="" />
             SCP Talk
           </Link>
           {orgs && orgs.length > 1 && (

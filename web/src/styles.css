@@ -444,3 +444,8 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .me-card { display: flex; align-items: center; gap: 0.9rem; }
 .avatar { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.4rem; font-weight: 700; flex: none; }
 @media (min-width: 761px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
+
+.brand-logo { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; flex: none; }
+.brand-lg .brand-logo { width: 44px; height: 44px; }
+/* New chat fills the pane but keeps natural row heights. */
+.new-chat { align-content: start; }
