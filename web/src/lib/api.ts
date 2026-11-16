@@ -25,6 +25,14 @@ export interface AdminUser {
   createdAt: number;
 }
 
+export interface AdminSummary {
+  total: number;
+  active: number;
+  disabled: number;
+  mustChange: number;
+  superadmins: number;
+}
+
 export interface AuditEntry {
   id: string;
   orgName: string | null;
@@ -642,7 +650,9 @@ export const api = {
   org: (id: string) => request<Org>('GET', `/api/v1/orgs/${encodeURIComponent(id)}`),
   rotateInvite: (id: string) => request<Org>('POST', `/api/v1/orgs/${encodeURIComponent(id)}/invite-code`),
   members: (orgId: string) => request<Member[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/members`),
-  adminUsers: (q: string) => request<AdminUser[]>('GET', '/api/v1/admin/users?q=' + encodeURIComponent(q)),
+  adminUsers: (q: string, status = '') =>
+    request<AdminUser[]>('GET', '/api/v1/admin/users?' + new URLSearchParams({ q, status }).toString()),
+  adminSummary: () => request<AdminSummary>('GET', '/api/v1/admin/summary'),
   adminResetPassword: (id: string) => request<{ temporaryPassword: string }>('POST', `/api/v1/admin/users/${encodeURIComponent(id)}/reset-password`),
   adminSetDisabled: (id: string, disabled: boolean) => request<void>('POST', `/api/v1/admin/users/${encodeURIComponent(id)}/${disabled ? 'disable' : 'enable'}`),
   adminAudit: (f: { user?: string; action?: string; before?: number }) =>

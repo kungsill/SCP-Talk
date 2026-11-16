@@ -78,6 +78,7 @@ export function LoginPage() {
           <img className="brand-logo" src="/icon-192.png" alt="" />
           SCP Talk
         </div>
+        <p className="auth-tagline">แชต งาน และเอกสารขององค์กร ในที่เดียว</p>
         {regMode !== 'closed' && (
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={!registering} className={!registering ? 'active' : ''} onClick={() => switchMode('login')}>

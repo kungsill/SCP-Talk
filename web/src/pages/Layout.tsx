@@ -1,11 +1,29 @@
 import { useEffect, useState } from 'react';
-import { FileText, LayoutGrid, MessageCircle, User, Users, type LucideIcon } from 'lucide-react';
+import {
+  BookOpen,
+  Building2,
+  CircleCheck,
+  ClipboardCheck,
+  ClipboardList,
+  Clock,
+  FileText,
+  Folder,
+  LayoutGrid,
+  LogOut,
+  MessageCircle,
+  ShieldCheck,
+  User,
+  Users,
+  Video,
+  type LucideIcon,
+} from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, errorMessage, logout, type Org } from '../lib/api';
 import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
 import { useMobile } from '../lib/useMobile';
+import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
 
 export interface OrgContext {
@@ -16,6 +34,55 @@ export interface OrgContext {
 }
 
 const TAB_ICONS: Record<string, LucideIcon> = { '/chats': MessageCircle, '/docs': FileText, '/work': LayoutGrid, '/contacts': Users, '/me': User };
+
+/** Desktop side menu: the same apps as the phone workbench, grouped, with icons. */
+const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: LucideIcon }[] }[] = [
+  {
+    label: 'สื่อสาร',
+    items: [
+      { to: '/chats', label: 'แชต', icon: MessageCircle },
+      { to: '/contacts', label: 'รายชื่อ', icon: Users },
+      { to: '/meetings', label: 'การประชุม', icon: Video },
+    ],
+  },
+  {
+    label: 'งานสำนักงาน',
+    items: [
+      { to: '/tasks', label: 'งาน', icon: CircleCheck },
+      { to: '/approvals', label: 'อนุมัติ', icon: ClipboardCheck },
+      { to: '/attendance', label: 'ลงเวลา', icon: Clock },
+      { to: '/forms', label: 'ฟอร์ม', icon: ClipboardList },
+    ],
+  },
+  {
+    label: 'เอกสารและความรู้',
+    items: [
+      { to: '/drive', label: 'ไฟล์', icon: Folder },
+      { to: '/docs', label: 'เอกสาร', icon: FileText },
+      { to: '/wiki', label: 'คลังความรู้', icon: BookOpen },
+    ],
+  },
+];
+
+function SideNav({ superadmin }: { superadmin: boolean }) {
+  const manage = [{ to: '/org', label: 'องค์กร', icon: Building2 }];
+  if (superadmin) manage.push({ to: '/admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck });
+  return (
+    <nav className="side" aria-label="เมนูด้านข้าง">
+      {[...SIDE_GROUPS, { label: 'จัดการ', items: manage }].map((g) => (
+        <div key={g.label}>
+          <div className="side-group">{g.label}</div>
+          {g.items.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} title={label}>
+              <Icon size={19} aria-hidden />
+              <span className="side-label">{label}</span>
+            </NavLink>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
 
 /** Android-style bottom tabs for phones. */
 function TabBar({ pathname }: { pathname: string }) {
@@ -147,7 +214,9 @@ export function Layout() {
   }
 
   const ready = !!orgs && orgs.length > 0;
-  const shellClass = embedded ? 'shell embedded' : mobile ? 'shell mobile' + (inChat ? ' in-chat' : '') : 'shell';
+  const shellClass = embedded ? 'shell embedded' : mobile ? 'shell mobile' + (inChat ? ' in-chat' : '') : 'shell desk' + (ready ? ' with-side' : '');
+  // Pages ease in when moving between sections (not between chats in one section).
+  const section = pathname.split('/')[1] ?? '';
   return (
     <div className={shellClass}>
       {mobile && !inChat && (
@@ -174,39 +243,28 @@ export function Layout() {
             </select>
           )}
           {orgs && orgs.length === 1 && <span className="org-name">{org?.name}</span>}
-          {orgs && orgs.length > 0 && (
-            <nav className="nav">
-              <NavLink to="/chats">แชต</NavLink>
-              <NavLink to="/contacts">รายชื่อ</NavLink>
-              <NavLink to="/tasks">งาน</NavLink>
-              <NavLink to="/drive">ไฟล์</NavLink>
-              <NavLink to="/docs">เอกสาร</NavLink>
-              <NavLink to="/wiki">คลังความรู้</NavLink>
-              <NavLink to="/forms">ฟอร์ม</NavLink>
-              <NavLink to="/approvals">อนุมัติ</NavLink>
-              <NavLink to="/attendance">ลงเวลา</NavLink>
-              <NavLink to="/meetings">การประชุม</NavLink>
-              <NavLink to="/org">องค์กร</NavLink>
-              {user?.superadmin && <NavLink to="/admin">ผู้ดูแลระบบ</NavLink>}
-            </nav>
-          )}
           <span className="spacer" />
           {orgs && orgs.length > 0 && <NotificationBell />}
-          <Link to="/me" className="user" title={user?.email}>
+          <Link to="/me" className="user user-chip" title={user?.email}>
+            <span className="avatar" aria-hidden>
+              {(user?.displayName ?? '?').slice(0, 1)}
+            </span>
             {user?.displayName}
           </Link>
-          <button className="btn ghost" onClick={signOut}>
+          <button className="btn ghost small" onClick={signOut}>
+            <LogOut size={16} aria-hidden />
             ออกจากระบบ
           </button>
         </header>
       )}
+      {!embedded && !mobile && ready && <SideNav superadmin={!!user?.superadmin} />}
       <main className="content">
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        {orgs === null && !error && <p className="muted">กำลังโหลด…</p>}
+        {orgs === null && !error && <Loading />}
         {orgs && orgs.length === 0 && (
           <Onboarding
             name={user?.displayName ?? ''}
@@ -216,8 +274,12 @@ export function Layout() {
             }}
           />
         )}
-        {ready && mobile && DOC_SEGMENTS.some((d) => d.path === pathname) && <DocSegments pathname={pathname} />}
-        {ready && <Outlet context={{ orgs, org, pick, signOut } satisfies OrgContext} />}
+        {ready && (
+          <div className="page" key={section}>
+            {mobile && DOC_SEGMENTS.some((d) => d.path === pathname) && <DocSegments pathname={pathname} />}
+            <Outlet context={{ orgs, org, pick, signOut } satisfies OrgContext} />
+          </div>
+        )}
       </main>
       {ready && mobile && !inChat && <TabBar pathname={pathname} />}
     </div>
