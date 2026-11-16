@@ -17,6 +17,10 @@ describe('workbench', () => {
     expect(admin.at(-1)).toMatchObject({ label: 'องค์กร', path: '/org', section: 'จัดการ' });
     expect(workbenchItems(false).some((i) => i.path === '/org')).toBe(false);
   });
+  it('shows the system admin tile to superadmins only', () => {
+    expect(workbenchItems(false, true).at(-1)).toMatchObject({ label: 'ผู้ดูแลระบบ', path: '/admin', section: 'จัดการ' });
+    expect(workbenchItems(true).some((i) => i.path === '/admin')).toBe(false);
+  });
   it('treats owners and admins as admins', () => {
     expect(isAdmin('owner')).toBe(true);
     expect(isAdmin('admin')).toBe(true);

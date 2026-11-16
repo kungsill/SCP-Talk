@@ -449,3 +449,13 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .brand-lg .brand-logo { width: 44px; height: 44px; }
 /* New chat fills the pane but keeps natural row heights. */
 .new-chat { align-content: start; }
+
+/* ผู้ดูแลระบบ */
+.chip.danger { color: var(--danger); border-color: var(--danger); }
+.temp-password { font-family: ui-monospace, monospace; font-size: 1.15em; letter-spacing: 0.06em; user-select: all; }
+ul.audit { list-style: none; padding: 0; margin: 12px 0; }
+ul.audit li { padding: 10px 14px; border-bottom: 1px solid var(--border); line-height: 1.5; overflow-wrap: anywhere; }
+ul.audit li:last-child { border-bottom: 0; }
+ul.accounts li { flex-wrap: wrap; }
+ul.accounts li .grow { min-width: 12rem; flex: 1 1 12rem; overflow-wrap: anywhere; }
+ul.accounts li .actions { margin-left: auto; }

@@ -9,6 +9,33 @@ export interface User {
   title: string;
   /** Still on the temporary password from the staff import. */
   mustChangePassword?: boolean;
+  /** System-wide account manager (set on the server only). */
+  superadmin?: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  displayName: string;
+  email: string;
+  title: string;
+  disabled: boolean;
+  superadmin: boolean;
+  managed: boolean;
+  mustChangePassword: boolean;
+  createdAt: number;
+}
+
+export interface AuditEntry {
+  id: string;
+  orgName: string | null;
+  actorId: string | null;
+  actorName: string | null;
+  action: string;
+  target: string;
+  targetName: string | null;
+  detail: string;
+  ip: string;
+  createdAt: number;
 }
 
 export interface Org {
@@ -615,6 +642,14 @@ export const api = {
   org: (id: string) => request<Org>('GET', `/api/v1/orgs/${encodeURIComponent(id)}`),
   rotateInvite: (id: string) => request<Org>('POST', `/api/v1/orgs/${encodeURIComponent(id)}/invite-code`),
   members: (orgId: string) => request<Member[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/members`),
+  adminUsers: (q: string) => request<AdminUser[]>('GET', '/api/v1/admin/users?q=' + encodeURIComponent(q)),
+  adminResetPassword: (id: string) => request<{ temporaryPassword: string }>('POST', `/api/v1/admin/users/${encodeURIComponent(id)}/reset-password`),
+  adminSetDisabled: (id: string, disabled: boolean) => request<void>('POST', `/api/v1/admin/users/${encodeURIComponent(id)}/${disabled ? 'disable' : 'enable'}`),
+  adminAudit: (f: { user?: string; action?: string; before?: number }) =>
+    request<AuditEntry[]>(
+      'GET',
+      '/api/v1/admin/audit?' + new URLSearchParams(Object.entries({ ...f, limit: 100 }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString(),
+    ),
   resetStaffPassword: (orgId: string, userId: string) =>
     request<void>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/reset-password`),
   meetings: (from: number, to: number) => request<Meeting[]>('GET', `/api/v1/meetings?from=${from}&to=${to}`),

@@ -1,4 +1,4 @@
-import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Video, type LucideIcon } from 'lucide-react';
+import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
 
 /** One app on the DingTalk-style workbench — the same list as the Android app (app/lib/ui/workbench_items.dart). */
 export interface WorkbenchItem {
@@ -17,7 +17,8 @@ export function isAdmin(role: string): boolean {
   return role === 'admin' || role === 'owner';
 }
 
-export function workbenchItems(admin: boolean): WorkbenchItem[] {
+/** superadmin adds the web-only ผู้ดูแลระบบ tile (not in the Android app). */
+export function workbenchItems(admin: boolean, superadmin = false): WorkbenchItem[] {
   const items: WorkbenchItem[] = [
     { label: 'อนุมัติ', path: '/approvals', section: OFFICE, color: '#F59E0B', icon: ClipboardCheck },
     { label: 'ลงเวลา', path: '/attendance', section: OFFICE, color: '#10B981', icon: Clock },
@@ -29,5 +30,6 @@ export function workbenchItems(admin: boolean): WorkbenchItem[] {
     { label: 'คลังความรู้', path: '/wiki', section: KNOWLEDGE, color: '#14B8A6', icon: BookOpen },
   ];
   if (admin) items.push({ label: 'องค์กร', path: '/org', section: ADMIN, color: '#64748B', icon: Building2 });
+  if (superadmin) items.push({ label: 'ผู้ดูแลระบบ', path: '/admin', section: ADMIN, color: '#DC2626', icon: ShieldCheck });
   return items;
 }

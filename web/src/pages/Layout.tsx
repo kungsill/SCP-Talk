@@ -187,6 +187,7 @@ export function Layout() {
               <NavLink to="/attendance">ลงเวลา</NavLink>
               <NavLink to="/meetings">การประชุม</NavLink>
               <NavLink to="/org">องค์กร</NavLink>
+              {user?.superadmin && <NavLink to="/admin">ผู้ดูแลระบบ</NavLink>}
             </nav>
           )}
           <span className="spacer" />
