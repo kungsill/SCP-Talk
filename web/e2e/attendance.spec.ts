@@ -58,8 +58,9 @@ test('clock in/out inside the office area, correction through approval, monthly 
   const n = await open(browser, nurse, '/attendance', { latitude: 13.7591, longitude: 100.4851 });
   await n.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');
-  await expect(n.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toBeDisabled();
+  await expect(n.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toHaveCount(0); // one button: now it is ออกงาน
   await n.getByRole('button', { name: 'ลงเวลาออกงาน' }).click();
+  await expect(n.locator('.clock-done')).toContainText('ลงเวลาครบแล้ว');
   await expect(n.locator('.clock-today')).not.toContainText('ออก —');
   await shot(n, '22-attendance');
 

@@ -1129,3 +1129,65 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   .doc-status svg { width: 16px; height: 16px; }
 }
 .docs-page .search, .drive-search .search { max-width: none; }
+
+/* ================= ลงเวลา (attendance) ================= */
+.att-tabs { justify-self: start; }
+.sbadge.info { background: color-mix(in srgb, #2563eb 12%, transparent); color: #2563eb; }
+@media (prefers-color-scheme: dark) { .sbadge.info { color: #7aa7ff; } }
+.clock-card { display: grid; justify-items: center; gap: 0.45rem; padding: 1.5rem 1.25rem; text-align: center; }
+.clock-time { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.clock-rules { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1rem; }
+.clock-rules span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.clock-card .area-map { width: 100%; }
+.clock-action { margin: 0.6rem 0 0.2rem; display: grid; place-items: center; }
+.clock-btn { width: 148px; height: 148px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; align-content: center; gap: 0.15rem;
+  color: #fff; font: inherit; box-shadow: 0 10px 28px color-mix(in srgb, var(--btn-c) 40%, transparent), inset 0 -4px 0 rgb(0 0 0 / 0.12);
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--btn-c) 70%, #fff), var(--btn-c)); transition: transform 0.12s, box-shadow 0.2s, filter 0.2s; }
+.clock-btn.in { --btn-c: #e11d74; }
+.clock-btn.out { --btn-c: #2563eb; }
+.clock-btn strong { font-size: 1.35rem; }
+.clock-btn span { font-variant-numeric: tabular-nums; opacity: 0.9; }
+.clock-btn:not(:disabled):hover { transform: translateY(-2px); }
+.clock-btn:not(:disabled):active { transform: scale(0.96); }
+.clock-btn:disabled { filter: grayscale(0.9); opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.clock-btn:focus-visible { outline: 3px solid var(--brand); outline-offset: 4px; }
+.clock-done { display: grid; justify-items: center; gap: 0.35rem; color: var(--ok); font-weight: 700; font-size: 1.1rem; }
+.clock-done.leave { color: #2563eb; }
+.clock-done .btn { font-weight: 500; font-size: 0.85rem; }
+.clock-today { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem 0.9rem; margin-top: 0.3rem;
+  padding: 0.6rem 1rem; border-radius: 12px; background: var(--surface-2); }
+.clock-slot { display: inline-flex; align-items: center; gap: 0.35rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.clock-slot svg { color: var(--muted); }
+.late-note { color: var(--warn); font-weight: 600; }
+.month-input { width: auto; min-height: 40px; }
+.att-stats { margin: 0.1rem 0 0.2rem; }
+.stat.static { cursor: default; }
+.stat.static:hover { transform: none; }
+.stat.static .stat-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; grid-row: span 2; }
+.stat.static .stat-n { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+.stat.static.ok .stat-icon { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
+.stat.static.wait .stat-icon { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.stat.static.off .stat-icon { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
+.stat.static.info .stat-icon { background: color-mix(in srgb, #2563eb 12%, transparent); color: #2563eb; }
+.stat.static.brand .stat-icon { background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); }
+.stat.static.mute .stat-icon { background: var(--surface-2); color: var(--muted); }
+.att-table td { vertical-align: middle; }
+.att-date { display: flex; align-items: baseline; gap: 0.4rem; white-space: nowrap; }
+.att-day { font-weight: 700; font-size: 1.05rem; min-width: 1.4rem; }
+.att-time { font-variant-numeric: tabular-nums; }
+.att-fix { text-align: right; }
+.att-table tr.off td { color: var(--muted); }
+.att-table.report td.zero { color: var(--muted); opacity: 0.6; }
+.att-table.report td.warn { color: var(--warn); font-weight: 600; }
+.att-table.report td.bad { color: var(--danger); font-weight: 700; }
+.att-person { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 500; white-space: nowrap; }
+.att-person .chat-avatar.sm { width: 28px; height: 28px; font-size: 0.75rem; }
+.report-tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.report-tools .search { flex: 1; min-width: 200px; max-width: none; }
+.report-tools .search input { min-height: 40px; }
+@media (max-width: 760px) {
+  .clock-btn { width: 136px; height: 136px; }
+  .att-table th:nth-child(5), .att-table td.att-fix:empty { display: none; }
+}
+.stat.static:hover { box-shadow: var(--shadow-sm); }
+.stat.static .stat-n small { font-size: 0.8rem; font-weight: 500; color: var(--muted); }
