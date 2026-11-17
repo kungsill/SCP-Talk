@@ -26,6 +26,8 @@ def lan_ip() -> str:
 
 def main():
     port = sys.argv[sys.argv.index('--port') + 1] if '--port' in sys.argv else '8095'
+    # --seeding: this computer only, sign-up open, while the made-up accounts are created.
+    seeding = '--seeding' in sys.argv
     lab = (ROOT / '.local/media/server.yaml').read_text()
     lk_secret = lab.split('  local-spike: ', 1)[1].strip()
     DEMO.mkdir(parents=True, exist_ok=True)
@@ -37,13 +39,14 @@ def main():
                 jwt = line.split('=', 1)[1]
     ip = lan_ip()
     env.write_text('\n'.join([
-        f'SCP_ADDR=0.0.0.0:{port}',
+        f'SCP_ADDR={"127.0.0.1" if seeding else "0.0.0.0"}:{port}',
         f'SCP_JWT_SECRET={jwt}',
         'SCP_DB_DRIVER=sqlite',
         f'SCP_DATABASE_URL={(DEMO / "demo.db").as_posix()}',
         f'SCP_STORAGE_DIR={(DEMO / "files").as_posix()}',
         f'SCP_APP_DIR={(DEMO / "app").as_posix()}',  # the Android app, downloadable from the demo
-        'SCP_REGISTRATION_MODE=open',
+        # Demo accounts only: nobody signs up without an invite code (the demo may be on the internet).
+        f'SCP_REGISTRATION_MODE={"open" if seeding else "invite"}',
         # No SCP_PUBLIC_URL: it must be https off localhost; links then use the address each device opened.
         f'SCP_WEB_DIR={(ROOT / "web/dist").as_posix()}',
         'SCP_LIVEKIT_URL=ws://127.0.0.1:17880',
