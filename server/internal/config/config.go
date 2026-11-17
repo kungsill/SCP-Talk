@@ -32,6 +32,7 @@ type Config struct {
 	TLSKey           string
 	RecallWindow     time.Duration
 	ReminderLead     time.Duration
+	CallRing         time.Duration // how long a call rings before it counts as missed
 	SMSURL           string
 	SMSToken         string
 	FCMProject       string
@@ -133,6 +134,9 @@ func Load() (*Config, error) {
 	}
 	if c.ReminderLead, err = time.ParseDuration(env("SCP_MEETING_REMINDER", "10m")); err != nil {
 		return nil, fmt.Errorf("SCP_MEETING_REMINDER: %w", err)
+	}
+	if c.CallRing, err = time.ParseDuration(env("SCP_CALL_RING", "30s")); err != nil {
+		return nil, fmt.Errorf("SCP_CALL_RING: %w", err)
 	}
 	mb, err := strconv.ParseInt(env("SCP_MAX_UPLOAD_MB", "100"), 10, 64)
 	if err != nil || mb <= 0 {

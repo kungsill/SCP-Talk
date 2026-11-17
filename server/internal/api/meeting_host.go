@@ -133,6 +133,20 @@ func (s *Server) mediaWebhook(w http.ResponseWriter, r *http.Request) error {
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return badRequest("bad event")
 	}
+	ctx := r.Context()
+	if callID, ok := strings.CutPrefix(ev.Room.Name, callRoomPrefix); ok {
+		if ev.ID != "" {
+			res, err := s.DB.Exec(ctx, `INSERT INTO media_events (id, created_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, ev.ID, now())
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				s.callMediaEvent(ctx, callID, ev.Event, ev.Participant.Identity)
+			}
+		}
+		w.WriteHeader(204)
+		return nil
+	}
 	meetingID, ok := strings.CutPrefix(ev.Room.Name, roomNamePrefix)
 	if !ok || ev.ID == "" {
 		w.WriteHeader(204) // not a meeting room of ours
@@ -142,7 +156,6 @@ func (s *Server) mediaWebhook(w http.ResponseWriter, r *http.Request) error {
 	if sec, err := ev.CreatedAt.Int64(); err == nil && sec > 0 && sec < 1e11 {
 		at = sec * 1000
 	}
-	ctx := r.Context()
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		// LiveKit retries deliveries; each event is applied once.
 		res, err := tx.Exec(ctx, `INSERT INTO media_events (id, created_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, ev.ID, now())

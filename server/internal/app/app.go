@@ -96,6 +96,7 @@ func Build(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger) 
 		go srv.RunScheduler(ctx)
 		go srv.RunExpiry(ctx)
 		go srv.RunPush(ctx)
+		go srv.RunCalls(ctx)
 	}
 	return &App{Server: srv, Hub: hub, Handler: srv.Routes(ws)}
 }

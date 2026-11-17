@@ -427,6 +427,12 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/notifications/{id}/read", s.readNotification)
 		private("POST /api/v1/notifications/read-all", s.readAllNotifications)
 
+		private("POST /api/v1/conversations/{id}/calls", s.startCall)
+		private("GET /api/v1/calls/active", s.activeCalls)
+		private("GET /api/v1/calls/{id}", s.getCall)
+		private("POST /api/v1/calls/{id}/accept", s.acceptCall)
+		private("POST /api/v1/calls/{id}/decline", s.declineCall)
+		private("POST /api/v1/calls/{id}/leave", s.leaveCall)
 		private("GET /api/v1/meetings", s.listMeetings)
 		private("POST /api/v1/meetings", s.createMeeting)
 		private("GET /api/v1/meetings/{id}", s.getMeeting)
