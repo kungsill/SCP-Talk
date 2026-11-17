@@ -42,7 +42,7 @@ test('folders, restricted permissions, versions, share link and trash', async ({
   // Head creates a folder and uploads into it.
   const h = await open(browser, head, '/drive');
   promptAnswers.push('การเงิน');
-  await h.getByRole('button', { name: '+ โฟลเดอร์' }).click();
+  await h.getByRole('button', { name: 'โฟลเดอร์ใหม่' }).click();
   await row(h, 'การเงิน').getByRole('link').click();
   await h.getByLabel('อัปโหลดไฟล์').setInputFiles({ name: 'งบประมาณ.csv', mimeType: 'text/csv', buffer: Buffer.from('v1') });
   await expect(row(h, 'งบประมาณ.csv')).toBeVisible();
@@ -56,7 +56,7 @@ test('folders, restricted permissions, versions, share link and trash', async ({
   await expect(acl.getByLabel('สิทธิ์ของ Ben')).toHaveValue('viewer');
   await shot(h, '25-drive-acl');
   await acl.getByRole('button', { name: 'บันทึกสิทธิ์' }).click();
-  await expect(row(h, 'การเงิน')).toContainText('🔒');
+  await expect(row(h, 'การเงิน')).toContainText('จำกัดสิทธิ์');
 
   // Cat cannot see it; Ben sees it read-only.
   const c = await open(browser, cat, '/drive');
@@ -64,7 +64,7 @@ test('folders, restricted permissions, versions, share link and trash', async ({
   const b = await open(browser, ben, '/drive');
   await row(b, 'การเงิน').getByRole('link').click();
   await expect(b.getByText('สิทธิ์ของคุณ: ดูอย่างเดียว')).toBeVisible();
-  await expect(b.getByRole('button', { name: '⬆ อัปโหลด' })).toHaveCount(0);
+  await expect(b.getByRole('button', { name: 'อัปโหลด', exact: true })).toHaveCount(0);
   const dl = b.waitForEvent('download');
   await row(b, 'งบประมาณ.csv').getByRole('button', { name: 'ดาวน์โหลด' }).click();
   expect((await dl).suggestedFilename()).toBe('งบประมาณ.csv');
@@ -98,7 +98,7 @@ test('folders, restricted permissions, versions, share link and trash', async ({
   // Trash and restore.
   await row(h, 'งบประมาณ.csv').getByRole('button', { name: 'ลบ' }).click();
   await expect(row(h, 'งบประมาณ.csv')).toHaveCount(0);
-  await h.getByRole('link', { name: '🗑️ ถังขยะ' }).click();
+  await h.getByRole('link', { name: 'ถังขยะ' }).click();
   await row(h, 'งบประมาณ.csv').getByRole('button', { name: 'กู้คืน' }).click();
   await h.goto('/drive');
   await row(h, 'การเงิน').getByRole('link').click();

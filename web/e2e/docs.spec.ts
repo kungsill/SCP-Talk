@@ -214,3 +214,25 @@ test('unsent edits in an open tab merge after a network interruption and survive
   await a.context().close();
   await b.context().close();
 });
+
+test('new document from the list, rename it in place, find it again', async ({ browser, request }) => {
+  const { ann } = await setup(request);
+  const a = await open(browser, ann, '/docs');
+  await a.getByRole('button', { name: 'เอกสารใหม่' }).click();
+  const dlg = a.getByRole('dialog', { name: 'เอกสารใหม่' });
+  await dlg.getByLabel('ชื่อเอกสาร').fill('ร่างแผนอบรม');
+  await dlg.getByText('เฉพาะคนที่เลือก', { exact: true }).click();
+  await expect(dlg.getByRole('radio', { name: /^เฉพาะคนที่เลือก/ })).toBeChecked();
+  await dlg.getByRole('button', { name: 'สร้างเอกสาร' }).click();
+  await a.waitForURL('**/docs/*');
+  const title = a.getByLabel('ชื่อเอกสาร');
+  await expect(title).toHaveValue('ร่างแผนอบรม');
+  await title.fill('แผนอบรมระบบใหม่');
+  await title.press('Enter');
+  await expect(a.getByRole('heading', { level: 1 })).toHaveText('แผนอบรมระบบใหม่');
+  await a.getByRole('link', { name: 'เอกสารทั้งหมด' }).click();
+  const row = a.locator('.doc-row', { hasText: 'แผนอบรมระบบใหม่' });
+  await expect(row).toContainText('เฉพาะคนที่เลือก');
+  await a.getByLabel('ค้นหาเอกสารและ Wiki ที่ฉันมีสิทธิ์').fill('อบรม');
+  await expect(row).toBeVisible();
+});

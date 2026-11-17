@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { Bold, Check, ChevronLeft, CloudOff, Download, Heading2, History, Italic, List, ListOrdered, Loader2, MessageSquare, Redo2, Share2, Trash2, Undo2, X } from 'lucide-react';
+import { Avatar } from './Avatar';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -203,46 +205,70 @@ function DocumentEditor({
   }
   return (
     <section className="document-page">
-      <Link to={doc.spaceId ? '/wiki/' + doc.spaceId : '/docs'}>← {doc.spaceId ? 'กลับพื้นที่ความรู้' : 'เอกสารทั้งหมด'}</Link>
-      <form
-        className="doc-heading"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run(async () => {
-            const r = await docs.update(doc.id, { title });
-            updateMeta({ ...meta, doc: r.doc });
-          });
-        }}
-      >
-        <h1 className="sr-only">{doc.title}</h1>
-        <label>
-          ชื่อเอกสาร
-          <input disabled={!writable} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        {writable && <button className="btn">บันทึกชื่อ</button>}
-      </form>
-      <div className="doc-actions">
-        <span role="status">{status}</span>
-        <span className="muted">
-          {writable ? 'แก้ไขร่วมกัน' : 'ดูอย่างเดียว'} · {people.join(', ')}
+      <div className="doc-top">
+        <Link to={doc.spaceId ? '/wiki/' + doc.spaceId : '/docs'} className="icon-btn" aria-label={doc.spaceId ? 'กลับพื้นที่ความรู้' : 'เอกสารทั้งหมด'} title={doc.spaceId ? 'กลับพื้นที่ความรู้' : 'เอกสารทั้งหมด'}>
+          <ChevronLeft size={22} aria-hidden />
+        </Link>
+        <form
+          className="doc-heading"
+          onSubmit={(e) => {
+            e.preventDefault();
+            (document.activeElement as HTMLElement | null)?.blur();
+          }}
+        >
+          <h1 className="sr-only">{doc.title}</h1>
+          <input
+            aria-label="ชื่อเอกสาร"
+            className="doc-title-input"
+            disabled={!writable}
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={() => {
+              const t = title.trim();
+              if (!t) return setTitle(doc.title);
+              if (t !== doc.title)
+                void run(async () => {
+                  const r = await docs.update(doc.id, { title: t });
+                  updateMeta({ ...meta, doc: r.doc });
+                });
+            }}
+          />
+        </form>
+        <span role="status" className={'doc-status' + (status === 'บันทึกแล้ว' ? ' saved' : status.includes('ยังไม่บันทึก') ? ' offline' : '')}>
+          {status === 'บันทึกแล้ว' ? <Check size={14} aria-hidden /> : status.includes('ยังไม่บันทึก') ? <CloudOff size={14} aria-hidden /> : <Loader2 size={14} aria-hidden className="spin" />}
+          {status}
         </span>
-        <button className="btn small" onClick={() => download(title + '.txt', editor?.getText() ?? '')}>
-          ส่งออกข้อความ
-        </button>
-        <button className="btn small" onClick={() => setPanel(panel === 'comments' ? null : 'comments')}>
+      </div>
+      <div className="doc-actions">
+        <span className="doc-people" title={people.join(', ')}>
+          {people.slice(0, 4).map((n) => (
+            <Avatar key={n} name={n} size="sm" />
+          ))}
+          <span className="muted small">{writable ? 'แก้ไขร่วมกัน' : 'ดูอย่างเดียว'}</span>
+        </span>
+        <span className="grow" />
+        <button className={'btn ghost small' + (panel === 'comments' ? ' on' : '')} onClick={() => setPanel(panel === 'comments' ? null : 'comments')}>
+          <MessageSquare size={16} aria-hidden />
           ความเห็น
         </button>
-        <button className="btn small" onClick={() => setPanel(panel === 'versions' ? null : 'versions')}>
+        <button className={'btn ghost small' + (panel === 'versions' ? ' on' : '')} onClick={() => setPanel(panel === 'versions' ? null : 'versions')}>
+          <History size={16} aria-hidden />
           ประวัติรุ่น
         </button>
         {owner && !doc.spaceId && (
-          <button className="btn small" onClick={() => setPanel(panel === 'sharing' ? null : 'sharing')}>
+          <button className={'btn ghost small' + (panel === 'sharing' ? ' on' : '')} onClick={() => setPanel(panel === 'sharing' ? null : 'sharing')}>
+            <Share2 size={16} aria-hidden />
             แชร์เอกสาร
           </button>
         )}
+        <button className="btn ghost small" onClick={() => download(title + '.txt', editor?.getText() ?? '')}>
+          <Download size={16} aria-hidden />
+          ส่งออกข้อความ
+        </button>
         {owner && (
           <button
-            className="btn danger small"
+            className="btn ghost small danger-text"
             onClick={() => {
               if (confirm('ลบเอกสารนี้?'))
                 void run(async () => {
@@ -251,6 +277,7 @@ function DocumentEditor({
                 });
             }}
           >
+            <Trash2 size={16} aria-hidden />
             ลบเอกสาร
           </button>
         )}
@@ -264,35 +291,37 @@ function DocumentEditor({
         <div className="doc-paper">
           {writable && editor && (
             <div className="doc-toolbar" role="toolbar" aria-label="จัดรูปแบบเอกสาร">
-              <button
-                className={'btn small ' + (editor.isActive('bold') ? 'primary' : '')}
-                onClick={() => editor.chain().focus().toggleBold().run()}
-              >
-                ตัวหนา
-              </button>
-              <button className="btn small" onClick={() => editor.chain().focus().toggleItalic().run()}>
-                ตัวเอียง
-              </button>
-              <button className="btn small" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
-                หัวข้อ
-              </button>
-              <button className="btn small" onClick={() => editor.chain().focus().toggleBulletList().run()}>
-                รายการ
-              </button>
-              <button className="btn small" onClick={() => editor.chain().focus().undo().run()}>
-                เลิกทำ
-              </button>
-              <button className="btn small" onClick={() => editor.chain().focus().redo().run()}>
-                ทำซ้ำ
-              </button>
+              {(
+                [
+                  ['ตัวหนา', Bold, () => editor.chain().focus().toggleBold().run(), editor.isActive('bold')],
+                  ['ตัวเอียง', Italic, () => editor.chain().focus().toggleItalic().run(), editor.isActive('italic')],
+                  ['หัวข้อ', Heading2, () => editor.chain().focus().toggleHeading({ level: 2 }).run(), editor.isActive('heading', { level: 2 })],
+                  ['รายการ', List, () => editor.chain().focus().toggleBulletList().run(), editor.isActive('bulletList')],
+                  ['รายการลำดับเลข', ListOrdered, () => editor.chain().focus().toggleOrderedList().run(), editor.isActive('orderedList')],
+                  null,
+                  ['เลิกทำ', Undo2, () => editor.chain().focus().undo().run(), false],
+                  ['ทำซ้ำ', Redo2, () => editor.chain().focus().redo().run(), false],
+                ] as const
+              ).map((t, i) =>
+                t === null ? (
+                  <span key={i} className="tool-sep" aria-hidden />
+                ) : (
+                  <button key={t[0]} type="button" className={'tool-btn' + (t[3] ? ' on' : '')} aria-label={t[0]} aria-pressed={t[3]} title={t[0]} onClick={t[2]}>
+                    {(() => {
+                      const Icon = t[1];
+                      return <Icon size={18} aria-hidden />;
+                    })()}
+                  </button>
+                ),
+              )}
             </div>
           )}
           <EditorContent editor={editor} />
         </div>
         {panel && (
           <aside className="doc-side card">
-            <button className="btn small" onClick={() => setPanel(null)}>
-              ปิดแผง
+            <button className="icon-btn doc-side-close" onClick={() => setPanel(null)} aria-label="ปิดแผง" title="ปิดแผง">
+              <X size={18} aria-hidden />
             </button>
             {panel === 'sharing' && (
               <>
@@ -349,11 +378,15 @@ function DocumentEditor({
                   <button className="btn primary">ส่งความเห็น</button>
                 </form>
                 {comments.map((c) => (
-                  <article className="doc-comment" key={c.id}>
-                    <strong>{c.by}</strong>
+                  <article className={'doc-comment' + (c.resolved ? ' resolved' : '')} key={c.id}>
+                    <div className="doc-comment-head">
+                      <Avatar name={c.by} size="sm" />
+                      <strong>{c.by}</strong>
+                      <span className="muted small">{new Date(c.createdAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
                     {c.quote && <blockquote>{c.quote}</blockquote>}
                     <p>{c.body}</p>
-                    <span>{c.resolved ? 'ปิดเรื่องแล้ว' : 'ยังไม่ปิดเรื่อง'}</span>
+                    <span className={'sbadge ' + (c.resolved ? 'ok' : 'wait')}>{c.resolved ? 'ปิดเรื่องแล้ว' : 'ยังไม่ปิดเรื่อง'}</span>
                     {writable && (
                       <button
                         className="btn small"

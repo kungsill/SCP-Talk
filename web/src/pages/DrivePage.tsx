@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { Download, File, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderLock, FolderPlus, History, Link2, Lock, Pencil, Search, ShieldCheck, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { listTime } from '../lib/chatview';
 import { api, chat, drive, errorMessage, type AclEntry, type DriveFile, type DriveFolder, type DriveListing, type Member } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
@@ -7,7 +9,22 @@ import { saveBlob } from '../lib/download';
 
 const roleLabel = { viewer: 'ดูอย่างเดียว', editor: 'แก้ไขได้', manager: 'จัดการ' } as const;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
-const icon = (mime: string) => (mime.startsWith('image/') ? '🖼️' : mime === 'application/pdf' ? '📕' : mime.includes('sheet') || mime.includes('excel') ? '📊' : mime.includes('word') ? '📘' : '📄');
+/** Icon and colour per file type. */
+function fileKind(mime: string): [LucideIcon, string] {
+  if (mime.startsWith('image/')) return [FileImage, '#7c3aed'];
+  if (mime === 'application/pdf') return [FileText, '#dc2626'];
+  if (mime.includes('sheet') || mime.includes('excel') || mime.includes('csv')) return [FileSpreadsheet, '#15803d'];
+  if (mime.includes('word') || mime.startsWith('text/')) return [FileText, '#2563eb'];
+  return [File, '#64748b'];
+}
+function FileIcon({ mime }: { mime: string }) {
+  const [Icon, c] = fileKind(mime);
+  return (
+    <span className="file-tile" style={{ '--c': c } as React.CSSProperties} aria-hidden>
+      <Icon size={20} />
+    </span>
+  );
+}
 
 async function save(id: string, name: string) {
   await saveBlob(await chat.fileBlob(id), name);
@@ -82,10 +99,13 @@ export function DrivePage() {
   return (
     <>
       <div className="page-head">
-        <h1>ไฟล์</h1>
+        <div>
+          <h1>ไฟล์</h1>
+          <p className="muted small page-sub">ไฟล์ขององค์กร แยกโฟลเดอร์ กำหนดสิทธิ์ได้ เก็บทุกรุ่น</p>
+        </div>
         <div className="actions wrap">
           <Link className="btn ghost" to="/drive?view=trash">
-            🗑️ ถังขยะ
+            <Trash2 size={16} aria-hidden /> ถังขยะ
           </Link>
           {canWrite && (
             <>
@@ -96,10 +116,10 @@ export function DrivePage() {
                   if (name?.trim()) void run('folder', () => drive.createFolder(org.id, name.trim(), folder));
                 }}
               >
-                + โฟลเดอร์
+                <FolderPlus size={16} aria-hidden /> โฟลเดอร์ใหม่
               </button>
               <button className="btn primary" onClick={() => input.current?.click()} disabled={busy !== ''}>
-                {busy === 'upload' ? 'กำลังอัปโหลด…' : '⬆ อัปโหลด'}
+                <Upload size={16} aria-hidden /> {busy === 'upload' ? 'กำลังอัปโหลด…' : 'อัปโหลด'}
               </button>
               <input
                 ref={input}
@@ -127,18 +147,24 @@ export function DrivePage() {
             <Link to={`/drive?folder=${p.id}`}>{p.name}</Link>
           </span>
         ))}
-        {data?.folder?.restricted && <span className="chip small"> 🔒 จำกัดสิทธิ์</span>}
+        {data?.folder?.restricted && (
+          <span className="vis-badge vis-private">
+            <Lock size={12} aria-hidden /> จำกัดสิทธิ์
+          </span>
+        )}
         {data && data.role !== 'editor' && <span className="muted small"> · สิทธิ์ของคุณ: {roleLabel[data.role as keyof typeof roleLabel] ?? '—'}</span>}
       </nav>
       <form
-        className="row-form"
+        className="row-form drive-search"
         onSubmit={(e) => {
           e.preventDefault();
           load(q.trim());
         }}
       >
-        <input placeholder="ค้นหาไฟล์ทั้งองค์กร" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาไฟล์" />
-        <button className="btn small">ค้นหา</button>
+        <label className="search">
+          <Search size={18} aria-hidden />
+          <input type="search" placeholder="ค้นหาไฟล์ทั้งองค์กร แล้วกด Enter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาไฟล์" />
+        </label>
         {q && (
           <button
             type="button"
@@ -157,33 +183,47 @@ export function DrivePage() {
           {error}
         </p>
       )}
-      {data && data.folders.length + data.files.length === 0 && <div className="card empty muted">ยังไม่มีไฟล์ในโฟลเดอร์นี้</div>}
-      <ul className="drive-list card">
+      {data && data.folders.length + data.files.length === 0 && (
+        <div className="empty-state card">
+          <Folder size={34} aria-hidden />
+          <p>{q ? 'ไม่พบไฟล์ที่ตรงกับคำค้น' : 'ยังไม่มีไฟล์ในโฟลเดอร์นี้'}</p>
+        </div>
+      )}
+      <ul className={'drive-list card' + (data && data.folders.length + data.files.length === 0 ? ' empty' : '')}>
         {data?.folders.map((f) => (
           <li key={f.id} className="drive-row">
             <Link to={`/drive?folder=${f.id}`} className="drive-name" onClick={() => setQ('')}>
-              <span aria-hidden>{f.restricted ? '🔒' : '📁'}</span> {f.name}
+              <span className="file-tile folder" aria-hidden>
+                {f.restricted ? <FolderLock size={20} /> : <Folder size={20} />}
+              </span>
+              <span className="drive-text">
+                <strong>{f.name}</strong>
+                <span className="muted small">
+                  โฟลเดอร์{f.restricted && ' · จำกัดสิทธิ์'} · {roleLabel[f.role as keyof typeof roleLabel]}
+                </span>
+              </span>
             </Link>
-            <span className="muted small">{roleLabel[f.role as keyof typeof roleLabel]}</span>
             <span className="drive-actions">
               {(f.role === 'editor' || f.role === 'manager') && (
                 <button
-                  className="btn ghost small"
+                  className="icon-btn"
+                  aria-label="เปลี่ยนชื่อ"
+                  title="เปลี่ยนชื่อ"
                   onClick={() => {
                     const name = window.prompt('ชื่อใหม่', f.name);
                     if (name?.trim()) void run('rename', () => drive.updateFolder(org.id, f.id, { name: name.trim() }));
                   }}
                 >
-                  เปลี่ยนชื่อ
+                  <Pencil size={17} aria-hidden />
                 </button>
               )}
               {f.role === 'manager' && (
                 <>
-                  <button className="btn ghost small" onClick={() => setDialog({ kind: 'acl', folder: f })}>
-                    สิทธิ์
+                  <button className="icon-btn" aria-label="สิทธิ์" title="สิทธิ์การเข้าถึง" onClick={() => setDialog({ kind: 'acl', folder: f })}>
+                    <ShieldCheck size={17} aria-hidden />
                   </button>
-                  <button className="btn ghost small danger" onClick={() => window.confirm(`ย้าย "${f.name}" ไปถังขยะ?`) && run('del', () => drive.deleteFolder(org.id, f.id))}>
-                    ลบ
+                  <button className="icon-btn danger-text" aria-label="ลบ" title="ย้ายไปถังขยะ" onClick={() => window.confirm(`ย้าย "${f.name}" ไปถังขยะ?`) && run('del', () => drive.deleteFolder(org.id, f.id))}>
+                    <Trash2 size={17} aria-hidden />
                   </button>
                 </>
               )}
@@ -193,42 +233,47 @@ export function DrivePage() {
         {data?.files.map((f) => (
           <li key={f.id} className="drive-row">
             <button className="drive-name link-like" onClick={() => setDialog({ kind: 'preview', file: f })}>
-              <span aria-hidden>{icon(f.mime)}</span> {f.name}
+              <FileIcon mime={f.mime} />
+              <span className="drive-text">
+                <strong>{f.name}</strong>
+                <span className="muted small">
+                  {size(f.size)} · {f.uploaderName} · {listTime(f.updatedAt)}
+                  {f.versionNo > 1 && ` · รุ่น ${f.versionNo}`}
+                </span>
+              </span>
             </button>
-            <span className="muted small">
-              {size(f.size)} · {f.uploaderName} · {formatDate(f.updatedAt)}
-              {f.versionNo > 1 && ` · รุ่น ${f.versionNo}`}
-            </span>
             <span className="drive-actions">
-              <button className="btn ghost small" onClick={() => save(f.id, f.name)}>
-                ดาวน์โหลด
+              <button className="icon-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={() => save(f.id, f.name)}>
+                <Download size={17} aria-hidden />
               </button>
               {(f.role === 'editor' || f.role === 'manager') && (
                 <>
-                  <button className="btn ghost small" onClick={() => setDialog({ kind: 'versions', file: f })}>
-                    รุ่น
+                  <button className="icon-btn" aria-label="รุ่น" title="รุ่นของไฟล์" onClick={() => setDialog({ kind: 'versions', file: f })}>
+                    <History size={17} aria-hidden />
                   </button>
-                  <button className="btn ghost small" onClick={() => setDialog({ kind: 'share', file: f })}>
-                    แชร์ลิงก์
+                  <button className="icon-btn" aria-label="แชร์ลิงก์" title="แชร์ลิงก์" onClick={() => setDialog({ kind: 'share', file: f })}>
+                    <Link2 size={17} aria-hidden />
                   </button>
                   <button
-                    className="btn ghost small"
+                    className="icon-btn"
+                    aria-label="เปลี่ยนชื่อ"
+                    title="เปลี่ยนชื่อ"
                     onClick={() => {
                       const name = window.prompt('ชื่อใหม่', f.name);
                       if (name?.trim()) void run('rename', () => drive.updateFile(f.id, { name: name.trim() }));
                     }}
                   >
-                    เปลี่ยนชื่อ
+                    <Pencil size={17} aria-hidden />
                   </button>
                 </>
               )}
               {f.canDelete && (
                 <>
-                  <button className="btn ghost small" onClick={() => setDialog({ kind: 'move', file: f })}>
-                    ย้าย
+                  <button className="icon-btn" aria-label="ย้าย" title="ย้ายไปโฟลเดอร์อื่น" onClick={() => setDialog({ kind: 'move', file: f })}>
+                    <FolderInput size={17} aria-hidden />
                   </button>
-                  <button className="btn ghost small danger" onClick={() => window.confirm(`ย้าย "${f.name}" ไปถังขยะ?`) && run('del', () => drive.deleteFile(f.id))}>
-                    ลบ
+                  <button className="icon-btn danger-text" aria-label="ลบ" title="ย้ายไปถังขยะ" onClick={() => window.confirm(`ย้าย "${f.name}" ไปถังขยะ?`) && run('del', () => drive.deleteFile(f.id))}>
+                    <Trash2 size={17} aria-hidden />
                   </button>
                 </>
               )}

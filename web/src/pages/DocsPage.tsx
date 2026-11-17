@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { BookOpen, ChevronLeft, Eye, FilePlus2, FileText, Lock, Plus, Search, Settings2, Users, X, type LucideIcon } from 'lucide-react';
+import { avatarColor, listTime } from '../lib/chatview';
 import { api, errorMessage, type Member } from '../lib/api';
 import { docs, type DocumentInfo, type DocMember, type PageNode, type Space, type Visibility } from '../lib/docs';
 import { useOrg } from './Layout';
@@ -9,6 +11,46 @@ export const visibilityNames: Record<Visibility, string> = {
   org_view: 'สมาชิกองค์กรดูได้',
   private: 'เฉพาะคนที่เลือก',
 };
+const visibilityIcons: Record<Visibility, LucideIcon> = { org_edit: Users, org_view: Eye, private: Lock };
+
+/** Small badge: who can see and edit. */
+export function VisibilityBadge({ v }: { v: Visibility }) {
+  const Icon = visibilityIcons[v];
+  return (
+    <span className={'vis-badge vis-' + v}>
+      <Icon size={12} aria-hidden />
+      {visibilityNames[v]}
+    </span>
+  );
+}
+
+/** Three choices as cards instead of a dropdown. */
+function VisibilityPicker({ value, onChange }: { value: Visibility; onChange: (v: Visibility) => void }) {
+  const hint: Record<Visibility, string> = {
+    org_edit: 'ทุกคนในองค์กรเปิดและแก้ไขได้',
+    org_view: 'ทุกคนอ่านได้ แก้ไขได้เฉพาะคนที่เลือก',
+    private: 'เห็นเฉพาะคุณและคนที่แชร์ให้',
+  };
+  return (
+    <fieldset className="vis-picker">
+      <legend>ใครเห็นได้บ้าง</legend>
+      {(Object.keys(visibilityNames) as Visibility[]).map((v) => {
+        const Icon = visibilityIcons[v];
+        return (
+          <label key={v} className={'vis-option' + (value === v ? ' on' : '')}>
+            <input type="radio" name="visibility" checked={value === v} onChange={() => onChange(v)} />
+            <Icon size={18} aria-hidden />
+            <span>
+              <strong>{visibilityNames[v]}</strong>
+              <span className="muted small">{hint[v]}</span>
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 export function VisibilitySelect({ value, onChange }: { value: Visibility; onChange: (v: Visibility) => void }) {
   return (
     <label>
@@ -132,55 +174,102 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
       setBusy(false);
     }
   }
+  const [creating, setCreating] = useState(false);
+  const shownDocs = [...items].sort((a, b) => b.updatedAt - a.updatedAt);
   return (
-    <section>
+    <section className="docs-page">
       <header className="page-head">
-        <h1>{wiki ? 'คลังความรู้' : 'เอกสารร่วมแก้ไข'}</h1>
+        <div>
+          <h1>{wiki ? 'คลังความรู้' : 'เอกสาร'}</h1>
+          <p className="muted small page-sub">{wiki ? 'คู่มือ ระเบียบ และความรู้ของหน่วยงาน จัดเป็นพื้นที่และหน้า' : 'เขียนร่วมกันได้พร้อมกันหลายคน บันทึกอัตโนมัติ'}</p>
+        </div>
+        <button className="btn primary" onClick={() => setCreating(true)}>
+          <Plus size={16} aria-hidden /> {wiki ? 'พื้นที่ใหม่' : 'เอกสารใหม่'}
+        </button>
       </header>
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-      <form className="card row-form wrap" onSubmit={create}>
-        <label>
-          {wiki ? 'ชื่อพื้นที่' : 'ชื่อเอกสาร'}
-          <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <VisibilitySelect value={visibility} onChange={setVisibility} />
-        <button className="btn primary" disabled={busy}>
-          {wiki ? 'สร้างพื้นที่' : 'สร้างเอกสาร'}
-        </button>
-      </form>
-      <label>
-        ค้นหาเอกสารและ Wiki ที่ฉันมีสิทธิ์
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <label className="search">
+        <Search size={18} aria-hidden />
+        <input type="search" aria-label="ค้นหาเอกสารและ Wiki ที่ฉันมีสิทธิ์" placeholder="ค้นหาชื่อหรือเนื้อหาในเอกสารและคลังความรู้" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       {wiki && !query && (
-        <div className="doc-cards">
+        <div className="space-grid">
           {spaces.map((s) => (
-            <Link className="card" key={s.id} to={'/wiki/' + s.id}>
-              <h2>{s.name}</h2>
-              <p>
-                {s.pages} หน้า · {visibilityNames[s.visibility]}
-              </p>
+            <Link className="card space-card" key={s.id} to={'/wiki/' + s.id}>
+              <span className="space-icon" style={{ '--c': avatarColor(s.name) } as React.CSSProperties} aria-hidden>
+                <BookOpen size={22} />
+              </span>
+              <span className="space-text">
+                <strong>{s.name}</strong>
+                <span className="muted small">{s.pages} หน้า</span>
+                <VisibilityBadge v={s.visibility} />
+              </span>
             </Link>
           ))}
-          {spaces.length === 0 && <p className="muted">ยังไม่มีพื้นที่ความรู้</p>}
+          {spaces.length === 0 && (
+            <div className="empty-state card">
+              <BookOpen size={34} aria-hidden />
+              <p>ยังไม่มีพื้นที่ความรู้ เริ่มจากคู่มือของหน่วยงานคุณ</p>
+            </div>
+          )}
         </div>
       )}
       {(!wiki || query) && (
-        <div className="doc-cards">
-          {items.map((d) => (
-            <Link className="card doc-result" key={d.id} to={'/docs/' + d.id}>
-              <h2>{d.title}</h2>
-              <p className="muted">
-                {d.spaceId ? 'หน้า Wiki' : visibilityNames[d.visibility]} · {d.creatorName}
-              </p>
-              <p>{d.snippet}</p>
-            </Link>
+        <ul className="doc-list">
+          {shownDocs.map((d) => (
+            <li key={d.id}>
+              <Link className="card doc-row doc-result" to={'/docs/' + d.id}>
+                <span className={'doc-icon' + (d.spaceId ? ' wiki' : '')} aria-hidden>
+                  {d.spaceId ? <BookOpen size={20} /> : <FileText size={20} />}
+                </span>
+                <span className="doc-main">
+                  <strong className="doc-title">{d.title}</strong>
+                  {d.snippet && <span className="muted small doc-snippet">{d.snippet}</span>}
+                  <span className="doc-meta muted small">
+                    แก้ไข {listTime(d.updatedAt)} · {d.creatorName}
+                  </span>
+                </span>
+                {d.spaceId ? <span className="vis-badge">หน้าในคลังความรู้</span> : <VisibilityBadge v={d.visibility} />}
+              </Link>
+            </li>
           ))}
-          {items.length === 0 && <p className="muted">ไม่พบเอกสาร</p>}
+          {items.length === 0 && (
+            <li className="empty-state card">
+              <FileText size={34} aria-hidden />
+              <p>{query ? 'ไม่พบเอกสารที่ตรงกับคำค้น' : 'ยังไม่มีเอกสาร กด "เอกสารใหม่" เพื่อเริ่มเขียน'}</p>
+            </li>
+          )}
+        </ul>
+      )}
+      {creating && (
+        <div className="dialog-backdrop" onClick={() => setCreating(false)}>
+          <form className="dialog card form new-doc" role="dialog" aria-label={wiki ? 'พื้นที่ใหม่' : 'เอกสารใหม่'} onClick={(e) => e.stopPropagation()} onSubmit={create}>
+            <header>
+              <h2>
+                {wiki ? <BookOpen size={20} aria-hidden /> : <FilePlus2 size={20} aria-hidden />} {wiki ? 'พื้นที่ความรู้ใหม่' : 'เอกสารใหม่'}
+              </h2>
+              <button type="button" className="icon-btn" aria-label="ปิด" onClick={() => setCreating(false)}>
+                <X size={18} aria-hidden />
+              </button>
+            </header>
+            <label>
+              {wiki ? 'ชื่อพื้นที่' : 'ชื่อเอกสาร'}
+              <input required autoFocus maxLength={200} value={title} placeholder={wiki ? 'เช่น คู่มืองานพยาบาล' : 'เช่น แผนงานเดือนธันวาคม'} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <VisibilityPicker value={visibility} onChange={setVisibility} />
+            <div className="actions">
+              <button type="button" className="btn ghost" onClick={() => setCreating(false)}>
+                ยกเลิก
+              </button>
+              <button className="btn primary" disabled={busy}>
+                {wiki ? 'สร้างพื้นที่' : 'สร้างเอกสาร'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>
@@ -214,13 +303,18 @@ export function WikiSpacePage() {
   const canEdit = space.role !== 'viewer';
   const roots = pages.filter((p) => !p.parentId || !pages.some((n) => n.id === p.parentId));
   function tree(nodes: PageNode[], visited = new Set<string>()) {
+    if (!nodes.length) return null;
     return (
       <ul className="wiki-tree">
         {nodes
           .filter((p) => !visited.has(p.id))
           .map((p) => (
             <li key={p.id}>
-              <Link to={'/docs/' + p.id}>{p.title}</Link>
+              <Link to={'/docs/' + p.id} className="wiki-page">
+                <FileText size={17} aria-hidden />
+                <span className="grow">{p.title}</span>
+                <span className="muted small">{listTime(p.updatedAt)}</span>
+              </Link>
               {tree(
                 pages.filter((n) => n.parentId === p.id),
                 new Set([...visited, p.id]),
@@ -231,19 +325,43 @@ export function WikiSpacePage() {
     );
   }
   return (
-    <section>
-      <Link to="/wiki">← คลังความรู้</Link>
-      <h1>{space.name}</h1>
+    <section className="docs-page">
+      <Link to="/wiki" className="back-link">
+        <ChevronLeft size={16} aria-hidden /> คลังความรู้
+      </Link>
+      <header className="page-head space-head">
+        <div className="space-head-main">
+          <span className="space-icon" style={{ '--c': avatarColor(space.name) } as React.CSSProperties} aria-hidden>
+            <BookOpen size={24} />
+          </span>
+          <div>
+            <h1>{space.name}</h1>
+            <p className="muted small page-sub">
+              {pages.length} หน้า · <VisibilityBadge v={space.visibility} />
+            </p>
+          </div>
+        </div>
+        {space.role === 'manager' && (
+          <button className="btn ghost" onClick={() => setSettings(!settings)} aria-expanded={settings}>
+            <Settings2 size={16} aria-hidden /> จัดการพื้นที่
+          </button>
+        )}
+      </header>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {tree(roots)}
-      {!pages.length && <p className="muted">พื้นที่นี้ยังไม่มีหน้า</p>}
+      {pages.length > 0 && <div className="card wiki-card">{tree(roots)}</div>}
+      {!pages.length && (
+        <div className="empty-state card">
+          <FileText size={34} aria-hidden />
+          <p>พื้นที่นี้ยังไม่มีหน้า{canEdit ? ' เพิ่มหน้าแรกได้ด้านล่าง' : ''}</p>
+        </div>
+      )}
       {canEdit && (
         <form
-          className="card row-form wrap"
+          className="card row-form wrap wiki-add"
           onSubmit={async (e) => {
             e.preventDefault();
             try {
@@ -269,14 +387,14 @@ export function WikiSpacePage() {
               ))}
             </select>
           </label>
-          <button className="btn primary">สร้างหน้า</button>
+          <button className="btn primary">
+            <Plus size={16} aria-hidden />
+            สร้างหน้า
+          </button>
         </form>
       )}
       {space.role === 'manager' && (
         <>
-          <button className="btn" onClick={() => setSettings(!settings)}>
-            จัดการพื้นที่
-          </button>
           {settings && (
             <div className="card form">
               <label>
