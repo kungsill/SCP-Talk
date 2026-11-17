@@ -10,6 +10,7 @@
 //	scptalk-server import-staff ORG [-days 14] [-dry-run] < staff.json
 //	                                            create/update staff from HR (JSON on stdin,
 //	                                            temporary password in SCP_STAFF_INITIAL_PASSWORD)
+//	scptalk-server backup FILE                  copy the SQLite database to FILE while it runs
 //	scptalk-server version
 package main
 
@@ -111,6 +112,14 @@ func main() {
 		res, err := d.Exec(ctx, `UPDATE users SET is_superadmin = ?, updated_at = ? WHERE email = ?`, cmd == "make-superadmin", time.Now().UnixMilli(), email)
 		mustOne(res, err, email)
 		fmt.Println(cmd, "done for", email)
+	case "backup":
+		if len(args) != 1 {
+			fatal("usage", errors.New("backup FILE"))
+		}
+		if err := d.BackupTo(ctx, args[0]); err != nil {
+			fatal("backup", err)
+		}
+		fmt.Println("backup written to", args[0])
 	case "import-staff":
 		importStaff(ctx, cfg, d, args)
 	default:

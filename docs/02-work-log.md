@@ -361,3 +361,13 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - ใครเปิดไฟล์อยู่: `POST/DELETE /api/v1/files/{id}/editing` (หน่วยความจำ, หมดอายุ 90 วินาที, ตรวจสิทธิ์ไฟล์) แถบเหลืองบอกชื่อ; ก่อนบันทึกถ้ารุ่นในระบบใหม่กว่ารุ่นที่เปิดมา ถามก่อนบันทึกทับ
 - แก้แคช `/office/`: เก็บถาวรเฉพาะไฟล์ชื่อมีรหัสรุ่น; ตัวเชื่อม/boot.js/ฟอนต์ ตรวจใหม่ทุกครั้ง (เดิมเก็บถาวร ทำให้อัปเดตตัวเชื่อมไม่ถึงผู้ใช้)
 - เทสต์: Go `TestFileEditingPresence` + ปรับ `TestOfficeServing`, vitest `editorsText`, e2e "two people on one file" (เห็นชื่อ, ถามก่อนบันทึกทับ, ถามก่อนออก); ผลตรวจ go test ./... ผ่าน, vitest 81, Playwright 44 ผ่าน (office 5/5 สองรอบ)
+
+## 17 พฤศจิกายน 2569 — ชุดติดตั้งเครื่องเซิร์ฟเวอร์ทดลองใน LAN (Cloudflare Tunnel)
+
+- `tools/make-server-bundle.ps1`: สร้างโฟลเดอร์พร้อมคัดลอก `.local/bundle/SCPTalk-Server` (เซิร์ฟเวอร์ Windows, เว็บ, Office ออนไลน์, LiveKit, แอป Android, สคริปต์) พร้อม `config/scptalk.env` รหัสลับใหม่ (https://talk.pingmori.com, ฟังเฉพาะ 127.0.0.1:8088, TRUST_PROXY, ปิดสมัครเอง=invite, อัปโหลด 95 MB ตาม Cloudflare) และ `config/livekit.yaml` (node_ip 192.168.220.193, UDP 7882/TCP 7881); รันซ้ำเก็บ config/data เดิม
+- `tools/bundle-bootstrap.ps1`: บนเครื่องหลัก สร้างผู้ดูแล+องค์กรผ่าน API (พอร์ตส่วนตัว เปิดสมัครชั่วคราว), นำเข้าพนักงานจากไฟล์ HR ผ่าน pipe (ไม่มีไฟล์รายชื่อระหว่างทาง แสดงแค่จำนวน), make-superadmin; รหัสผ่านรับจาก prompt/ตัวแปรแวดล้อมเท่านั้น
+- สคริปต์ปลายทาง (PowerShell 5.1, UTF-8 BOM): install (ตรวจพอร์ต, Firewall เฉพาะ LAN, Task Scheduler Server/LiveKit/Watchdog 5 นาที/Backup 02:30, ไม่ให้เครื่องหลับ, ตรวจ Tunnel), status (สถานะ+CPU/หน่วยความจำ/ดิสก์ ใช้เลือกขนาด VPS), restart, backup, update (-From ชุดใหม่ เก็บ config/data), uninstall, watchdog, run-server/run-livekit.cmd (หมุน log 50 MB)
+- เซิร์ฟเวอร์: คำสั่ง `scptalk-server backup FILE` (SQLite VACUUM INTO ขณะระบบทำงาน ไม่ทับไฟล์เดิม) + เทสต์ `TestBackupTo`
+- คู่มือ `docs/14-install-lan-server.md` (ติดไปในชุดเป็น คู่มือติดตั้ง.md): ส่วน A–H ตั้งแต่สร้างชุด ตั้งต้น คัดลอก เตรียมเครื่อง (IP คงที่) Cloudflare Tunnel (Tunnel ใหม่แยก, route talk→http://localhost:8088, meet→http://localhost:7880, WebSockets, Bot Fight Mode) ติดตั้ง ทดสอบ 8 ข้อ ดูแลประจำวัน กู้คืน อัปเดต ตารางจดตัวเลขเลือก VPS แก้ปัญหา ข้อจำกัด (โทรได้เฉพาะ LAN)
+- ทดสอบบนเครื่องหลัก (ชุดทดสอบแยก ลบแล้ว): สร้างชุด, ตั้งต้น, นำเข้าพนักงาน dry-run (273 คนที่ทำงานอยู่), รันผ่าน run-server.cmd (health, Office 4 ตัว, invite ปฏิเสธคนนอก, superadmin), backup.ps1 และ status.ps1 บน PowerShell 5.1, ตรวจ parse ทุกสคริปต์บน 5.1; ไม่ได้รัน install.ps1 บนเครื่องหลัก (จะสร้างงาน/กฎ Firewall บนเครื่องพัฒนา)
+- พบ: เครื่องหลักมีตัวเชื่อม cloudflared ของ Tunnel อื่นทำงานอยู่ → คู่มือให้สร้าง Tunnel ใหม่แยกสำหรับ SCP Talk
