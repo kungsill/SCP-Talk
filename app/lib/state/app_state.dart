@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:local_auth/local_auth.dart';
 
+import '../ui/avatar_photos.dart';
 import '../services/notifier.dart';
 import '../services/storage.dart';
 import '../services/push_service.dart';
@@ -20,7 +21,10 @@ class AppState extends ChangeNotifier {
   final Notifier notifier;
   final SessionStore sessionStore;
 
-  AppState({required this.prefs, required this.notifier, SessionStore? sessionStore}) : sessionStore = sessionStore ?? SecureSessionStore();
+  AppState({required this.prefs, required this.notifier, SessionStore? sessionStore}) : sessionStore = sessionStore ?? SecureSessionStore() {
+    // Profile pictures load through whichever API is signed in at the time.
+    AvatarPhotos.fetch = (userId) => api.avatarBytes(userId);
+  }
 
   static const defaultServer = String.fromEnvironment('SCP_SERVER', defaultValue: '');
 
@@ -292,7 +296,19 @@ class AppState extends ChangeNotifier {
     startupError = 'เซสชันหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบอีกครั้ง';
   }
 
+  /// Sets my profile picture from a photo (cropped to a square first).
+  Future<void> setAvatar(List<int> squarePng) async {
+    await api.setAvatar(squarePng);
+    notifyListeners();
+  }
+
+  Future<void> removeAvatar() async {
+    await api.removeAvatar();
+    notifyListeners();
+  }
+
   void _resetSessionState() {
+    AvatarPhotos.reset();
     secrets = null;
     orgs = [];
     org = null;

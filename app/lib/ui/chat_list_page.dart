@@ -136,7 +136,7 @@ class _ChatListPageState extends State<ChatListPage> {
                       return ListTile(
                         key: Key('conv-${c.id}'),
                         selected: c.id == widget.selectedId,
-                        leading: Avatar(name: c.name, seed: c.peerId ?? c.id, group: c.isGroup, online: c.peerId != null && st.isOnline(c.peerId!)),
+                        leading: Avatar(name: c.name, seed: c.peerId ?? c.id, group: c.isGroup, online: c.peerId != null && st.isOnline(c.peerId!), photo: c.peerAvatarFileId),
                         title: Row(children: [
                           Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.bold : null))),
                           if (c.muted) const Icon(Icons.notifications_off_outlined, size: 14),

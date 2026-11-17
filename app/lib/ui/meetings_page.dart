@@ -220,7 +220,7 @@ class _MeetingDetailPageState extends State<MeetingDetailPage> {
         Text('ผู้เข้าร่วม (${m.participants.length})', style: Theme.of(context).textTheme.titleSmall),
         for (final p in m.participants)
           ListTile(
-            leading: Avatar(name: p.displayName, seed: p.userId, size: 32),
+            leading: Avatar(name: p.displayName, seed: p.userId, size: 32, photo: p.avatarFileId),
             title: Text(p.displayName),
             trailing: Text(responseLabel(p.response),
                 style: TextStyle(color: switch (p.response) { 'accepted' => Brand.green, 'declined' => Colors.red, _ => Theme.of(context).colorScheme.onSurfaceVariant })),

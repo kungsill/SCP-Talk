@@ -58,7 +58,7 @@ class _MemberPickerPageState extends State<MemberPickerPage> {
                   itemBuilder: (_, i) {
                     final m = list[i];
                     final sub = [if (m.title.isNotEmpty) m.title, if (m.departmentName != null) m.departmentName!].join(' · ');
-                    final avatar = Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId));
+                    final avatar = Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId), photo: m.avatarFileId);
                     if (!widget.multi) {
                       return ListTile(leading: avatar, title: Text(m.displayName), subtitle: Text(sub.isEmpty ? m.email : sub), onTap: () => Navigator.pop(context, {m.userId}));
                     }

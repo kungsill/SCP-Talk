@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:client_core/client_core.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import 'member_picker.dart';
 import 'theme.dart';
+import 'avatar_photos.dart';
 import 'security_page.dart';
 import 'update_prompt.dart';
 import 'org_files_page.dart';
@@ -23,18 +26,11 @@ class MePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = context.watch<AppState>();
-    final me = st.me;
     final org = st.org;
     return Scaffold(
       appBar: AppBar(title: const Text('ฉัน')),
       body: ListView(children: [
-        ListTile(
-          leading: Avatar(name: me?.displayName ?? '', seed: me?.id ?? '', size: 52, online: st.connection == RtState.online),
-          title: Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleMedium),
-          subtitle: Text([me?.email ?? '', if ((me?.title ?? '').isNotEmpty) me!.title].join(' · ')),
-          trailing: const Icon(Icons.edit_outlined),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileEditPage())),
-        ),
+        const _ProfileHeader(),
         const Divider(),
         if (org != null)
           ListTile(
@@ -162,7 +158,9 @@ class MePage extends StatelessWidget {
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: cur, obscureText: true, decoration: const InputDecoration(labelText: 'รหัสผ่านปัจจุบัน')),
           const SizedBox(height: 8),
-          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'รหัสผ่านใหม่', helperText: 'อย่างน้อย 8 ตัว มีตัวอักษรและตัวเลข')),
+          TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'รหัสผ่านใหม่')),
+          const SizedBox(height: 8),
+          PasswordRules(controller: next),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ยกเลิก')),
@@ -412,7 +410,7 @@ class _OrgAdminPageState extends State<OrgAdminPage> {
             ),
             for (final m in s.members)
               ListTile(
-                leading: Avatar(name: m.displayName, seed: m.userId, online: s.isOnline(m.userId)),
+                leading: Avatar(name: m.displayName, seed: m.userId, online: s.isOnline(m.userId), photo: m.avatarFileId),
                 title: Text(m.displayName),
                 subtitle: memberSubtitle(m),
                 trailing: Text(roleLabel(m.role)),
@@ -459,3 +457,132 @@ class _OrgAdminPageState extends State<OrgAdminPage> {
     );
   }
 }
+
+/// My picture with a camera button, name and job title, and the profile editor.
+class _ProfileHeader extends StatefulWidget {
+  const _ProfileHeader();
+  @override
+  State<_ProfileHeader> createState() => _ProfileHeaderState();
+}
+
+class _ProfileHeaderState extends State<_ProfileHeader> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() job, String done) async {
+    setState(() => _busy = true);
+    try {
+      await job();
+      if (mounted) showInfo(context, done);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pick() async {
+    final st = context.read<AppState>();
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final bytes = res?.files.single.bytes;
+    if (bytes == null) return;
+    await _run(() async {
+      final Uint8List square;
+      try {
+        square = await squarePhoto(bytes);
+      } catch (_) {
+        throw 'เปิดรูปนี้ไม่ได้ ลองรูป JPG หรือ PNG';
+      }
+      await st.setAvatar(square);
+    }, 'เปลี่ยนรูปโปรไฟล์แล้ว');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = context.watch<AppState>();
+    final me = st.me;
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      child: Row(children: [
+        Stack(clipBehavior: Clip.none, children: [
+          Avatar(name: me?.displayName ?? '', seed: me?.id ?? '', size: 72, photo: me?.avatarFileId),
+          Positioned(
+            right: -6,
+            bottom: -6,
+            child: Material(
+              color: cs.primary,
+              shape: CircleBorder(side: BorderSide(color: cs.surface, width: 3)),
+              child: IconButton(
+                tooltip: 'เปลี่ยนรูปโปรไฟล์',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                padding: EdgeInsets.zero,
+                icon: _busy ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary)) : Icon(Icons.photo_camera, size: 17, color: cs.onPrimary),
+                onPressed: _busy ? null : _pick,
+              ),
+            ),
+          ),
+        ]),
+        const SizedBox(width: 18),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleLarge),
+            if ((me?.title ?? '').isNotEmpty) Text(me!.title),
+            Text(me?.email ?? '', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            if (me?.avatarFileId != null)
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cs.error, padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                onPressed: _busy ? null : () => _run(st.removeAvatar, 'ลบรูปโปรไฟล์แล้ว'),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('ลบรูป'),
+              ),
+          ]),
+        ),
+        IconButton(
+          tooltip: 'แก้ไขโปรไฟล์',
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileEditPage())),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The server's password rules: 8+ characters (at most 72 bytes), a digit, and another visible character.
+({bool length, bool letter, bool digit}) passwordChecks(String pw) {
+  final runes = pw.runes.toList();
+  return (
+    length: runes.length >= 8 && utf8.encode(pw).length <= 72,
+    letter: runes.any((r) => r > 0x20 && (r < 0x30 || r > 0x39)),
+    digit: runes.any((r) => r >= 0x30 && r <= 0x39),
+  );
+}
+
+/// Rules that tick as the new password is typed.
+class PasswordRules extends StatelessWidget {
+  final TextEditingController controller;
+  const PasswordRules({super.key, required this.controller});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final c = passwordChecks(controller.text);
+          final ok = Theme.of(context).brightness == Brightness.dark ? const Color(0xFF4CC283) : const Color(0xFF1D8A4E);
+          Widget rule(String key, bool met, String text) => Padding(
+                key: Key(key),
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: Row(children: [
+                  Icon(met ? Icons.check_circle : Icons.radio_button_unchecked, size: 16, color: met ? ok : Theme.of(context).colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(text, style: TextStyle(fontSize: 13, color: met ? ok : null))),
+                ]),
+              );
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            rule('pw-rule-length', c.length, 'อย่างน้อย 8 ตัวอักษร'),
+            rule('pw-rule-letter', c.letter, 'มีตัวอักษรหรือสัญลักษณ์'),
+            rule('pw-rule-digit', c.digit, 'มีตัวเลข'),
+          ]);
+        },
+      );
+}
+

@@ -320,6 +320,47 @@ class ScpApi {
     return getMe();
   }
 
+  /// Sets the profile picture (JPEG, PNG or WebP bytes, at most 2 MB).
+  Future<User> setAvatar(List<int> image) async {
+    final token = await freshAccessToken();
+    final http.Response resp;
+    try {
+      resp = await _http
+          .post(uri('/api/v1/me/avatar'), headers: {'Content-Type': 'application/octet-stream', if (token != null) 'Authorization': 'Bearer $token'}, body: image)
+          .timeout(timeout);
+    } on SocketException catch (e) {
+      throw NetworkException(e.message);
+    } on TimeoutException {
+      throw NetworkException('หมดเวลาเชื่อมต่อ');
+    } on http.ClientException catch (e) {
+      throw NetworkException(e.message);
+    }
+    _decode(resp.statusCode, resp.bodyBytes);
+    return getMe();
+  }
+
+  Future<User> removeAvatar() async {
+    await _send('DELETE', '/api/v1/me/avatar');
+    return getMe();
+  }
+
+  /// Someone's profile picture bytes (only colleagues may see it).
+  Future<List<int>> avatarBytes(String userId) async {
+    final token = await freshAccessToken();
+    final http.Response resp;
+    try {
+      resp = await _http.get(uri('/api/v1/users/$userId/avatar'), headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(timeout);
+    } on SocketException catch (e) {
+      throw NetworkException(e.message);
+    } on TimeoutException {
+      throw NetworkException('หมดเวลาเชื่อมต่อ');
+    } on http.ClientException catch (e) {
+      throw NetworkException(e.message);
+    }
+    if (resp.statusCode != 200) _decode(resp.statusCode, resp.bodyBytes);
+    return resp.bodyBytes;
+  }
+
   Future<void> changePassword(String current, String next) => _send('POST', '/api/v1/me/password', body: {'currentPassword': current, 'newPassword': next});
 
   Future<List<DeviceSession>> sessions() async =>

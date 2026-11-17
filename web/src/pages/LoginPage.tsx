@@ -74,6 +74,7 @@ export function LoginPage() {
   return (
     <main className="auth">
       <form className="card auth-card" onSubmit={submit}>
+        <img className="auth-logo" src="/logo.webp" alt="โรงพยาบาลสีชมพู" width={480} height={321} />
         <div className="brand-lg">
           <img className="brand-logo" src="/icon-192.png" alt="" />
           SCP Talk

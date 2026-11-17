@@ -3,6 +3,7 @@
 int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
 String _str(dynamic v) => v == null ? '' : '$v';
 DateTime _ms(dynamic v) => DateTime.fromMillisecondsSinceEpoch(_int(v));
+String? _optStr(dynamic v) => v is String && v.isNotEmpty ? v : null;
 
 class User {
   final String id;
@@ -13,7 +14,9 @@ class User {
   final bool online;
   /// Still on the temporary password from the staff import.
   final bool mustChangePassword;
-  User({required this.id, required this.email, required this.displayName, this.phone = '', this.title = '', this.online = false, this.mustChangePassword = false});
+  /// Profile picture file id, or null for the initials.
+  final String? avatarFileId;
+  User({required this.id, required this.email, required this.displayName, this.phone = '', this.title = '', this.online = false, this.mustChangePassword = false, this.avatarFileId});
   factory User.fromJson(Map<String, dynamic> j) => User(
         id: _str(j['id']),
         email: _str(j['email']),
@@ -22,8 +25,10 @@ class User {
         title: _str(j['title']),
         online: j['online'] == true,
         mustChangePassword: j['mustChangePassword'] == true,
+        avatarFileId: _optStr(j['avatarFileId']),
       );
-  Map<String, dynamic> toJson() => {'id': id, 'email': email, 'displayName': displayName, 'phone': phone, 'title': title, if (mustChangePassword) 'mustChangePassword': true};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'email': email, 'displayName': displayName, 'phone': phone, 'title': title, if (mustChangePassword) 'mustChangePassword': true, if (avatarFileId != null) 'avatarFileId': avatarFileId};
 }
 
 class Org {
@@ -52,6 +57,7 @@ class Member {
   final String role;
   final String? departmentId;
   final String? departmentName;
+  final String? avatarFileId;
   bool online;
   Member({
     required this.userId,
@@ -63,6 +69,7 @@ class Member {
     this.departmentId,
     this.departmentName,
     this.online = false,
+    this.avatarFileId,
   });
   factory Member.fromJson(Map<String, dynamic> j) => Member(
         userId: _str(j['userId']),
@@ -74,6 +81,7 @@ class Member {
         departmentId: j['departmentId'] as String?,
         departmentName: j['departmentName'] as String?,
         online: j['online'] == true,
+        avatarFileId: _optStr(j['avatarFileId']),
       );
 }
 
@@ -200,13 +208,15 @@ class ConvMember {
   final String role;
   int lastReadSeq;
   bool online;
-  ConvMember({required this.userId, required this.displayName, required this.role, this.lastReadSeq = 0, this.online = false});
+  final String? avatarFileId;
+  ConvMember({required this.userId, required this.displayName, required this.role, this.lastReadSeq = 0, this.online = false, this.avatarFileId});
   factory ConvMember.fromJson(Map<String, dynamic> j) => ConvMember(
         userId: _str(j['userId']),
         displayName: _str(j['displayName']),
         role: _str(j['role']),
         lastReadSeq: _int(j['lastReadSeq']),
         online: j['online'] == true,
+        avatarFileId: _optStr(j['avatarFileId']),
       );
 }
 
@@ -218,6 +228,8 @@ class Conversation {
   final String? orgId;
   String name;
   final String? peerId;
+  /// The other person's profile picture in a direct chat.
+  final String? peerAvatarFileId;
   int lastSeq;
   int lastReadSeq;
   int unread;
@@ -236,6 +248,7 @@ class Conversation {
     this.orgId,
     required this.name,
     this.peerId,
+    this.peerAvatarFileId,
     required this.lastSeq,
     required this.lastReadSeq,
     required this.unread,
@@ -258,6 +271,7 @@ class Conversation {
         orgId: j['orgId'] as String?,
         name: _str(j['name']),
         peerId: j['peerId'] as String?,
+        peerAvatarFileId: _optStr(j['peerAvatarFileId']),
         lastSeq: _int(j['lastSeq']),
         lastReadSeq: _int(j['lastReadSeq']),
         unread: _int(j['unread']),
@@ -294,9 +308,10 @@ class Participant {
   final String userId;
   final String displayName;
   final String response;
-  Participant({required this.userId, required this.displayName, required this.response});
+  final String? avatarFileId;
+  Participant({required this.userId, required this.displayName, required this.response, this.avatarFileId});
   factory Participant.fromJson(Map<String, dynamic> j) =>
-      Participant(userId: _str(j['userId']), displayName: _str(j['displayName']), response: _str(j['response']));
+      Participant(userId: _str(j['userId']), displayName: _str(j['displayName']), response: _str(j['response']), avatarFileId: _optStr(j['avatarFileId']));
 }
 
 class CalendarEvent {

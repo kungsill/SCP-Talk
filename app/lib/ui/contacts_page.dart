@@ -1,8 +1,10 @@
 import 'package:client_core/client_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../state/app_state.dart';
+import 'call_screen.dart';
 import 'member_picker.dart';
 import 'theme.dart';
 
@@ -36,37 +38,63 @@ class _ContactsPageState extends State<ContactsPage> {
 
   void _showProfile(Member m) {
     final st = context.read<AppState>();
+    final self = m.userId == st.me?.id;
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Avatar(name: m.displayName, seed: m.userId, size: 72, online: st.isOnline(m.userId)),
-            const SizedBox(height: 12),
-            Text(m.displayName, style: Theme.of(context).textTheme.titleLarge),
-            if (m.title.isNotEmpty) Text(m.title),
-            if (m.departmentName != null) Text(m.departmentName!, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 12),
-            ListTile(leading: const Icon(Icons.email_outlined), title: SelectableText(m.email), dense: true),
-            if (m.phone.isNotEmpty) ListTile(leading: const Icon(Icons.phone_outlined), title: SelectableText(m.phone), dense: true),
-            ListTile(leading: const Icon(Icons.verified_user_outlined), title: Text(roleLabel(m.role)), dense: true),
-            const SizedBox(height: 8),
-            if (m.userId != st.me?.id)
-              FilledButton.icon(
-                key: const Key('profile-message'),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  widget.onMessage(m.userId);
-                },
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: const Text('ส่งข้อความ'),
+      isScrollControlled: true,
+      builder: (ctx) {
+        Widget action(String label, IconData icon, VoidCallback onTap, {Key? key}) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FilledButton.tonal(
+                  key: key,
+                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    onTap();
+                  },
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon), const SizedBox(height: 4), Text(label, style: const TextStyle(fontSize: 13))]),
+                ),
               ),
-          ]),
-        ),
-      ),
+            );
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Avatar(name: m.displayName, seed: m.userId, size: 88, online: st.isOnline(m.userId), photo: m.avatarFileId),
+              const SizedBox(height: 12),
+              Text(m.displayName, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+              if (m.title.isNotEmpty) Text(m.title, textAlign: TextAlign.center),
+              if (m.departmentName != null) Text(m.departmentName!, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 16),
+              if (!self)
+                Row(children: [
+                  action('ส่งข้อความ', Icons.chat_bubble_outline, () => widget.onMessage(m.userId), key: const Key('profile-message')),
+                  action('โทร', Icons.call_outlined, () => _call(m, video: false)),
+                  action('วิดีโอ', Icons.videocam_outlined, () => _call(m, video: true)),
+                  if (m.phone.isNotEmpty) action('โทรศัพท์', Icons.phone_in_talk_outlined, () => launchUrl(Uri(scheme: 'tel', path: m.phone.replaceAll(RegExp(r'[^0-9+]'), '')))),
+                ]),
+              const SizedBox(height: 8),
+              ListTile(leading: const Icon(Icons.email_outlined), title: SelectableText(m.email), dense: true),
+              if (m.phone.isNotEmpty) ListTile(leading: const Icon(Icons.phone_outlined), title: SelectableText(m.phone), dense: true),
+              ListTile(leading: const Icon(Icons.verified_user_outlined), title: Text(roleLabel(m.role)), dense: true),
+            ]),
+          ),
+        );
+      },
     );
+  }
+
+  /// Voice or video call in our direct chat (opened if new).
+  Future<void> _call(Member m, {required bool video}) async {
+    final st = context.read<AppState>();
+    try {
+      final c = await st.openDirect(m.userId);
+      if (mounted) await startCall(context, c.id, video: video);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   @override
@@ -116,7 +144,7 @@ class _ContactsPageState extends State<ContactsPage> {
                 final m = list[i];
                 return ListTile(
                   key: Key('member-${m.email}'),
-                  leading: Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId)),
+                  leading: Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId), photo: m.avatarFileId),
                   title: Text(m.userId == st.me?.id ? '${m.displayName} (คุณ)' : m.displayName),
                   subtitle: memberSubtitle(m),
                   trailing: m.userId == st.me?.id ? null : IconButton(tooltip: 'ส่งข้อความ', icon: const Icon(Icons.chat_bubble_outline), onPressed: () => widget.onMessage(m.userId)),

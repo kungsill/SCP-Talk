@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
+import 'avatar_photos.dart';
 
 /// Brand colours taken from the โรงพยาบาลสีชมพู logo.
 class Brand {
@@ -31,27 +35,42 @@ Color avatarColor(String seed) {
 
 class Avatar extends StatelessWidget {
   final String name;
+  /// The person's user id (or the room id for groups); picks the colour and loads the photo.
   final String seed;
   final double size;
   final bool online;
   final bool group;
-  const Avatar({super.key, required this.name, required this.seed, this.size = 40, this.online = false, this.group = false});
+  /// Profile picture file id; null shows the initials.
+  final String? photo;
+  const Avatar({super.key, required this.name, required this.seed, this.size = 40, this.online = false, this.group = false, this.photo});
 
   @override
   Widget build(BuildContext context) {
     final t = name.trim();
     final initials = t.isEmpty ? '?' : String.fromCharCodes(t.runes.take(t.runes.length >= 2 && !group ? 2 : 1));
+    final letters = CircleAvatar(
+      radius: size / 2,
+      backgroundColor: avatarColor(seed),
+      child: group
+          ? Icon(Icons.groups, color: Colors.white, size: size * 0.55)
+          : Text(initials, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: size * 0.36)),
+    );
+    final id = group ? null : photo;
     return SizedBox(
       width: size,
       height: size,
       child: Stack(children: [
-        CircleAvatar(
-          radius: size / 2,
-          backgroundColor: avatarColor(seed),
-          child: group
-              ? Icon(Icons.groups, color: Colors.white, size: size * 0.55)
-              : Text(initials, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: size * 0.36)),
-        ),
+        if (id == null)
+          letters
+        else
+          FutureBuilder<Uint8List?>(
+            key: ValueKey(id),
+            initialData: AvatarPhotos.peek(id),
+            future: AvatarPhotos.load(seed, id),
+            builder: (_, snap) => snap.data == null
+                ? letters
+                : ClipOval(child: Image.memory(snap.data!, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => letters)),
+          ),
         if (online)
           Positioned(
             right: 0,

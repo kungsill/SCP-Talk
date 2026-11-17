@@ -83,7 +83,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         absorbing: _busy,
         child: ListView(children: [
           const SizedBox(height: 16),
-          Center(child: Avatar(name: c.name, seed: c.peerId ?? c.id, group: c.isGroup, size: 72)),
+          Center(child: Avatar(name: c.name, seed: c.peerId ?? c.id, group: c.isGroup, size: 72, photo: c.peerAvatarFileId)),
           const SizedBox(height: 8),
           Center(child: Text(c.name, style: Theme.of(context).textTheme.titleLarge)),
           if (c.isGroup) Center(child: Text('${members.length} สมาชิก · บทบาทของคุณ: ${roleLabel(c.myRole)}')),
@@ -114,7 +114,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('สมาชิก', style: Theme.of(context).textTheme.titleSmall)),
           for (final m in members)
             ListTile(
-              leading: Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId)),
+              leading: Avatar(name: m.displayName, seed: m.userId, online: st.isOnline(m.userId), photo: m.avatarFileId),
               title: Text(m.userId == me ? '${m.displayName} (คุณ)' : m.displayName),
               subtitle: Text(roleLabel(m.role)),
               trailing: c.isGroup && m.userId != me && (c.myRole == 'owner' || (c.myRole == 'admin' && m.role == 'member'))

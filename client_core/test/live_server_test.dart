@@ -389,6 +389,33 @@ void main() {
     expect(pc.api.me!.id,win.api.me!.id);
   });
 
+  test('profile picture: set on one device, colleagues get it with members, chats and meetings, then removed', () async {
+    final (win, android, org) = await twoDevices();
+    addTearDown(win.dispose);
+    addTearDown(android.dispose);
+    // A tiny real PNG (1x1); the server sniffs the bytes, not the name.
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+    final me = await win.api.setAvatar(png);
+    expect(me.avatarFileId, isNotNull);
+    expect(win.api.me!.avatarFileId, me.avatarFileId);
+    final alice = me.id;
+    expect(await android.api.avatarBytes(alice), png);
+
+    final member = (await android.api.members(org)).firstWhere((m) => m.userId == alice);
+    expect(member.avatarFileId, me.avatarFileId);
+    final dm = await android.api.openDirect(alice);
+    expect(dm.peerAvatarFileId, me.avatarFileId);
+    expect((await android.api.conversation(dm.id)).members!.firstWhere((m) => m.userId == alice).avatarFileId, me.avatarFileId);
+    final now = DateTime.now();
+    final mtg = await win.api.createMeeting(orgId: org, title: 'รูป', start: now.add(const Duration(hours: 1)), end: now.add(const Duration(hours: 2)), participantIds: [android.api.me!.id]);
+    expect(mtg.participants.firstWhere((p) => p.userId == alice).avatarFileId, me.avatarFileId);
+    expect(User.fromJson(me.toJson()).avatarFileId, me.avatarFileId); // survives the saved session
+
+    final cleared = await win.api.removeAvatar();
+    expect(cleared.avatarFileId, isNull);
+    await expectLater(android.api.avatarBytes(alice), throwsA(isA<ApiException>()));
+  });
+
   test('revoking a device logs it out (auth-lost signal)', () async {
     final (win, android, _) = await twoDevices();
     final lost = android.api.onAuthLost.first;

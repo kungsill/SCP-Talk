@@ -121,3 +121,15 @@ test('can be added to the home screen like an app', async ({ page }) => {
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
 });
+
+test('sign-in page shows the hospital logo, on a phone and a computer', async ({ browser }) => {
+  for (const size of [PHONE, { viewport: { width: 1280, height: 800 } }]) {
+    const page = await (await browser.newContext(size)).newPage();
+    await page.goto('/login');
+    const logo = page.getByRole('img', { name: 'โรงพยาบาลสีชมพู' });
+    await expect(logo).toBeVisible();
+    expect(await logo.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+    await fitsPhone(page);
+    await page.context().close();
+  }
+});

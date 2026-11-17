@@ -263,7 +263,7 @@ class _ChatPageState extends State<ChatPage> {
         automaticallyImplyLeading: !widget.embedded,
         titleSpacing: widget.embedded ? 16 : 0,
         title: Row(children: [
-          Avatar(name: conv.name, seed: conv.peerId ?? conv.id, group: conv.isGroup, size: 36, online: peerOnline),
+          Avatar(name: conv.name, seed: conv.peerId ?? conv.id, group: conv.isGroup, size: 36, online: peerOnline, photo: conv.peerAvatarFileId),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -310,13 +310,12 @@ class _ChatPageState extends State<ChatPage> {
               final prev = idx > 0 ? messages[idx - 1] : null;
               final showDate = prev == null || !_sameDay(prev.createdAt, m.createdAt);
               final showName = conv.isGroup && m.senderId != st.me?.id && (prev == null || prev.senderId != m.senderId || showDate || prev.isSystem);
-              return ColoredBox(color: m.id == _focusedMessage?.id ? Colors.amber.withValues(alpha: 0.2) : Colors.transparent, child: Column(children: [
-                if (showDate) _DateChip(m.createdAt),
-                _Bubble(
+              final mine = m.senderId == st.me?.id;
+              final bubble = _Bubble(
                   key: Key('msg-${m.clientMsgId ?? m.id}'),
                   message: m,
                   replyMessage:messages.where((x)=>x.id==m.replyTo).firstOrNull,
-                  mine: m.senderId == st.me?.id,
+                  mine: mine,
                   showName: showName,
                   readCount: engine.readCount(conv, m),
                   isGroup: conv.isGroup,
@@ -325,7 +324,21 @@ class _ChatPageState extends State<ChatPage> {
                   api: st.api,
                   onFileTap: () => m.file != null && !m.isPending ? _download(m.file!) : null,
                   onMenu: (pos) => _messageMenu(m, pos),
-                ),
+                );
+              // In groups, the sender's face starts each run of their messages.
+              final sender = conv.isGroup && !mine && !m.isSystem ? conv.members?.where((x) => x.userId == m.senderId).firstOrNull : null;
+              return ColoredBox(color: m.id == _focusedMessage?.id ? Colors.amber.withValues(alpha: 0.2) : Colors.transparent, child: Column(children: [
+                if (showDate) _DateChip(m.createdAt),
+                if (conv.isGroup && !mine && !m.isSystem)
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    showName
+                        ? Padding(padding: const EdgeInsets.only(top: 24), child: Avatar(name: m.senderName, seed: m.senderId ?? '', size: 30, photo: sender?.avatarFileId))
+                        : const SizedBox(width: 30),
+                    const SizedBox(width: 6),
+                    Expanded(child: bubble),
+                  ])
+                else
+                  bubble,
               ]));
             },
           ),
