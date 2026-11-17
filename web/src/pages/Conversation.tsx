@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { BellRing, Check, ChevronLeft, FileText, Info, Lock, MoreHorizontal, Paperclip, Pencil, Pin, Reply, SendHorizontal, Video, X } from 'lucide-react';
-import { api, chat, errorMessage, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
+import { BellRing, Check, ChevronLeft, FileText, Info, Lock, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Pin, Presentation, Reply, SendHorizontal, Video, X } from 'lucide-react';
+import { api, calls, chat, errorMessage, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
+import { callRecord } from '../lib/calls';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
@@ -18,6 +19,7 @@ export function preview(m: Message | null): string {
   if (!m) return '';
   if (m.recalled) return 'ข้อความถูกยกเลิก';
   if (m.body.startsWith('enc:v1:')) return '🔒 ข้อความเข้ารหัส';
+  if (callRecord(m)) return '📞 ' + m.body;
   if (m.type === 'image') return '🖼️ รูปภาพ';
   if (m.type === 'file') return '📎 ' + (m.file?.name ?? 'ไฟล์');
   return m.body;
@@ -130,6 +132,29 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
     }
   }
 
+  async function startCall(kind: 'audio' | 'video') {
+    try {
+      const r = await calls.start(id, kind);
+      navigate(`/call/${r.call.id}`, { state: r });
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  // A call going on in this chat that I am not in (declined, or joined late).
+  const [liveCall, setLiveCall] = useState<Call | null>(null);
+  useEffect(
+    () =>
+      subscribe((ev) => {
+        if (ev.type !== 'call.updated' && ev.type !== 'call.ringing') return;
+        const c = ev.data as Call;
+        if (c.conversationId !== id) return;
+        const mine = c.members.find((m) => m.userId === user?.id)?.state;
+        setLiveCall(c.status !== 'ended' && mine !== 'joined' && mine !== 'ringing' ? c : null);
+      }),
+    [id, user?.id],
+  );
+
   async function startMeeting() {
     if (!conv) return;
     const orgId = conv.orgId ?? org?.id;
@@ -164,10 +189,18 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           {conv && <span className="muted small">{isGroup ? `สมาชิก ${conv.memberCount} คน` : 'แชตส่วนตัว'}</span>}
         </div>
         {conv && !conv.secret && (
-          <button className="btn small conv-meet" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้" aria-label="ประชุม">
-            <Video size={17} aria-hidden />
-            <span className="conv-meet-label">ประชุม</span>
-          </button>
+          <>
+            <button className="icon-btn" onClick={() => startCall('audio')} aria-label="โทรเสียง" title="โทรเสียง">
+              <Phone size={20} aria-hidden />
+            </button>
+            <button className="icon-btn" onClick={() => startCall('video')} aria-label="วิดีโอคอล" title="วิดีโอคอล">
+              <Video size={21} aria-hidden />
+            </button>
+            <button className="btn small conv-meet" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้" aria-label="ประชุม">
+              <Presentation size={17} aria-hidden />
+              <span className="conv-meet-label">ประชุม</span>
+            </button>
+          </>
         )}
         {conv && (
           <button className="icon-btn" onClick={() => setOverlay({ kind: 'info' })} aria-label="ข้อมูลแชต" title="ข้อมูลแชต">
@@ -175,6 +208,16 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           </button>
         )}
       </header>
+
+      {liveCall && (
+        <div className="live-call-bar">
+          <PhoneIncoming size={16} aria-hidden />
+          <span className="grow">มีการโทรอยู่ในแชตนี้</span>
+          <button className="btn primary small" onClick={() => startCall(liveCall.kind)}>
+            เข้าร่วม
+          </button>
+        </div>
+      )}
 
       {pins.length > 0 && (
         <div className="pins-bar">
@@ -360,6 +403,20 @@ interface RowProps {
 function MessageRow(p: RowProps) {
   const { m, mine } = p;
   const [menu, setMenu] = useState(false);
+  const rec = callRecord(m);
+  if (rec) {
+    const missed = rec.outcome !== 'completed';
+    return (
+      <div className="sys-msg">
+        <span className={'call-record' + (missed ? ' missed' : '')}>
+          {missed ? <PhoneMissed size={14} aria-hidden /> : rec.kind === 'video' ? <Video size={14} aria-hidden /> : <Phone size={14} aria-hidden />}
+          {p.group && <strong>{m.senderName}</strong>}
+          {rec.text}
+          <span className="call-record-time">{formatTime(m.createdAt)}</span>
+        </span>
+      </div>
+    );
+  }
   if (m.type === 'system')
     return (
       <div className="sys-msg">

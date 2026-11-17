@@ -948,3 +948,59 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   .decision-actions .btn.primary { grid-column: 1 / -1; grid-row: 1; }
   .appr-head { flex-direction: column; }
 }
+
+/* ================= โทร (calls) ================= */
+.call-record { display: inline-flex; align-items: center; gap: 0.4rem; }
+.call-record strong { font-weight: 600; color: var(--text); }
+.call-record.missed { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.call-record-time { opacity: 0.7; }
+.live-call-bar { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.9rem; font-size: 0.9rem; font-weight: 600;
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface)); color: var(--ok); border-bottom: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
+
+/* Incoming call */
+.call-backdrop { z-index: 80; display: grid; place-items: center; background: rgb(15 8 20 / 0.6); }
+.incoming-call { width: min(340px, calc(100vw - 32px)); display: grid; justify-items: center; gap: 0.4rem; padding: 2rem 1.5rem 1.6rem; border-radius: 24px; color: #fff;
+  background: linear-gradient(160deg, #3b1030, #1d1426 60%, #121016); box-shadow: 0 30px 80px rgb(0 0 0 / 0.45); animation: pop-in 0.25s var(--ease) backwards; }
+.incoming-call h2 { margin: 0.2rem 0 0; font-size: 1.4rem; text-align: center; }
+.incoming-kind { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: rgb(255 255 255 / 0.75); text-align: center; }
+.incoming-pulse, .call-avatar { position: relative; display: grid; place-items: center; margin-bottom: 0.6rem; }
+.incoming-pulse .chat-avatar, .call-avatar .chat-avatar { width: 96px; height: 96px; font-size: 2.2rem; }
+.incoming-pulse::before, .incoming-pulse::after, .call-avatar.ringing::before, .call-avatar.ringing::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.35); animation: call-pulse 2s ease-out infinite; }
+.incoming-pulse::after, .call-avatar.ringing::after { animation-delay: 1s; }
+@keyframes call-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
+.incoming-actions { display: flex; justify-content: space-around; width: 100%; margin-top: 1.4rem; }
+.call-action { display: grid; justify-items: center; gap: 0.4rem; font-size: 0.8rem; color: rgb(255 255 255 / 0.85); }
+.call-btn { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 0; cursor: pointer; color: #fff;
+  background: rgb(255 255 255 / 0.16); transition: transform 0.1s, background-color 0.15s; }
+.call-btn:hover { background: rgb(255 255 255 / 0.24); }
+.call-btn:active { transform: scale(0.94); }
+.call-btn:disabled { opacity: 0.5; cursor: default; }
+.call-btn.off { background: #fff; color: #1d1426; }
+.call-btn.on { background: rgb(255 255 255 / 0.3); }
+.call-btn.accept { background: #22c55e; }
+.call-btn.accept:hover { background: #16a34a; }
+.call-btn.hangup { background: #ef4444; }
+.call-btn.hangup:hover { background: #dc2626; }
+.incoming-call .call-btn.accept { animation: call-wiggle 1.6s ease-in-out infinite; }
+@keyframes call-wiggle { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
+
+/* Call screen */
+.call-page { position: fixed; inset: 0; z-index: 60; color: #fff; overflow: hidden;
+  background: radial-gradient(60rem 40rem at 50% -10%, #4a1238, transparent 70%), #121016; }
+.call-room { position: absolute; inset: 0; }
+.call-center { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 1rem; padding: 6rem 1rem 9rem; text-align: center; }
+.call-top { position: absolute; top: 0; left: 0; right: 0; padding: calc(1.5rem + env(safe-area-inset-top)) 1rem 1rem; text-align: center;
+  background: linear-gradient(rgb(0 0 0 / 0.45), transparent); pointer-events: none; }
+.call-top h1 { margin: 0; font-size: 1.5rem; text-shadow: 0 1px 6px rgb(0 0 0 / 0.4); }
+.call-status { margin: 0.35rem 0 0; color: rgb(255 255 255 / 0.8); font-variant-numeric: tabular-nums; }
+.call-center .call-status { margin: 0; }
+.call-remote-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.call-self-video { position: absolute; right: 16px; top: calc(5.5rem + env(safe-area-inset-top)); width: min(28vw, 160px); aspect-ratio: 3 / 4;
+  object-fit: cover; border-radius: 14px; border: 2px solid rgb(255 255 255 / 0.35); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); transform: scaleX(-1); background: #000; }
+.call-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.2rem; }
+.call-person { display: grid; justify-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.call-person .chat-avatar { width: 72px; height: 72px; font-size: 1.6rem; }
+.call-controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: clamp(1.2rem, 8vw, 2.5rem);
+  padding: 1.25rem 1rem calc(1.75rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.55)); }
+.call-page .btn { color: #fff; border-color: rgb(255 255 255 / 0.4); background: transparent; }

@@ -411,6 +411,46 @@ export const notifications = {
   readAll: () => request<null>('POST', '/api/v1/notifications/read-all'),
 };
 
+// ---------- calls ----------
+
+export interface CallMember {
+  userId: string;
+  displayName: string;
+  state: 'ringing' | 'joined' | 'declined' | 'missed' | 'left' | string;
+}
+
+export interface Call {
+  id: string;
+  conversationId: string;
+  conversationName: string; // group name; empty for a direct chat
+  isGroup: boolean;
+  orgId: string;
+  kind: 'audio' | 'video';
+  status: 'ringing' | 'active' | 'ended';
+  outcome: string;
+  callerId: string;
+  callerName: string;
+  createdAt: number;
+  answeredAt: number | null;
+  endedAt: number | null;
+  members: CallMember[];
+}
+
+export const calls = {
+  start: (conversationId: string, kind: 'audio' | 'video') =>
+    request<{ call: Call; grant: JoinGrant }>('POST', `/api/v1/conversations/${encodeURIComponent(conversationId)}/calls`, { kind }),
+  active: () => request<Call[]>('GET', '/api/v1/calls/active'),
+  get: (id: string) => request<Call>('GET', `/api/v1/calls/${encodeURIComponent(id)}`),
+  accept: (id: string) => request<{ call: Call; grant: JoinGrant }>('POST', `/api/v1/calls/${encodeURIComponent(id)}/accept`),
+  decline: (id: string) => request<null>('POST', `/api/v1/calls/${encodeURIComponent(id)}/decline`),
+  leave: (id: string) => request<null>('POST', `/api/v1/calls/${encodeURIComponent(id)}/leave`),
+  /** Hang up while the page is closing: the request outlives the page. */
+  leaveOnUnload: (id: string) => {
+    if (!accessToken) return;
+    void fetch(`/api/v1/calls/${encodeURIComponent(id)}/leave`, { method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + accessToken }, credentials: 'same-origin' }).catch(() => undefined);
+  },
+};
+
 // ---------- approvals (OA) ----------
 
 export interface FormField {

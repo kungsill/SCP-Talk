@@ -25,6 +25,7 @@ const DocEditorPage = lazy(() => import('./pages/DocEditorPage').then(m => ({def
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
 const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
+const CallPage = lazy(() => import('./pages/CallPage').then((m) => ({ default: m.CallPage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, ready } = useSession();
@@ -41,6 +42,16 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/handoff" element={<HandoffPage />} />
+      <Route
+        path="/call/:id"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<div className="call-page" />}>
+              <CallPage />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
       <Route
         path="/meet/:id"
         element={

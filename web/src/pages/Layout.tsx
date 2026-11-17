@@ -25,6 +25,7 @@ import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
 import { useMobile } from '../lib/useMobile';
 import { AnnouncementPopup } from './AnnouncementPopup';
+import { IncomingCall } from './IncomingCall';
 import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
 
@@ -286,6 +287,7 @@ export function Layout() {
       </main>
       {ready && mobile && !inChat && <TabBar pathname={pathname} />}
       {ready && !embedded && org && pathname !== '/announcements' && <AnnouncementPopup key={org.id} orgId={org.id} />}
+      {ready && !embedded && <IncomingCall />}
     </div>
   );
 }
