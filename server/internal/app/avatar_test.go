@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func pngBytes(t *testing.T, c color.Color) []byte {
@@ -100,6 +101,24 @@ func TestAvatar(t *testing.T) {
 	}
 	if pics != 1 {
 		t.Fatalf("room members should carry Ann's picture only: %v", room["members"])
+	}
+
+	// So do meeting participants.
+	var mtg map[string]any
+	start := time.Now().Add(time.Hour).UnixMilli()
+	if st := a.call("POST", "/api/v1/meetings", map[string]any{"orgId": org, "title": "รูป", "startAt": start, "endAt": start + 3_600_000,
+		"participantIds": []string{b.id()}}, &mtg); st != 201 {
+		t.Fatalf("create meeting: %d", st)
+	}
+	b.call("GET", "/api/v1/meetings/"+mtg["id"].(string), nil, &mtg)
+	pics = 0
+	for _, p := range mtg["participants"].([]any) {
+		if f, _ := p.(map[string]any)["avatarFileId"].(string); f != "" {
+			pics++
+		}
+	}
+	if pics != 1 {
+		t.Fatalf("meeting participants should carry Ann's picture only: %v", mtg["participants"])
 	}
 
 	// Replacing serves the new picture; deleting removes it.

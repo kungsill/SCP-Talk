@@ -75,6 +75,7 @@ export interface Participant {
   displayName: string;
   response: 'pending' | 'accepted' | 'declined' | 'tentative' | string;
   role: 'member' | 'cohost' | string;
+  avatarFileId?: string;
 }
 
 export interface LobbyEntry {

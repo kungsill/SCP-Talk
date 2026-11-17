@@ -13,10 +13,11 @@ import (
 )
 
 type participantDTO struct {
-	UserID      string `json:"userId"`
-	DisplayName string `json:"displayName"`
-	Response    string `json:"response"`
-	Role        string `json:"role"` // member | cohost (the organizer is always host)
+	UserID      string  `json:"userId"`
+	DisplayName string  `json:"displayName"`
+	Response    string  `json:"response"`
+	Role        string  `json:"role"` // member | cohost (the organizer is always host)
+	AvatarID    *string `json:"avatarFileId,omitempty"`
 }
 
 type meetingDTO struct {
@@ -51,7 +52,7 @@ func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT p.user_id, u.display_name, p.response, p.role FROM meeting_participants p JOIN users u ON u.id = p.user_id WHERE p.meeting_id = ? ORDER BY u.display_name`, id)
+	rows, err := q.Query(ctx, `SELECT p.user_id, u.display_name, p.response, p.role, u.avatar_file_id FROM meeting_participants p JOIN users u ON u.id = p.user_id WHERE p.meeting_id = ? ORDER BY u.display_name`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -59,8 +60,12 @@ func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) 
 	visible := false
 	for rows.Next() {
 		var p participantDTO
-		if err := rows.Scan(&p.UserID, &p.DisplayName, &p.Response, &p.Role); err != nil {
+		var avatar sql.NullString
+		if err := rows.Scan(&p.UserID, &p.DisplayName, &p.Response, &p.Role, &avatar); err != nil {
 			return nil, err
+		}
+		if avatar.Valid {
+			p.AvatarID = &avatar.String
 		}
 		if p.UserID == uid {
 			m.MyResponse = p.Response

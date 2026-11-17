@@ -199,12 +199,19 @@ test('schedule through the website, invitee responds, phone-size layout', async 
   await a.getByRole('link', { name: 'นัดประชุม' }).click();
   await a.getByLabel('หัวข้อ').fill('ทบทวนเวร ' + tag);
   await a.getByLabel('สถานที่ (ถ้ามี)').fill('ห้องประชุม 2');
+  // Quick length: 30 minutes from the start.
+  await a.getByRole('button', { name: '30 นาที', exact: true }).click();
+  await expect(a.getByRole('button', { name: '30 นาที', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await a.getByLabel('ค้นหาผู้เข้าร่วม').fill('bob');
   await a.getByRole('checkbox', { name: /Bob/ }).check();
+  await expect(a.getByRole('button', { name: 'เอา Bob ออก' })).toBeVisible();
   await shot(a, '4-form');
   await a.getByRole('button', { name: 'สร้างนัด' }).click();
   await expect(a.getByRole('heading', { name: 'ทบทวนเวร ' + tag })).toBeVisible();
-  await expect(a.locator('.people li')).toHaveCount(2);
+  await expect(a.locator('.meet-facts')).toContainText('30 นาที');
+  await expect(a.locator('.meet-facts')).toContainText('ห้องประชุม 2');
+  await expect(a.locator('.meet-people li')).toHaveCount(2);
+  await expect(a.locator('.meet-replies')).toContainText('รอตอบ 1');
   const meetingUrl = a.url();
   await shot(a, '5-detail');
 
@@ -214,16 +221,25 @@ test('schedule through the website, invitee responds, phone-size layout', async 
   await b.getByLabel('อีเมล').fill(bob.email);
   await b.getByLabel('รหัสผ่าน').fill(PASSWORD);
   await b.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
-  await b.getByRole('link', { name: new RegExp('ทบทวนเวร ' + tag) }).click();
+  // The invite waits for Bob's reply, under today's heading.
+  const row = b.getByRole('link', { name: new RegExp('ทบทวนเวร ' + tag) });
+  await expect(b.locator('.meet-day', { has: row }).locator('.task-group-title')).toHaveText(/วันนี้|พรุ่งนี้/);
+  await expect(b.locator('.meet-row', { has: row })).toContainText('รอคุณตอบ');
+  await shot(b, '6a-mobile-list');
+  await row.click();
   await b.getByRole('button', { name: 'ตอบรับ' }).click();
-  await expect(b.getByRole('button', { name: 'ตอบรับ' })).toHaveClass(/primary/);
+  await expect(b.getByRole('button', { name: 'ตอบรับ' })).toHaveAttribute('aria-pressed', 'true');
   expect(await b.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(b, '6-mobile-detail');
 
   await a.goto(meetingUrl);
-  await expect(a.locator('.people li', { hasText: 'Bob' }).locator('.chip')).toHaveText('ตอบรับ');
+  await expect(a.locator('.meet-people li', { hasText: 'Bob' }).locator('.sbadge')).toHaveText('ตอบรับ');
+  await expect(a.locator('.meet-replies')).toContainText('ตอบรับ 1');
   await a.goto('/meetings');
+  await expect(a.locator('.meet-live')).toContainText('E2E ประชุม ' + tag); // the meeting set up to start now
   await shot(a, '7-list');
+  await a.getByRole('tab', { name: 'ที่ผ่านมา' }).click();
+  await expect(a.getByText('ไม่มีการประชุมที่ผ่านมาใน 7 วัน')).toBeVisible();
 });
 
 test('app handoff opens the room signed in, once', async ({ browser, request }) => {
