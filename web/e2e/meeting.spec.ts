@@ -278,6 +278,7 @@ test('sign up on the website, create an organization, colleague joins by invite 
   await page.getByRole('link', { name: 'องค์กร', exact: true }).click();
   const invite = (await page.getByLabel('รหัสเชิญ').textContent())!.trim();
   expect(invite).toMatch(/^[A-Z0-9]{6,}$/);
+  await page.getByRole('tab', { name: 'สมาชิก' }).click();
   await expect(page.locator('.people li')).toHaveCount(1);
   await shot(page, '10-org');
 

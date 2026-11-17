@@ -1266,3 +1266,34 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   .question-card { padding-left: 1rem; padding-top: 3rem; }
   .question-card .q-num { top: 0.9rem; }
 }
+
+/* ================= องค์กร (organization) ================= */
+.org-page { display: grid; gap: 0.9rem; align-content: start; }
+.org-page > .seg { justify-self: start; }
+.org-title { margin: 0; }
+.org-head .page-sub { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.org-notice { display: flex; align-items: center; gap: 0.5rem; color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.org-section { display: grid; gap: 0.6rem; }
+.org-section .report-tools .search { flex: 1; }
+.dept-filter { width: auto; max-width: 280px; min-height: 40px; }
+.contact-main.static { cursor: default; }
+.org-members li > .sbadge { flex: none; }
+.dept-tree { list-style: none; margin: 0; padding: 0.35rem; display: grid; gap: 1px; }
+.dept-tree li { display: flex; align-items: center; gap: 0.55rem; padding-top: 0.35rem; padding-bottom: 0.35rem; padding-right: 0.3rem; border-radius: 10px; }
+.dept-tree li:hover { background: var(--surface-2); }
+.dept-tree-icon { color: var(--brand); flex: none; }
+.link-count { border: 0; font: inherit; font-size: 0.78rem; cursor: pointer; }
+.link-count:hover { background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); }
+.new-dept { align-items: flex-end; }
+.new-dept label.grow { min-width: 200px; }
+.edit-member { width: min(480px, calc(100vw - 32px)); }
+.edit-member-head { display: flex; align-items: center; gap: 0.75rem; }
+.edit-member-head h2 { margin: 0; font-size: 1.15rem; }
+.edit-member-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+.invite { display: grid; gap: 0.5rem; }
+.invite-code { background: var(--surface-2); border-radius: 12px; padding: 0.6rem 1rem; width: fit-content; color: var(--brand); }
+.invite .btn { display: inline-flex; align-items: center; gap: 0.35rem; }
+@media (max-width: 760px) {
+  .dept-filter { max-width: none; flex: 1; }
+  .edit-member-foot .grow { flex-basis: 100%; height: 0; }
+}

@@ -61,6 +61,8 @@ export interface Member {
   title: string;
   role: string;
   departmentName?: string | null;
+  departmentId?: string | null;
+  phone?: string;
   /** Created by the org's staff import: HRD may reset its password. */
   managed?: boolean;
 }
@@ -743,6 +745,16 @@ export const api = {
       'GET',
       '/api/v1/admin/audit?' + new URLSearchParams(Object.entries({ ...f, limit: 100 }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString(),
     ),
+  updateMember: (orgId: string, userId: string, patch: { role?: string; title?: string; departmentId?: string }) =>
+    request<Member>('PATCH', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, patch),
+  removeOrgMember: (orgId: string, userId: string) => request<null>('DELETE', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`),
+  departments: (orgId: string) =>
+    request<{ id: string; name: string; parentId: string | null; memberCount: number }[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`),
+  createDepartment: (orgId: string, name: string, parentId?: string) =>
+    request<{ id: string }>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`, { name, parentId: parentId || undefined }),
+  renameDepartment: (orgId: string, id: string, name: string) =>
+    request<null>('PATCH', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments/${encodeURIComponent(id)}`, { name }),
+  deleteDepartment: (orgId: string, id: string) => request<null>('DELETE', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments/${encodeURIComponent(id)}`),
   resetStaffPassword: (orgId: string, userId: string) =>
     request<void>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/reset-password`),
   meetings: (from: number, to: number) => request<Meeting[]>('GET', `/api/v1/meetings?from=${from}&to=${to}`),
