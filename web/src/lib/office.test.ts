@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canEditOnline, filenameFromDisposition, officeAppFor, saveTarget } from './office';
+import { canEditOnline, editorsText, filenameFromDisposition, officeAppFor, saveTarget } from './office';
 
 describe('officeAppFor', () => {
   it('picks the SCP Office app by the file extension', () => {
@@ -38,5 +38,14 @@ describe('filenameFromDisposition', () => {
     expect(filenameFromDisposition(`attachment; filename="_.docx"; filename*=UTF-8''${encodeURIComponent('หนังสือภายใน.docx')}`)).toBe('หนังสือภายใน.docx');
     expect(filenameFromDisposition('inline; filename="report.pdf"')).toBe('report.pdf');
     expect(filenameFromDisposition(null)).toBe('');
+  });
+});
+
+describe('editorsText', () => {
+  it('names who else has the file open', () => {
+    expect(editorsText([])).toBe('');
+    expect(editorsText([{ name: 'สุภาพร ศรีสุข' }])).toBe('สุภาพร ศรีสุข');
+    expect(editorsText([{ name: 'สุภาพร' }, { name: 'กมลวรรณ' }])).toBe('สุภาพร และ กมลวรรณ');
+    expect(editorsText([{ name: 'สุภาพร' }, { name: 'กมลวรรณ' }, { name: 'ณัฐพล' }])).toBe('สุภาพร และอีก 2 คน');
   });
 });

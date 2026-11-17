@@ -49,3 +49,11 @@ export function filenameFromDisposition(header: string | null): string {
   const plain = /filename="([^"]*)"/i.exec(header);
   return plain ? plain[1] : '';
 }
+
+/** Who else has the file open: "A", "A และ B", "A และอีก N คน"; empty when nobody. */
+export function editorsText(editors: { name: string }[]): string {
+  if (editors.length === 0) return '';
+  if (editors.length === 1) return editors[0].name;
+  if (editors.length === 2) return `${editors[0].name} และ ${editors[1].name}`;
+  return `${editors[0].name} และอีก ${editors.length - 1} คน`;
+}

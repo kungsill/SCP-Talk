@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -12,6 +13,9 @@ import (
 // WebAssembly (tools/build-office.ps1) and served from Cfg.OfficeDir. The page
 // that edits a Drive file frames one of them; the app gets the file and hands
 // back saves through postMessage, so it never holds the user's token.
+
+// hashedName matches trunk's content-hashed file names (app-0123456789abcdef_bg.wasm).
+var hashedName = regexp.MustCompile(`-[0-9a-f]{16}(_bg)?\.[a-z]+$`)
 
 var officeApps = map[string]bool{"word": true, "grid": true, "deck": true, "pdf": true, "fonts": true} // fonts: the Thai fonts the apps share
 
@@ -49,10 +53,10 @@ func (s *Server) officeHandler() http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-		if filepath.Base(file) == "index.html" {
-			h.Set("Cache-Control", "no-cache")
+		if hashedName.MatchString(filepath.Base(file)) {
+			h.Set("Cache-Control", "public, max-age=31536000, immutable") // the name changes with the content
 		} else {
-			h.Set("Cache-Control", "public, max-age=31536000, immutable") // content-hashed names
+			h.Set("Cache-Control", "no-cache") // index.html, boot.js, the bridge, fonts: revalidated each time
 		}
 		ext := path.Ext(file)
 		switch ext {

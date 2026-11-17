@@ -789,6 +789,10 @@ export const drive = {
     form.append('file', file, file.name);
     return (await parse(await authedFetch(`/api/v1/files?${query}`, { method: 'POST', body: form }))) as FileInfo;
   },
+  /** I have the file open online: who else has, and the current version number. */
+  editing: (id: string) =>
+    request<{ editors: { userId: string; name: string; since: number }[]; versionNo: number }>('POST', `/api/v1/files/${encodeURIComponent(id)}/editing`, {}),
+  leaveEditing: (id: string) => request<null>('DELETE', `/api/v1/files/${encodeURIComponent(id)}/editing`),
   /** A Drive file's bytes and stored name (for editing it online). */
   async open(id: string): Promise<{ bytes: ArrayBuffer; name: string }> {
     const resp = await authedFetch(`/api/v1/files/${encodeURIComponent(id)}`);

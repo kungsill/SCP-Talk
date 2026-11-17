@@ -293,12 +293,12 @@ func TestOfficeServing(t *testing.T) {
 	office := t.TempDir()
 	os.MkdirAll(filepath.Join(office, "word"), 0o755)
 	os.WriteFile(filepath.Join(office, "word", "index.html"), []byte("<!doctype html><title>WordSCP</title>"), 0o644)
-	os.WriteFile(filepath.Join(office, "word", "app-1_bg.wasm"), []byte("\x00asm-plain"), 0o644)
+	os.WriteFile(filepath.Join(office, "word", "app-0123456789abcdef_bg.wasm"), []byte("\x00asm-plain"), 0o644)
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
 	zw.Write([]byte("\x00asm-plain"))
 	zw.Close()
-	os.WriteFile(filepath.Join(office, "word", "app-1_bg.wasm.gz"), gz.Bytes(), 0o644)
+	os.WriteFile(filepath.Join(office, "word", "app-0123456789abcdef_bg.wasm.gz"), gz.Bytes(), 0o644)
 	os.WriteFile(filepath.Join(office, "word", ".secret"), []byte("SECRET"), 0o644)
 	os.WriteFile(filepath.Join(office, "outside.txt"), []byte("OUTSIDE"), 0o644)
 	e := newEnv(t, func(c *config.Config) { c.WebDir = web; c.OfficeDir = office })
@@ -335,12 +335,18 @@ func TestOfficeServing(t *testing.T) {
 		t.Fatal("main page loosened", resp.Header)
 	}
 
-	resp, body = get("/office/word/app-1_bg.wasm", false)
+	resp, body = get("/office/word/app-0123456789abcdef_bg.wasm", false)
 	if resp.StatusCode != 200 || body != "\x00asm-plain" || resp.Header.Get("Content-Type") != "application/wasm" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
 		t.Fatal("wasm", resp.StatusCode, resp.Header)
 	}
+	// Files without a content hash in the name (the bridge, boot.js) are checked every time,
+	// so an updated bridge reaches browsers that already have the app.
+	os.WriteFile(filepath.Join(office, "word", "scp-office.js"), []byte("// bridge"), 0o644)
+	if resp, _ := get("/office/word/scp-office.js", false); resp.StatusCode != 200 || strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Fatal("bridge cached forever", resp.Header.Get("Cache-Control"))
+	}
 	// Precompressed copy for browsers that accept gzip (13 MB -> ~5 MB on 4G).
-	resp, body = get("/office/word/app-1_bg.wasm", true)
+	resp, body = get("/office/word/app-0123456789abcdef_bg.wasm", true)
 	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Content-Type") != "application/wasm" || body != gz.String() {
 		t.Fatal("gzip wasm", resp.Header)
 	}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { Check, ChevronLeft, CloudOff, Loader2 } from 'lucide-react';
+import { Check, ChevronLeft, CloudOff, Loader2, PencilLine, Users } from 'lucide-react';
 import { api, drive, errorMessage } from '../lib/api';
-import { OFFICE_NAMES, officeAppFor, saveTarget, type OfficeApp } from '../lib/office';
+import { OFFICE_NAMES, editorsText, officeAppFor, saveTarget, type OfficeApp } from '../lib/office';
 import { useSession } from '../lib/session';
 
 type Status = { tone: 'busy' | 'ok' | 'off' | 'idle'; text: string };
@@ -24,9 +24,13 @@ export function OfficeEditPage() {
   const [installed, setInstalled] = useState<string[] | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<Status>({ tone: 'busy', text: 'กำลังเปิดไฟล์…' });
+  const [dirty, setDirty] = useState(false);
+  const [others, setOthers] = useState<{ name: string }[]>([]);
   const frame = useRef<HTMLIFrameElement>(null);
   const appReady = useRef(false);
   const sent = useRef(false);
+  /** The version this copy is based on, to warn before saving over someone else's save. */
+  const baseVersion = useRef(0);
 
   useEffect(() => {
     drive
@@ -38,6 +42,35 @@ export function OfficeEditPage() {
       .then((i) => setInstalled(i.officeApps ?? []))
       .catch(() => setInstalled([]));
   }, [id]);
+
+  // Say we have the file open (every half minute while the page is open) and see who else has.
+  useEffect(() => {
+    let live = true;
+    const beat = () =>
+      drive
+        .editing(id)
+        .then((r) => {
+          if (!live) return;
+          setOthers(r.editors);
+          if (!baseVersion.current) baseVersion.current = r.versionNo;
+        })
+        .catch(() => undefined);
+    void beat();
+    const t = setInterval(beat, 30_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+      drive.leaveEditing(id).catch(() => undefined);
+    };
+  }, [id]);
+
+  // Closing the tab or reloading with unsaved work asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
 
   const app: OfficeApp | null = file ? officeAppFor(file.name) : null;
   const usable = !!app && !!installed?.includes(app);
@@ -69,12 +102,26 @@ export function OfficeEditPage() {
       try {
         const out = new File([bytes], target.name);
         if (target.replace) {
+          // Someone saved a newer version while this copy was open: ask before replacing it.
+          const now = await drive.editing(id);
+          setOthers(now.editors);
+          if (
+            baseVersion.current &&
+            now.versionNo > baseVersion.current &&
+            !window.confirm(
+              `มีคนบันทึกรุ่นใหม่ของไฟล์นี้ระหว่างที่คุณแก้ (รุ่น ${now.versionNo}) ถ้าบันทึกต่อ งานของคุณจะเป็นรุ่นล่าสุดแทน — รุ่นของอีกคนยังเรียกคืนได้จากปุ่ม "รุ่น" บันทึกต่อหรือไม่?`,
+            )
+          ) {
+            throw new Error('ยกเลิกแล้ว ยังไม่ได้บันทึกทับรุ่นใหม่');
+          }
           await drive.upload(`replace=${encodeURIComponent(id)}`, out);
+          baseVersion.current = (await drive.editing(id)).versionNo;
         } else {
           if (!orgId) throw new Error(`บันทึกเป็น ${target.name} ไม่ได้: เปิดไฟล์นี้จากหน้าไฟล์อีกครั้ง`);
           await drive.upload(`orgId=${encodeURIComponent(orgId)}&folderId=${encodeURIComponent(folderId)}`, out);
         }
         if (id_ !== null) post({ type: 'scp-office-result', id: id_, ok: true });
+        setDirty(false);
         const time = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
         setStatus({ tone: 'ok', text: target.replace ? `บันทึกเป็นรุ่นใหม่แล้ว ${time} น.` : `บันทึกเป็นไฟล์ใหม่ ${target.name} แล้ว` });
       } catch (e) {
@@ -94,6 +141,8 @@ export function OfficeEditPage() {
         void save(Number(m.id), String(m.name ?? ''), m.bytes);
       } else if (m.type === 'pdfcraft:save' && m.bytes instanceof ArrayBuffer) {
         void save(null, String(m.name ?? ''), m.bytes);
+      } else if (m.type === 'scp-office-dirty' || m.type === 'pdfcraft:dirty') {
+        setDirty(!!m.dirty);
       } else if (m.type === 'pdfcraft:failed') {
         setStatus({ tone: 'off', text: 'เปิดโปรแกรมไม่สำเร็จ: ' + String(m.error ?? '') });
       }
@@ -102,22 +151,39 @@ export function OfficeEditPage() {
     return () => window.removeEventListener('message', onMessage);
   }, [file, id, orgId, folderId, post, sendFile, app]);
 
-  const Icon = status.tone === 'busy' ? Loader2 : status.tone === 'ok' ? Check : status.tone === 'off' ? CloudOff : null;
+  // Unsaved work shows unless a save is under way or something failed.
+  const shown: Status & { warn?: boolean } = dirty && status.tone !== 'busy' && status.tone !== 'off' ? { tone: 'idle', text: 'มีการแก้ไขที่ยังไม่ได้บันทึก (Ctrl+S)', warn: true } : status;
+  const Icon = shown.warn ? PencilLine : shown.tone === 'busy' ? Loader2 : shown.tone === 'ok' ? Check : shown.tone === 'off' ? CloudOff : null;
   return (
     <div className="office-edit">
       <header className="office-bar">
-        <Link to={back} className="icon-btn" aria-label="กลับไปหน้าไฟล์">
+        <Link
+          to={back}
+          className="icon-btn"
+          aria-label="กลับไปหน้าไฟล์"
+          onClick={(e) => {
+            if (dirty && !window.confirm('มีการแก้ไขที่ยังไม่ได้บันทึก ออกจากหน้านี้หรือไม่? งานที่ยังไม่บันทึกจะหายไป')) e.preventDefault();
+          }}
+        >
           <ChevronLeft size={22} aria-hidden />
         </Link>
         <div className="office-title">
           <strong>{file?.name ?? 'กำลังเปิด…'}</strong>
           {app && <span className="sbadge brand">{OFFICE_NAMES[app]}</span>}
         </div>
-        <span role="status" className={'office-status ' + status.tone}>
-          {Icon && <Icon size={15} aria-hidden className={status.tone === 'busy' ? 'spin' : undefined} />}
-          {status.text}
+        <span role="status" className={'office-status ' + (shown.warn ? 'warn' : shown.tone)}>
+          {Icon && <Icon size={15} aria-hidden className={shown.tone === 'busy' ? 'spin' : undefined} />}
+          {shown.text}
         </span>
       </header>
+      {others.length > 0 && (
+        <div className="office-others" role="note">
+          <Users size={16} aria-hidden />
+          <span>
+            <strong>{editorsText(others)}</strong> กำลังเปิดไฟล์นี้อยู่ — ถ้าบันทึกทั้งคู่ งานที่บันทึกทีหลังจะเป็นรุ่นล่าสุด (รุ่นก่อนหน้าเรียกคืนได้)
+          </span>
+        </div>
+      )}
       <div className="office-stage">
         {usable && <iframe ref={frame} src={`/office/${app}/${app === 'pdf' ? '?host=parent&author=' + encodeURIComponent(user?.displayName ?? '') : ''}`} title={OFFICE_NAMES[app!]} allow="clipboard-read; clipboard-write; fullscreen; local-fonts" />}
         {usable && !loaded && (

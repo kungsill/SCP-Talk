@@ -35,6 +35,7 @@ type Server struct {
 	limiter    *rateLimiter
 	msgLimiter *rateLimiter
 	fcmHTTP    *http.Client
+	editing    editingRegistry // who has a Drive file open in SCP Office online
 }
 
 func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hub, log *slog.Logger) *Server {
@@ -424,6 +425,8 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/conversations/{id}/pending-dings", s.pendingDings)
 
 		private("POST /api/v1/files", s.uploadFile)
+		private("POST /api/v1/files/{id}/editing", s.fileEditing)
+		private("DELETE /api/v1/files/{id}/editing", s.leaveFileEditing)
 		private("GET /api/v1/files/{id}", s.downloadFile)
 		private("GET /api/v1/files/{id}/meta", s.fileMeta)
 

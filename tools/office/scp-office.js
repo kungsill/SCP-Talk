@@ -5,6 +5,7 @@
 // app -> SCP Talk:  {type: 'scp-office-ready'}                   the app can take a file
 //                   {type: 'scp-office-save', id, name, bytes}   the user saved
 // SCP Talk -> app:  {type: 'scp-office-result', id, ok, error}  the save reached Drive (or not)
+// app -> SCP Talk:  {type: 'scp-office-dirty', dirty}            unsaved work appeared / was saved
 //
 // The app never sees the user's token: SCP Talk reads and writes the file.
 // Messages are accepted only from the framing page on the same origin.
@@ -58,6 +59,35 @@ function send(msg, transfer) {
   host.postMessage(msg, origin, transfer || []);
 }
 
+// Unsaved work, so SCP Talk can ask before the page is left. WordSCP knows (its
+// beforeunload guard cancels when there is unsaved work, so a test event asks it);
+// GridSCP and DeckSCP don't say, so editing keys since the last save count.
+let dirty = false;
+let opening = false; // our own drop that opens the Drive file is not an edit
+function reportDirty(d) {
+  if (!host || d === dirty || (d && opening)) return;
+  dirty = d;
+  send({ type: 'scp-office-dirty', dirty: d });
+}
+if (host && APP === 'word') {
+  setInterval(() => {
+    const probe = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(probe);
+    reportDirty(probe.defaultPrevented);
+  }, 1000);
+} else if (host && APP !== 'pdf') {
+  const EDIT_KEYS = ['Backspace', 'Delete', 'Enter', 'Tab'];
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const command = e.ctrlKey || e.metaKey;
+      if ((!command && !e.altKey && (e.key.length === 1 || EDIT_KEYS.includes(e.key))) || (command && 'vxzybiu'.includes(e.key.toLowerCase()))) reportDirty(true);
+    },
+    true,
+  );
+  for (const type of ['paste', 'cut', 'drop']) window.addEventListener(type, () => reportDirty(true), true);
+}
+
 window.addEventListener('message', (e) => {
   if (!host || e.origin !== origin || e.source !== host) return;
   const m = e.data || {};
@@ -76,8 +106,13 @@ function openFile(name, bytes) {
   if (!canvas) return;
   const data = new DataTransfer();
   data.items.add(new File([bytes], name));
-  for (const type of ['dragenter', 'dragover', 'drop']) {
-    canvas.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+  opening = true;
+  try {
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      canvas.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+    }
+  } finally {
+    opening = false;
   }
 }
 
@@ -95,7 +130,9 @@ if (host && APP !== 'pdf') {
         .then((r) => r.arrayBuffer())
         .then((bytes) => {
           const id = ++nextId;
-          waiting.set(id, () => undefined);
+          waiting.set(id, (result) => {
+            if (result.ok) reportDirty(false);
+          });
           send({ type: 'scp-office-save', id, name, bytes }, [bytes]);
         });
       return;
@@ -128,6 +165,10 @@ if (host && APP !== 'pdf') {
               send({ type: 'scp-office-save', id, name, bytes }, [bytes]);
             });
             if (!result.ok) throw new Error(result.error || 'บันทึกไม่สำเร็จ');
+            // Saved. WordSCP reports its own state: forget ours, so the next check sends
+            // "unsaved" again if it still has unsaved work; the others are clean now.
+            if (APP === 'word') dirty = false;
+            else reportDirty(false);
           },
         };
       },

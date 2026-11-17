@@ -162,3 +162,58 @@ test('DeckSCP: a .pptx shows Thai and Ctrl+S stores a new .pptx version', async 
   const latest = Buffer.from(await (await request.get(`/api/v1/files/${u.file.id}`, { headers: u.auth })).body());
   expect(zipText(latest, /^ppt\/slides\//)).toContain('แผนงานไตรมาส 1');
 });
+
+test('two people on one file: who else is editing, a warning before saving over, and before leaving unsaved', async ({ browser, request }) => {
+  test.setTimeout(300_000);
+  test.skip(!(await installed(request, 'word')), 'WordSCP web is not built on this server');
+  const ann = await withFile(request, 'Annette', 'ร่วมกัน.docx', 'e2e/fixtures/memo.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  const ben = await register(request, 'Benz');
+  await request.post('/api/v1/orgs/join', { headers: { Authorization: 'Bearer ' + ben.token }, data: { inviteCode: ann.org.inviteCode } });
+
+  const openEditor = async (email: string) => {
+    const page = await (await browser.newContext()).newPage();
+    await signIn(page, email, `/edit/${ann.file.id}?org=${ann.org.id}`);
+    await expect(page.getByRole('status')).toContainText('แก้ไขแล้วกด บันทึก', { timeout: 120_000 });
+    await page.waitForTimeout(6000); // the app opens the file a moment after it is ready
+    return page;
+  };
+  const typeAndSave = async (page: Page, text: string) => {
+    const box = (await page.locator('iframe').boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.62);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(text);
+    await page.keyboard.press('Control+S');
+  };
+
+  const a = await openEditor(ann.email);
+  const b = await openEditor(ben.email);
+  // Ben is told Annette has the file open.
+  await expect(b.locator('.office-others')).toContainText('Annette');
+
+  await typeAndSave(a, 'ของแอนเน็ต');
+  await expect(a.getByRole('status')).toContainText('บันทึกเป็นรุ่นใหม่แล้ว', { timeout: 30_000 });
+
+  // Ben saves after her: asked first, because his copy is older than the stored version.
+  let asked = '';
+  b.once('dialog', (d) => {
+    asked = d.message();
+    void d.accept();
+  });
+  await typeAndSave(b, 'ของเบนซ์');
+  await expect(b.getByRole('status')).toContainText('บันทึกเป็นรุ่นใหม่แล้ว', { timeout: 30_000 });
+  expect(asked).toContain('บันทึกรุ่นใหม่');
+
+  // More typing, then Back: unsaved work is not dropped without asking.
+  await b.waitForTimeout(1500);
+  const box = (await b.locator('iframe').boundingBox())!;
+  await b.mouse.click(box.x + box.width / 2, box.y + box.height * 0.62);
+  await b.keyboard.type('ยังไม่บันทึก');
+  await expect(b.locator('.office-status')).toContainText('ยังไม่ได้บันทึก', { timeout: 10_000 });
+  b.once('dialog', (d) => void d.dismiss());
+  await b.getByRole('link', { name: 'กลับไปหน้าไฟล์' }).click();
+  await expect(b).toHaveURL(/\/edit\//);
+  b.once('dialog', (d) => void d.accept());
+  await b.getByRole('link', { name: 'กลับไปหน้าไฟล์' }).click();
+  await expect(b).toHaveURL(/\/drive/);
+});
