@@ -1,0 +1,21 @@
+# LiveKit for SCP Talk calls and meetings. Replace example.com and the key.
+# Keep this file private (it holds the API secret).
+port: 7880                      # do NOT open in the firewall: only Caddy (meet.example.com) uses it
+rtc:
+  tcp_port: 7881                # media over TCP when UDP is blocked
+  udp_port: 7882                # all media over one UDP port
+  use_external_ip: true
+turn:
+  enabled: true
+  domain: turn.example.com
+  tls_port: 5349                # TURN over TLS: works through strict 4G / hotel Wi-Fi
+  udp_port: 3478
+  # Copied weekly from Caddy's certificate for turn.example.com (see docs/11).
+  cert_file: /etc/livekit/certs/turn.crt
+  key_file: /etc/livekit/certs/turn.key
+keys:
+  REPLACE_KEY: REPLACE_SECRET_AT_LEAST_32_CHARACTERS
+webhook:
+  api_key: REPLACE_KEY
+  urls:
+    - http://127.0.0.1:8080/api/v1/media/webhook   # tells SCP Talk who joined/left calls and meetings

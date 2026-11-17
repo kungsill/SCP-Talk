@@ -1,0 +1,17 @@
+# SCP Talk on one server with one public IP. Replace example.com with your domain.
+# Caddy gets and renews HTTPS certificates by itself (ports 80 and 443 open).
+
+talk.example.com {
+	# Website, API and realtime (the SCP Talk server)
+	reverse_proxy 127.0.0.1:8080
+}
+
+meet.example.com {
+	# Call and meeting signalling (LiveKit)
+	reverse_proxy 127.0.0.1:7880
+}
+
+turn.example.com {
+	# Only here so Caddy keeps a certificate for LiveKit's TURN/TLS (port 5349).
+	respond "SCP Talk TURN" 200
+}
