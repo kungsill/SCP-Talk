@@ -75,7 +75,7 @@ test('build, open, respond, protect results, export safe CSV and close a form', 
   const path = '/api/v1/forms/' + id;
   expect((await request.get(path, { headers: auth(ben) })).status()).toBe(404);
   await a.getByRole('button', { name: 'เปิดรับคำตอบ', exact: true }).click();
-  await expect(a.locator('.chip')).toHaveText('เปิดรับคำตอบ');
+  await expect(a.locator('.form-status')).toHaveText('เปิดรับคำตอบ');
   const b = await open(browser, ben, '/forms/' + id);
   await b.getByLabel('หน่วยงาน *', { exact: true }).fill('=1+1');
   await b.getByLabel('อุณหภูมิ *', { exact: true }).fill('-2.5');
@@ -122,7 +122,7 @@ test('build, open, respond, protect results, export safe CSV and close a form', 
   await expect(a.getByLabel('คำถามที่ 1', { exact: true })).toBeDisabled();
   await a.goto('/forms/' + id);
   await a.getByRole('button', { name: 'ปิดรับคำตอบ', exact: true }).click();
-  await expect(a.locator('.chip')).toHaveText('ปิดรับคำตอบ');
+  await expect(a.locator('.form-status')).toHaveText('ปิดรับคำตอบ');
   expect(
     (
       await request.post(path + '/responses', { headers: auth(ben), data: { clientId: crypto.randomUUID(), answers: {} } })
