@@ -43,6 +43,18 @@ test('profile picture: upload a wide photo, colleagues see it, remove it', async
   const b = await signIn(browser, ben.email, '/contacts');
   await expect(b.locator('.people li', { hasText: 'Ann Photo' }).locator('.chat-avatar img')).toBeVisible();
 
+  // Chats show it too: the direct chat in the list and its header, and Ann's
+  // messages in a group.
+  const auth = (u: { token: string }) => ({ Authorization: 'Bearer ' + u.token });
+  const dm = await (await request.post('/api/v1/conversations/direct', { headers: auth(ann), data: { userId: ben.id } })).json();
+  const group = await (await request.post('/api/v1/conversations/group', { headers: auth(ann), data: { orgId: org.id, name: 'กลุ่ม ' + tag, memberIds: [ben.id] } })).json();
+  await request.post(`/api/v1/conversations/${group.id}/messages`, { headers: auth(ann), data: { clientMsgId: 'g-' + tag, body: 'สวัสดีทีม' } });
+  await b.goto('/chats/' + dm.id);
+  await expect(b.locator('.chat-item', { hasText: 'Ann Photo' }).locator('.chat-avatar img')).toBeVisible();
+  await expect(b.locator('.conv-head .chat-avatar img')).toBeVisible();
+  await b.goto('/chats/' + group.id);
+  await expect(b.locator('.msg', { hasText: 'สวัสดีทีม' }).locator('.chat-avatar img')).toBeVisible();
+
   await a.getByRole('button', { name: 'ลบรูป' }).click();
   await expect(a.getByRole('status')).toContainText('ลบรูปโปรไฟล์แล้ว');
   await expect(a.locator('.me-card .chat-avatar img')).toHaveCount(0);

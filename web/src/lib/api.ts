@@ -389,6 +389,7 @@ export interface ConversationMember {
   userId: string;
   displayName: string;
   role: string;
+  avatarFileId?: string;
 }
 
 export interface Conversation {
@@ -397,6 +398,7 @@ export interface Conversation {
   orgId: string | null;
   name: string;
   peerId?: string;
+  peerAvatarFileId?: string;
   lastSeq: number;
   lastReadSeq: number;
   unread: number;

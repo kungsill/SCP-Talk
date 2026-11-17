@@ -44,7 +44,7 @@ export function ChatsPage() {
     }
   }
 
-  const names = new Map((list ?? []).map((c) => [c.id, c.name]));
+  const convs = new Map((list ?? []).map((c) => [c.id, c]));
   const shown = (list ?? []).filter((c) => !filter.trim() || c.name.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
@@ -82,11 +82,12 @@ export function ChatsPage() {
             </div>
             <ul>
               {results.map((m) => {
-                const name = names.get(m.conversationId) ?? 'แชต';
+                const c = convs.get(m.conversationId);
+                const name = c?.name ?? 'แชต';
                 return (
                   <li key={m.id}>
                     <Link to={`/chats/${m.conversationId}#m-${m.seq}`} className="chat-item">
-                      <Avatar name={name} />
+                      <Avatar name={name} group={c?.type === 'group'} userId={c?.peerId} fileId={c?.peerAvatarFileId} />
                       <span className="chat-item-main">
                         <span className="chat-item-top">
                           <strong>{name}</strong>
@@ -118,7 +119,7 @@ export function ChatsPage() {
               {shown.map((c) => (
                 <li key={c.id}>
                   <Link to={`/chats/${c.id}`} className={'chat-item' + (c.id === id ? ' active' : '') + (c.unread > 0 ? ' has-unread' : '')}>
-                    <Avatar name={c.name} group={c.type === 'group'} />
+                    <Avatar name={c.name} group={c.type === 'group'} userId={c.peerId} fileId={c.peerAvatarFileId} />
                     <span className="chat-item-main">
                       <span className="chat-item-top">
                         <strong>
@@ -224,7 +225,7 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
             .filter((m) => picked.has(m.userId))
             .map((m) => (
               <button type="button" key={m.userId} className="picked-chip" onClick={() => toggle(m.userId)} aria-label={'เอา ' + m.displayName + ' ออก'}>
-                <Avatar name={m.displayName} size="sm" />
+                <Avatar name={m.displayName} size="sm" userId={m.userId} fileId={m.avatarFileId} />
                 {m.displayName.split(' ')[0]}
                 <X size={13} aria-hidden />
               </button>

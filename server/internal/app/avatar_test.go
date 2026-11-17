@@ -82,6 +82,26 @@ func TestAvatar(t *testing.T) {
 		t.Fatalf("member list lacks avatarFileId: %v", members)
 	}
 
+	// Chats carry the picture too: the peer's in the list, each member's in the room.
+	var direct map[string]any
+	a.call("POST", "/api/v1/conversations/direct", map[string]any{"userId": b.id()}, &direct)
+	var convs []map[string]any
+	b.call("GET", "/api/v1/conversations", nil, &convs)
+	if len(convs) == 0 || convs[0]["peerAvatarFileId"] == nil || convs[0]["peerAvatarFileId"] == "" {
+		t.Fatalf("chat list lacks the peer's picture: %v", convs)
+	}
+	var room map[string]any
+	b.call("GET", "/api/v1/conversations/"+direct["id"].(string), nil, &room)
+	pics := 0
+	for _, m := range room["members"].([]any) {
+		if p, _ := m.(map[string]any)["avatarFileId"].(string); p != "" {
+			pics++
+		}
+	}
+	if pics != 1 {
+		t.Fatalf("room members should carry Ann's picture only: %v", room["members"])
+	}
+
 	// Replacing serves the new picture; deleting removes it.
 	blue := pngBytes(t, color.RGBA{0, 0, 255, 255})
 	if st, _, _ := a.raw("POST", "/api/v1/me/avatar", "image/png", blue); st != 200 {

@@ -169,6 +169,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   }
 
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
+  const photos = useMemo(() => new Map((conv?.members ?? []).flatMap((m) => (m.avatarFileId ? [[m.userId, m.avatarFileId] as const] : []))), [conv?.members]);
   const pinned = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
   const isGroup = conv?.type === 'group';
   const runs = useMemo(() => messageRuns(msgs), [msgs]);
@@ -180,7 +181,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
         <Link to="/chats" className="icon-btn back" aria-label="กลับไปรายการแชต">
           <ChevronLeft size={22} aria-hidden />
         </Link>
-        {conv && <Avatar name={conv.name} group={isGroup} />}
+        {conv && <Avatar name={conv.name} group={isGroup} userId={conv.peerId} fileId={conv.peerAvatarFileId} />}
         <div className="grow conv-title">
           <h2>
             {conv?.secret && <Lock size={14} aria-label="เข้ารหัส" className="inline-icon" />}
@@ -291,6 +292,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 last={runs[i]?.last ?? true}
                 mine={mine}
                 group={isGroup}
+                photo={m.senderId ? photos.get(m.senderId) : undefined}
                 me={user?.id ?? ''}
                 myName={user?.displayName ?? ''}
                 quoted={m.replyTo ? byId.get(m.replyTo) ?? null : null}
@@ -385,6 +387,8 @@ interface RowProps {
   last: boolean;
   mine: boolean;
   group: boolean;
+  /** The sender's profile picture id, if they have one. */
+  photo?: string;
   me: string;
   myName: string;
   quoted: Message | null;
@@ -438,7 +442,7 @@ function MessageRow(p: RowProps) {
         </div>
       )}
       <div className="msg-line">
-        {!mine && p.group && (p.last ? <Avatar name={m.senderName} size="sm" /> : <span className="avatar-gap" aria-hidden />)}
+        {!mine && p.group && (p.last ? <Avatar name={m.senderName} size="sm" userId={m.senderId ?? undefined} fileId={p.photo} /> : <span className="avatar-gap" aria-hidden />)}
         <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + (m.type === 'image' && !m.recalled ? ' media' : '')}>
           {p.pinned && (
             <span className="pin-mark" title="ปักหมุดแล้ว">

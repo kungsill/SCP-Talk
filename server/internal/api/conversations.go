@@ -47,6 +47,7 @@ type convDTO struct {
 	OrgID            *string      `json:"orgId"`
 	Name             string       `json:"name"`
 	PeerID           *string      `json:"peerId,omitempty"`
+	PeerAvatarID     *string      `json:"peerAvatarFileId,omitempty"`
 	LastSeq          int64        `json:"lastSeq"`
 	LastReadSeq      int64        `json:"lastReadSeq"`
 	Unread           int64        `json:"unread"`
@@ -61,11 +62,12 @@ type convDTO struct {
 }
 
 type convMember struct {
-	UserID      string `json:"userId"`
-	DisplayName string `json:"displayName"`
-	Role        string `json:"role"`
-	LastReadSeq int64  `json:"lastReadSeq"`
-	Online      bool   `json:"online"`
+	UserID      string  `json:"userId"`
+	DisplayName string  `json:"displayName"`
+	Role        string  `json:"role"`
+	LastReadSeq int64   `json:"lastReadSeq"`
+	Online      bool    `json:"online"`
+	AvatarID    *string `json:"avatarFileId,omitempty"`
 }
 
 const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions`
@@ -156,7 +158,7 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 		}
 	}
 	if c.Type == "direct" || withMembers {
-		rows, err := q.Query(ctx, `SELECT u.id, u.display_name, cm.role, cm.last_read_seq FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+		rows, err := q.Query(ctx, `SELECT u.id, u.display_name, cm.role, cm.last_read_seq, u.avatar_file_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
 			WHERE cm.conversation_id = ? AND cm.left_at IS NULL ORDER BY cm.joined_at`, convID)
 		if err != nil {
 			return nil, err
@@ -164,9 +166,13 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 		var members []convMember
 		for rows.Next() {
 			var m convMember
-			if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Role, &m.LastReadSeq); err != nil {
+			var avatar sql.NullString
+			if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Role, &m.LastReadSeq, &avatar); err != nil {
 				rows.Close()
 				return nil, err
+			}
+			if avatar.Valid {
+				m.AvatarID = &avatar.String
 			}
 			if s.Hub != nil {
 				m.Online = s.Hub.IsOnline(m.UserID)
@@ -179,6 +185,7 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 				if m.UserID != uid {
 					id := m.UserID
 					c.PeerID = &id
+					c.PeerAvatarID = m.AvatarID
 					c.Name = m.DisplayName
 				}
 			}
@@ -738,10 +745,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	me := userID(r)
 	ctx := r.Context()
 	var in struct {
-		ClientMsgID string  `json:"clientMsgId"`
-		Type        string  `json:"type"`
-		Body        string  `json:"body"`
-		FileID      *string `json:"fileId"`
+		ClientMsgID string   `json:"clientMsgId"`
+		Type        string   `json:"type"`
+		Body        string   `json:"body"`
+		FileID      *string  `json:"fileId"`
 		ReplyTo     *string  `json:"replyTo"`
 		Ding        bool     `json:"ding"`
 		Mentions    []string `json:"mentions"`
