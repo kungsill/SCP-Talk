@@ -105,6 +105,10 @@ test('computer keeps the top menu and has no bottom tabs', async ({ browser, req
   const p = await open(browser, a, { viewport: { width: 1280, height: 800 } });
   await expect(p.locator('header.topbar')).toBeVisible();
   await expect(p.getByRole('navigation', { name: 'เมนูหลัก' })).toHaveCount(0);
+  // The logo is the way home, and home is the chats (not the meetings of the early version).
+  await p.goto('/tasks');
+  await p.locator('header.topbar').getByRole('link', { name: 'SCP Talk' }).click();
+  await expect(p).toHaveURL(/\/chats$/);
 });
 
 test('can be added to the home screen like an app', async ({ page }) => {

@@ -234,7 +234,7 @@ export function Layout() {
       )}
       {!embedded && !mobile && (
         <header className="topbar">
-          <Link to="/meetings" className="brand">
+          <Link to="/chats" className="brand">
             <img className="brand-logo" src="/icon-192.png" alt="" />
             SCP Talk
           </Link>
