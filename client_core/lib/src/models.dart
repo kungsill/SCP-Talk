@@ -127,6 +127,7 @@ class Message {
   final DateTime? expiresAt;
   final SendState state;
   final String? error;
+  final List<Reaction> reactions;
 
   Message({
     required this.id,
@@ -146,9 +147,17 @@ class Message {
     this.expiresAt,
     this.state = SendState.sent,
     this.error,
+    this.reactions = const [],
   });
 
   bool get isSystem => type == 'system';
+  bool get isSticker => type == 'sticker';
+  String? myReaction(String userId) {
+    for (final r in reactions) {
+      if (r.userIds.contains(userId)) return r.emoji;
+    }
+    return null;
+  }
   bool get isExpired => expiresAt != null && !expiresAt!.isAfter(DateTime.now());
   bool get isPending => state != SendState.sent;
 
@@ -168,6 +177,7 @@ class Message {
         ding: j['ding'] == true,
         forwardedFrom: _str(j['forwardedFrom']),
         expiresAt: j['expiresAt'] == null ? null : _ms(j['expiresAt']),
+        reactions: [for (final r in (j['reactions'] as List? ?? const [])) Reaction.fromJson((r as Map).cast<String, dynamic>())],
       );
 
   Message copyWith({bool? recalled, String? body, SendState? state, String? error, FileInfo? file}) => Message(
@@ -188,7 +198,65 @@ class Message {
         expiresAt: expiresAt,
         state: state ?? this.state,
         error: error,
+        reactions: recalled == true ? const [] : reactions,
       );
+}
+
+/// Everyone who reacted to a message with one emoji.
+class Reaction {
+  final String emoji;
+  final List<String> userIds;
+  const Reaction(this.emoji, this.userIds);
+  factory Reaction.fromJson(Map<String, dynamic> j) => Reaction(_str(j['emoji']), [for (final u in (j['userIds'] as List? ?? const [])) '$u']);
+}
+
+/// The quick reactions under a message (the server accepts only these).
+const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏', '✅'];
+
+final _stickerId = RegExp(r'^([a-z0-9]{1,20})/([a-z0-9_-]{1,40})$');
+
+/// The server path of a sticker's picture ("pack/sticker"), or null if malformed.
+String? stickerPath(String id, {bool thumb = false}) {
+  final m = _stickerId.firstMatch(id);
+  return m == null ? null : '/stickers/${m[1]}/${m[2]}${thumb ? '-t' : ''}.webp';
+}
+
+class Sticker {
+  final String pack;
+  final String id;
+  final String label;
+  final String? caption;
+  const Sticker(this.pack, this.id, this.label, this.caption);
+  String get ref => '$pack/$id';
+}
+
+class StickerPack {
+  final String id;
+  final String name;
+  final bool animated;
+  final String credit;
+  final List<Sticker> stickers;
+  const StickerPack(this.id, this.name, this.animated, this.credit, this.stickers);
+}
+
+/// The sticker packs the server ships (web/public/stickers/catalog.json).
+class StickerCatalog {
+  final List<StickerPack> packs;
+  const StickerCatalog(this.packs);
+  factory StickerCatalog.fromJson(Map<String, dynamic> j) => StickerCatalog([
+        for (final p in (j['packs'] as List? ?? const []).cast<Map>())
+          StickerPack(_str(p['id']), _str(p['name']), p['animated'] == true, _str(p['credit']), [
+            for (final s in (p['stickers'] as List? ?? const []).cast<Map>()) Sticker(_str(p['id']), _str(s['id']), _str(s['label']), s['caption'] as String?),
+          ]),
+      ]);
+  Sticker? find(String ref) {
+    for (final p in packs) {
+      for (final s in p.stickers) {
+        if (s.ref == ref) return s;
+      }
+    }
+    return null;
+  }
 }
 
 class DingRecipient {

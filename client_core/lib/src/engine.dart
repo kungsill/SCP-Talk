@@ -137,8 +137,10 @@ class ChatEngine {
     await markRead(m.conversationId);
   }
 
-  Future<void> forward(Message m, List<String> to) async {
-    final sent = await api.forwardMessage(m.id, to);
+  /// Forwards to chats and to people (a direct chat is opened for each person).
+  Future<void> forward(Message m, List<String> to, {List<String> people = const []}) async {
+    final opened = await Future.wait(people.map((u) => api.openDirect(u)));
+    final sent = await api.forwardMessage(m.id, [...to, ...opened.map((c) => c.id)]);
     for (final copy in sent) { _upsert(copy); }
     await resync();
   }
@@ -515,6 +517,15 @@ class ChatEngine {
           if (!pending.any((x) => x.id == m.id)) pending.add(m);
         }
         _emit();
+      case 'message.updated':
+        // Edits and reactions: replace the copy we have, if we have it.
+        final m = Message.fromJson(d);
+        if (_messages[m.conversationId]?.any((x) => x.id == m.id) ?? false) {
+          _upsert(m);
+          final c = conversations[m.conversationId];
+          if (c?.lastMessage?.id == m.id) c!.lastMessage = m;
+          _emit();
+        }
       case 'message.ding_ack':
         final convId = d['conversationId'] as String;
         unawaited(refreshDings(convId).catchError((_) {}));
@@ -625,6 +636,20 @@ class ChatEngine {
       t = await secretChat!.encrypt(convId, t);
     }
     await _enqueue(OutboxItem(clientMsgId: newClientId(), conversationId: convId, type: 'text', body: t, replyTo: replyTo, ding: ding, createdAt: DateTime.now()));
+  }
+
+  Future<void> sendSticker(String convId, String sticker) async {
+    if (stickerPath(sticker) == null) return;
+    await _enqueue(OutboxItem(clientMsgId: newClientId(), conversationId: convId, type: 'sticker', body: sticker, createdAt: DateTime.now()));
+  }
+
+  /// Sets (or with null removes) my reaction to a message.
+  Future<void> react(Message m, String? emoji) async {
+    final updated = await api.react(m.id, emoji);
+    if (updated != null) {
+      _upsert(updated);
+      _emit();
+    }
   }
 
   Future<void> sendFile(String convId, String path) async {

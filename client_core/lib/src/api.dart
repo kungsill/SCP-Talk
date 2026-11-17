@@ -475,6 +475,40 @@ class ScpApi {
 
   Future<void> recall(String messageId) => _send('POST', '/api/v1/messages/$messageId/recall');
 
+  /// Sets (or with null removes) my reaction; returns the message with everyone's reactions.
+  Future<Message?> react(String messageId, String? emoji) async {
+    final r = await _send(emoji == null ? 'DELETE' : 'PUT', '/api/v1/messages/$messageId/reaction', body: emoji == null ? null : {'emoji': emoji});
+    return r is Map ? Message.fromJson(r.cast<String, dynamic>()) : null;
+  }
+
+  /// Posts an org Drive file into chats as a copy everyone there can open.
+  Future<List<Message>> sendDriveFile(String fileId, List<String> to) async =>
+      ((await _send('POST', '/api/v1/files/$fileId/send', body: {'to': to})) as List)
+          .map((e) => Message.fromJson((e as Map).cast<String, dynamic>())).toList();
+
+  /// The sticker packs the server ships, or null if it has none.
+  Future<StickerCatalog?> stickerCatalog() async {
+    try {
+      final resp = await _http.get(uri('/stickers/catalog.json')).timeout(timeout);
+      if (resp.statusCode != 200) return null;
+      return StickerCatalog.fromJson((jsonDecode(utf8.decode(resp.bodyBytes)) as Map).cast<String, dynamic>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// A sticker picture (public, cacheable) from the server.
+  Future<List<int>?> stickerBytes(String id, {bool thumb = false}) async {
+    final path = stickerPath(id, thumb: thumb);
+    if (path == null) return null;
+    try {
+      final resp = await _http.get(uri(path)).timeout(timeout);
+      return resp.statusCode == 200 ? resp.bodyBytes : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Message>> forwardMessage(String id, List<String> to) async =>
       ((await _send('POST', '/api/v1/messages/$id/forward', body: {'to': to})) as List)
           .map((e) => Message.fromJson((e as Map).cast<String, dynamic>())).toList();

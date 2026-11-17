@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../ui/avatar_photos.dart';
+import '../ui/chat_fun.dart';
 import '../services/notifier.dart';
 import '../services/storage.dart';
 import '../services/push_service.dart';
@@ -24,6 +25,7 @@ class AppState extends ChangeNotifier {
   AppState({required this.prefs, required this.notifier, SessionStore? sessionStore}) : sessionStore = sessionStore ?? SecureSessionStore() {
     // Profile pictures load through whichever API is signed in at the time.
     AvatarPhotos.fetch = (userId) => api.avatarBytes(userId);
+    Stickers.source = () => api;
   }
 
   static const defaultServer = String.fromEnvironment('SCP_SERVER', defaultValue: '');
@@ -216,6 +218,7 @@ class AppState extends ChangeNotifier {
     final body = m.body.startsWith('enc:v1:') ? '🔒 ข้อความเข้ารหัส' : switch (m.type) {
       'file' => '📎 ${m.file?.name ?? 'ไฟล์'}',
       'image' => '🖼️ รูปภาพ',
+      'sticker' => 'ส่งสติกเกอร์',
       _ => m.body,
     };
     notifier.show(m.ding ? 'DING · $title' : title, body, channel: m.ding ? 'ding' : 'messages', payload: 'conv:${m.conversationId}');
@@ -309,6 +312,7 @@ class AppState extends ChangeNotifier {
 
   void _resetSessionState() {
     AvatarPhotos.reset();
+    Stickers.reset();
     secrets = null;
     orgs = [];
     org = null;

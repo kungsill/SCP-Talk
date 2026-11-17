@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { BellRing, Check, ChevronLeft, FileText, Info, Lock, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Pin, Presentation, Reply, SendHorizontal, Video, X } from 'lucide-react';
+import { BellRing, Check, ChevronLeft, FileText, Forward, Info, Lock, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Pin, Presentation, Reply, SendHorizontal, Smile, SmilePlus, Sticker, Video, X } from 'lucide-react';
 import { api, calls, chat, errorMessage, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
 import { callRecord } from '../lib/calls';
 import { subscribe } from '../lib/realtime';
@@ -11,6 +11,9 @@ import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
 import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';
+import { insertEmoji, myReaction, reactionChips, type StickerCatalog } from '../lib/chatfun';
+import { SendToDialog } from './SendToDialog';
+import { EmojiPicker, ReactionBar, ReactionChips, StickerPicker, StickerView, useStickers } from './ChatPickers';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
 const RECALL_WINDOW = 24 * 60 * 60_000; // server default SCP_RECALL_WINDOW
@@ -22,6 +25,7 @@ export function preview(m: Message | null): string {
   if (callRecord(m)) return '📞 ' + m.body;
   if (m.type === 'image') return '🖼️ รูปภาพ';
   if (m.type === 'file') return '📎 ' + (m.file?.name ?? 'ไฟล์');
+  if (m.type === 'sticker') return 'ส่งสติกเกอร์';
   return m.body;
 }
 
@@ -171,6 +175,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
   const photos = useMemo(() => new Map((conv?.members ?? []).flatMap((m) => (m.avatarFileId ? [[m.userId, m.avatarFileId] as const] : []))), [conv?.members]);
   const pinned = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
+  const names = useMemo(() => new Map((conv?.members ?? []).map((m) => [m.userId, m.displayName])), [conv?.members]);
+  const stickers = useStickers();
   const isGroup = conv?.type === 'group';
   const runs = useMemo(() => messageRuns(msgs), [msgs]);
   let lastDay = '';
@@ -298,6 +304,9 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 quoted={m.replyTo ? byId.get(m.replyTo) ?? null : null}
                 pinned={pinned.has(m.id)}
                 secret={!!conv?.secret}
+                stickers={stickers}
+                nameOf={(u) => names.get(u) ?? 'สมาชิก'}
+                onReact={(emoji) => run(() => chat.react(m.id, emoji).then((x) => x && merge([x])))}
                 onReply={() => setReplyTo(m)}
                 onForward={() => setOverlay({ kind: 'forward', msg: m })}
                 onPin={() => run(() => chat.pin(id, m.id, !pinned.has(m.id)).then(loadPins))}
@@ -341,10 +350,11 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             setEditing(null);
           }}
           onError={setError}
+          stickers={stickers}
         />
       ) : null}
 
-      {overlay.kind === 'forward' && <ForwardDialog msg={overlay.msg} conversations={conversations} onClose={() => setOverlay({ kind: 'none' })} onError={setError} />}
+      {overlay.kind === 'forward' && <ForwardDialog msg={overlay.msg} conversations={conversations} orgId={conv?.orgId ?? org?.id ?? null} me={user?.id ?? ''} onClose={() => setOverlay({ kind: 'none' })} onError={setError} onDone={onChanged} />}
       {overlay.kind === 'reads' && <ReadsDialog msg={overlay.msg} onClose={() => setOverlay({ kind: 'none' })} />}
       {overlay.kind === 'ding' && <DingDialog msg={overlay.msg} onClose={() => setOverlay({ kind: 'none' })} />}
       {overlay.kind === 'task' && (conv?.orgId ?? org?.id) && (
@@ -394,6 +404,9 @@ interface RowProps {
   quoted: Message | null;
   pinned: boolean;
   secret: boolean;
+  stickers: StickerCatalog | null;
+  nameOf: (userId: string) => string;
+  onReact: (emoji: string | null) => void;
   onReply: () => void;
   onForward: () => void;
   onPin: () => void;
@@ -407,6 +420,7 @@ interface RowProps {
 function MessageRow(p: RowProps) {
   const { m, mine } = p;
   const [menu, setMenu] = useState(false);
+  const [reacting, setReacting] = useState(false);
   const rec = callRecord(m);
   if (rec) {
     const missed = rec.outcome !== 'completed';
@@ -432,8 +446,12 @@ function MessageRow(p: RowProps) {
   const mentionsMe = m.mentions?.includes(p.me) || m.mentions?.includes('all');
   const act = (fn: () => void) => () => {
     setMenu(false);
+    setReacting(false);
     fn();
   };
+  const sticker = m.type === 'sticker' && !m.recalled;
+  const mineReaction = myReaction(m.reactions, p.me);
+  const chips = m.recalled ? [] : reactionChips(m.reactions, p.me, p.nameOf);
   return (
     <div className={'msg' + (mine ? ' mine' : '') + (p.first ? ' first' : '') + (p.last ? ' last' : '') + (!mine && p.group ? ' with-avatar' : '')} data-seq={m.seq}>
       {!mine && p.group && p.first && (
@@ -443,7 +461,7 @@ function MessageRow(p: RowProps) {
       )}
       <div className="msg-line">
         {!mine && p.group && (p.last ? <Avatar name={m.senderName} size="sm" userId={m.senderId ?? undefined} fileId={p.photo} /> : <span className="avatar-gap" aria-hidden />)}
-        <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + (m.type === 'image' && !m.recalled ? ' media' : '')}>
+        <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + (m.type === 'image' && !m.recalled ? ' media' : '') + (sticker ? ' sticker-bubble' : '')}>
           {p.pinned && (
             <span className="pin-mark" title="ปักหมุดแล้ว">
               <Pin size={12} aria-hidden />
@@ -454,7 +472,11 @@ function MessageRow(p: RowProps) {
               <BellRing size={12} aria-hidden /> DING
             </span>
           )}
-          {m.forwardedFrom && <div className="muted small">ส่งต่อจาก {m.forwardedFrom}</div>}
+          {m.forwardedFrom && (
+            <div className="forwarded">
+              <Forward size={12} aria-hidden /> ส่งต่อจาก {m.forwardedFrom}
+            </div>
+          )}
           {m.replyTo && (
             <div className="quote">
               {p.quoted ? (
@@ -476,6 +498,8 @@ function MessageRow(p: RowProps) {
             <ImageThumb id={m.file.id} name={m.file.name} />
           ) : m.type === 'file' && m.file ? (
             <FileLink id={m.file.id} name={m.file.name} size={m.file.size} />
+          ) : sticker ? (
+            <StickerView id={m.body} catalog={p.stickers} />
           ) : (
             <RichText text={m.body} myName={p.myName} />
           )}
@@ -486,11 +510,27 @@ function MessageRow(p: RowProps) {
         </div>
         {!m.recalled && (
           <div className="msg-menu">
-            <button className="menu-btn" aria-label="ตัวเลือกข้อความ" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+            {!encrypted && (
+              <button className="menu-btn quick" aria-label="ตอบด้วยอิโมจิ" title="ตอบด้วยอิโมจิ" aria-expanded={reacting} onClick={() => (setReacting((v) => !v), setMenu(false))}>
+                <SmilePlus size={16} aria-hidden />
+              </button>
+            )}
+            {!p.secret && (
+              <button className="menu-btn quick" aria-label="ส่งต่อ" title="ส่งต่อ" onClick={act(p.onForward)}>
+                <Forward size={16} aria-hidden />
+              </button>
+            )}
+            <button className="menu-btn" aria-label="ตัวเลือกข้อความ" aria-expanded={menu} onClick={() => (setMenu((v) => !v), setReacting(false))}>
               <MoreHorizontal size={16} aria-hidden />
             </button>
+            {reacting && (
+              <div className="menu reaction-pop" onMouseLeave={() => setReacting(false)}>
+                <ReactionBar current={mineReaction} onPick={(e) => act(() => p.onReact(e))()} />
+              </div>
+            )}
             {menu && (
               <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
+                {!encrypted && <ReactionBar current={mineReaction} onPick={(e) => act(() => p.onReact(e))()} />}
                 {!p.secret && (
                   <button role="menuitem" onClick={act(p.onReply)}>
                     ตอบกลับ
@@ -539,6 +579,7 @@ function MessageRow(p: RowProps) {
           </div>
         )}
       </div>
+      <ReactionChips chips={chips} onToggle={(e, mine) => p.onReact(mine ? null : e)} />
     </div>
   );
 }
@@ -573,10 +614,12 @@ interface ComposerProps {
   onCancel: () => void;
   onSent: (m: Message) => void;
   onError: (e: string) => void;
+  stickers: StickerCatalog | null;
 }
 
-function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: ComposerProps) {
+function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers }: ComposerProps) {
   const [text, setText] = useState('');
+  const [picker, setPicker] = useState<'none' | 'emoji' | 'sticker'>('none');
   const [ding, setDing] = useState(false);
   const [mentions, setMentions] = useState<Map<string, string>>(new Map()); // label -> userId
   const [sending, setSending] = useState(false);
@@ -641,6 +684,30 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
     }
   }
 
+  function addEmoji(emoji: string) {
+    const el = box.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = insertEmoji(text, start, end, emoji);
+    setText(next.text);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.caret, next.caret);
+    });
+  }
+
+  async function sendSticker(id: string) {
+    setPicker('none');
+    setSending(true);
+    try {
+      onSent(await chat.send(conv.id, { type: 'sticker', body: id, clientMsgId: uuid() }));
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function attach(files: FileList | null) {
     const f = files?.[0];
     if (!f) return;
@@ -696,11 +763,18 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
           ))}
         </ul>
       )}
+      {picker === 'emoji' && <EmojiPicker onPick={addEmoji} onClose={() => setPicker('none')} />}
+      {picker === 'sticker' && <StickerPicker catalog={stickers} onPick={(id) => void sendSticker(id)} onClose={() => setPicker('none')} />}
       <form className="composer" onSubmit={send}>
         <input ref={fileInput} type="file" hidden onChange={(e) => attach(e.target.files)} aria-label="แนบไฟล์" />
         {!editing && (
           <button type="button" className="icon-btn" onClick={() => fileInput.current?.click()} disabled={sending} title="แนบไฟล์หรือรูป" aria-label="แนบไฟล์หรือรูป">
             <Paperclip size={20} aria-hidden />
+          </button>
+        )}
+        {!editing && (
+          <button type="button" data-picker-toggle className={'icon-btn' + (picker === 'sticker' ? ' on' : '')} onClick={() => setPicker((v) => (v === 'sticker' ? 'none' : 'sticker'))} disabled={sending} title="สติกเกอร์" aria-label="สติกเกอร์" aria-expanded={picker === 'sticker'}>
+            <Sticker size={20} aria-hidden />
           </button>
         )}
         <textarea
@@ -713,6 +787,9 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError }: Com
           aria-label="พิมพ์ข้อความ"
           maxLength={5000}
         />
+        <button type="button" data-picker-toggle className={'icon-btn' + (picker === 'emoji' ? ' on' : '')} onClick={() => setPicker((v) => (v === 'emoji' ? 'none' : 'emoji'))} title="อิโมจิ" aria-label="อิโมจิ" aria-expanded={picker === 'emoji'}>
+          <Smile size={20} aria-hidden />
+        </button>
         {!editing && conv.retentionSeconds === 0 && (
           <label className={'ding-toggle' + (ding ? ' on' : '')} title="DING: ผู้รับต้องกดรับทราบ">
             <input type="checkbox" checked={ding} onChange={(e) => setDing(e.target.checked)} />
@@ -744,50 +821,19 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   );
 }
 
-function ForwardDialog({ msg, conversations, onClose, onError }: { msg: Message; conversations: Conversation[]; onClose: () => void; onError: (e: string) => void }) {
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const targets = conversations.filter((c) => !c.secret);
-  async function go() {
-    setBusy(true);
-    try {
-      await chat.forward(msg.id, [...picked]);
-      onClose();
-    } catch (e) {
-      onError(errorMessage(e));
-      setBusy(false);
-    }
-  }
+function ForwardDialog({ msg, conversations, orgId, me, onClose, onError, onDone }: { msg: Message; conversations: Conversation[]; orgId: string | null; me: string; onClose: () => void; onError: (e: string) => void; onDone: () => void }) {
   return (
-    <Dialog title="ส่งต่อข้อความ" onClose={onClose}>
-      <p className="muted small">{preview(msg)}</p>
-      <ul className="pick">
-        {targets.map((c) => (
-          <li key={c.id}>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={picked.has(c.id)}
-                onChange={() =>
-                  setPicked((s) => {
-                    const n = new Set(s);
-                    if (n.has(c.id)) n.delete(c.id);
-                    else n.add(c.id);
-                    return n;
-                  })
-                }
-              />
-              {c.name}
-            </label>
-          </li>
-        ))}
-      </ul>
-      <div className="actions">
-        <button className="btn primary" disabled={busy || picked.size === 0} onClick={go}>
-          ส่งต่อ ({picked.size})
-        </button>
-      </div>
-    </Dialog>
+    <SendToDialog
+      title="ส่งต่อข้อความ"
+      action="ส่งต่อ"
+      what={preview(msg)}
+      conversations={conversations}
+      orgId={orgId}
+      me={me}
+      onSend={(ids) => chat.forward(msg.id, ids).then(onDone)}
+      onClose={onClose}
+      onError={onError}
+    />
   );
 }
 

@@ -94,7 +94,7 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	var created int64
 	var recalled sql.NullInt64
 	var secret bool
-	err := s.DB.QueryRow(ctx, `SELECT m.conversation_id, m.type, m.sender_id, m.created_at, m.recalled_at, c.secret FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?`, id).
+	err := s.DB.QueryRow(ctx, `SELECT m.conversation_id, CASE WHEN m.sticker <> '' THEN 'sticker' ELSE m.type END, m.sender_id, m.created_at, m.recalled_at, c.secret FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?`, id).
 		Scan(&convID, &typ, &sender, &created, &recalled, &secret)
 	if err != nil {
 		return err
@@ -123,6 +123,9 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	msg, err := scanMessage(s.DB.QueryRow(ctx, `SELECT `+messageCols+messageFrom+` WHERE m.id = ?`, id))
 	if err != nil {
+		return err
+	}
+	if err := attachReactions(ctx, s.DB, msg); err != nil {
 		return err
 	}
 	members, err := activeMembers(ctx, s.DB, convID)
@@ -157,8 +160,15 @@ func (s *Server) listPins(w http.ResponseWriter, r *http.Request) error {
 			out = append(out, m)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if err := attachReactions(ctx, s.DB, out...); err != nil {
+		return err
+	}
 	writeJSON(w, 200, out)
-	return rows.Err()
+	return nil
 }
 
 // setPin pins (PUT) or unpins (DELETE) a message for everyone in the conversation.

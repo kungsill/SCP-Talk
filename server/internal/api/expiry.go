@@ -53,7 +53,7 @@ func (s *Server) ExpireOnce(ctx context.Context) {
 	}
 	rows.Close()
 	for _, e := range out {
-		res, err := s.DB.Exec(ctx, `UPDATE messages SET body = '',recalled_at = ? WHERE id = ? AND recalled_at IS NULL AND expires_at <= ?`, now(), e.id, now())
+		res, err := s.DB.Exec(ctx, `UPDATE messages SET body = '', sticker = '', recalled_at = ? WHERE id = ? AND recalled_at IS NULL AND expires_at <= ?`, now(), e.id, now())
 		if err != nil {
 			continue
 		}

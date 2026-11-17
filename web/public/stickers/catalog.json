@@ -1,0 +1,325 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "id": "noto",
+   "name": "ขยับได้",
+   "animated": true,
+   "credit": "Noto Emoji Animation © Google, CC BY 4.0",
+   "stickers": [
+    {
+     "id": "1f602",
+     "label": "ขำน้ำตาไหล"
+    },
+    {
+     "id": "1f923",
+     "label": "ขำกลิ้ง"
+    },
+    {
+     "id": "1f60a",
+     "label": "ยิ้มเขิน"
+    },
+    {
+     "id": "1f60d",
+     "label": "ตาเป็นหัวใจ"
+    },
+    {
+     "id": "1f970",
+     "label": "รักเลย"
+    },
+    {
+     "id": "1f618",
+     "label": "ส่งจูบ"
+    },
+    {
+     "id": "1f60e",
+     "label": "เท่"
+    },
+    {
+     "id": "1f973",
+     "label": "ปาร์ตี้"
+    },
+    {
+     "id": "1f917",
+     "label": "กอด"
+    },
+    {
+     "id": "1fae1",
+     "label": "รับทราบ"
+    },
+    {
+     "id": "1f914",
+     "label": "คิดก่อน"
+    },
+    {
+     "id": "1f605",
+     "label": "แหะๆ"
+    },
+    {
+     "id": "1f62d",
+     "label": "ร้องไห้"
+    },
+    {
+     "id": "1f97a",
+     "label": "อ้อนวอน"
+    },
+    {
+     "id": "1f631",
+     "label": "ตกใจ"
+    },
+    {
+     "id": "1f621",
+     "label": "โกรธ"
+    },
+    {
+     "id": "1f92f",
+     "label": "หัวระเบิด"
+    },
+    {
+     "id": "1f634",
+     "label": "ง่วง"
+    },
+    {
+     "id": "1f644",
+     "label": "กลอกตา"
+    },
+    {
+     "id": "1f92d",
+     "label": "ปิดปากขำ"
+    },
+    {
+     "id": "1fae0",
+     "label": "ละลาย"
+    },
+    {
+     "id": "1f972",
+     "label": "ยิ้มทั้งน้ำตา"
+    },
+    {
+     "id": "1f44d",
+     "label": "เยี่ยม"
+    },
+    {
+     "id": "1f44f",
+     "label": "ปรบมือ"
+    },
+    {
+     "id": "1f64f",
+     "label": "ขอบคุณ"
+    },
+    {
+     "id": "1f4aa",
+     "label": "สู้ๆ"
+    },
+    {
+     "id": "1f44b",
+     "label": "สวัสดี"
+    },
+    {
+     "id": "2764",
+     "label": "หัวใจ"
+    },
+    {
+     "id": "1f525",
+     "label": "ไฟลุก"
+    },
+    {
+     "id": "1f389",
+     "label": "ยินดีด้วย"
+    },
+    {
+     "id": "2705",
+     "label": "เรียบร้อย"
+    },
+    {
+     "id": "1f4af",
+     "label": "ร้อยคะแนน"
+    },
+    {
+     "id": "2728",
+     "label": "วิบวับ"
+    },
+    {
+     "id": "1f6a8",
+     "label": "ด่วน"
+    },
+    {
+     "id": "2615",
+     "label": "กาแฟ"
+    },
+    {
+     "id": "1f382",
+     "label": "วันเกิด"
+    }
+   ]
+  },
+  {
+   "id": "work",
+   "name": "งาน รพ.",
+   "animated": false,
+   "credit": "Fluent Emoji © Microsoft, MIT",
+   "stickers": [
+    {
+     "id": "salute",
+     "label": "รับทราบ",
+     "caption": "รับทราบ"
+    },
+    {
+     "id": "ok",
+     "label": "โอเค",
+     "caption": "โอเค"
+    },
+    {
+     "id": "thanks",
+     "label": "ขอบคุณ",
+     "caption": "ขอบคุณ"
+    },
+    {
+     "id": "fight",
+     "label": "สู้ๆ",
+     "caption": "สู้ๆ"
+    },
+    {
+     "id": "clap",
+     "label": "เยี่ยมมาก",
+     "caption": "เยี่ยมมาก"
+    },
+    {
+     "id": "heart",
+     "label": "ขอบคุณจากใจ",
+     "caption": "ขอบคุณจากใจ"
+    },
+    {
+     "id": "onduty",
+     "label": "เข้าเวรแล้ว",
+     "caption": "เข้าเวรแล้ว"
+    },
+    {
+     "id": "onmyway",
+     "label": "กำลังไป",
+     "caption": "กำลังไป"
+    },
+    {
+     "id": "hospital",
+     "label": "ถึงแล้ว",
+     "caption": "ถึงแล้ว"
+    },
+    {
+     "id": "checked",
+     "label": "ตรวจแล้ว",
+     "caption": "ตรวจแล้ว"
+    },
+    {
+     "id": "pill",
+     "label": "ทานยาด้วยนะ",
+     "caption": "ทานยาด้วยนะ"
+    },
+    {
+     "id": "vaccine",
+     "label": "ฉีดแล้ว",
+     "caption": "ฉีดแล้ว"
+    },
+    {
+     "id": "sick",
+     "label": "ไม่สบาย ขอลา",
+     "caption": "ไม่สบาย ขอลา"
+    },
+    {
+     "id": "fever",
+     "label": "มีไข้",
+     "caption": "มีไข้"
+    },
+    {
+     "id": "urgent",
+     "label": "ด่วน!",
+     "caption": "ด่วน!"
+    },
+    {
+     "id": "remind",
+     "label": "อย่าลืมนะ",
+     "caption": "อย่าลืมนะ"
+    },
+    {
+     "id": "wait",
+     "label": "รอสักครู่",
+     "caption": "รอสักครู่"
+    },
+    {
+     "id": "done",
+     "label": "เรียบร้อย",
+     "caption": "เรียบร้อย"
+    },
+    {
+     "id": "no",
+     "label": "ไม่ได้",
+     "caption": "ไม่ได้"
+    },
+    {
+     "id": "noted",
+     "label": "รับเรื่องแล้ว",
+     "caption": "รับเรื่องแล้ว"
+    },
+    {
+     "id": "break",
+     "label": "พักก่อน",
+     "caption": "พักก่อน"
+    },
+    {
+     "id": "night",
+     "label": "เวรดึก",
+     "caption": "เวรดึก"
+    },
+    {
+     "id": "morning",
+     "label": "อรุณสวัสดิ์",
+     "caption": "อรุณสวัสดิ์"
+    },
+    {
+     "id": "goodnight",
+     "label": "ราตรีสวัสดิ์",
+     "caption": "ราตรีสวัสดิ์"
+    },
+    {
+     "id": "congrats",
+     "label": "ยินดีด้วย",
+     "caption": "ยินดีด้วย"
+    },
+    {
+     "id": "birthday",
+     "label": "สุขสันต์วันเกิด",
+     "caption": "สุขสันต์วันเกิด"
+    },
+    {
+     "id": "idea",
+     "label": "มีไอเดีย",
+     "caption": "มีไอเดีย"
+    },
+    {
+     "id": "hello",
+     "label": "สวัสดี",
+     "caption": "สวัสดี"
+    },
+    {
+     "id": "lol",
+     "label": "ขำ",
+     "caption": "ขำ"
+    },
+    {
+     "id": "tired",
+     "label": "เหนื่อย",
+     "caption": "เหนื่อย"
+    },
+    {
+     "id": "think",
+     "label": "ขอคิดก่อน",
+     "caption": "ขอคิดก่อน"
+    },
+    {
+     "id": "yay",
+     "label": "ไชโย",
+     "caption": "ไชโย"
+    }
+   ]
+  }
+ ]
+}

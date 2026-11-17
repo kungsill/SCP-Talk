@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../state/app_state.dart';
+import 'chat_fun.dart';
 import 'chat_page.dart';
 import 'theme.dart';
 
@@ -78,6 +79,20 @@ class _OrgFilesPageState extends State<OrgFilesPage> {
           orgId: widget.orgId,
         );
       }
+    });
+  }
+
+  Future<void> _sendToChat(FileInfo f) async {
+    final st = context.read<AppState>();
+    if (st.members.isEmpty) await st.refreshMembers();
+    if (!mounted) return;
+    final to = await pickSendTargets(context, title: 'ส่งไฟล์ในแชต', what: '📎 ${f.name}', conversations: st.engine?.sortedConversations ?? <Conversation>[], people: st.members, me: st.me?.id ?? '');
+    if (to == null || !mounted) return;
+    await _run(() async {
+      final opened = await Future.wait(to.people.map(st.openDirect));
+      await st.api.sendDriveFile(f.id, [...to.conversations, ...opened.map((c) => c.id)]);
+      await st.engine?.resync();
+      if (mounted) showInfo(context, 'ส่งแล้ว ${to.length} แห่ง');
     });
   }
 
@@ -199,23 +214,24 @@ class _OrgFilesPageState extends State<OrgFilesPage> {
                           title: Text(f.name),
                           subtitle: Text(formatBytes(f.size)),
                           onTap: _busy ? null : () => _download(f),
-                          trailing: admin || f.uploaderId == st.me?.id
-                              ? PopupMenuButton<String>(
-                                  enabled: !_busy,
-                                  onSelected: (v) =>
-                                      v == 'rename' ? _rename(f) : _delete(f),
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
-                                      value: 'rename',
-                                      child: Text('เปลี่ยนชื่อ'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('ลบ'),
-                                    ),
-                                  ],
-                                )
-                              : const Icon(Icons.download),
+                          trailing: PopupMenuButton<String>(
+                            key: Key('file-menu-${f.id}'),
+                            enabled: !_busy,
+                            onSelected: (v) => switch (v) {
+                              'send' => _sendToChat(f),
+                              'download' => _download(f),
+                              'rename' => _rename(f),
+                              _ => _delete(f),
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'send', child: ListTile(leading: Icon(Icons.send_outlined), title: Text('ส่งในแชต'))),
+                              const PopupMenuItem(value: 'download', child: ListTile(leading: Icon(Icons.download), title: Text('ดาวน์โหลด'))),
+                              if (admin || f.uploaderId == st.me?.id) ...const [
+                                PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('เปลี่ยนชื่อ'))),
+                                PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('ลบ'))),
+                              ],
+                            ],
+                          ),
                         ),
                     ],
                   ),

@@ -39,7 +39,7 @@ func (s *Server) searchMessages(w http.ResponseWriter, r *http.Request) error {
 	// '!' is the explicit escape character on both SQLite and PostgreSQL.
 	term := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(q)) + "%"
 	rows, err := s.DB.Query(r.Context(), `SELECT `+messageCols+messageFrom+`
- WHERE m.type = 'text' AND m.recalled_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > ?) AND LOWER(m.body) LIKE ? ESCAPE '!'
+ WHERE m.type = 'text' AND m.sticker = '' AND m.recalled_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > ?) AND LOWER(m.body) LIKE ? ESCAPE '!'
  AND NOT EXISTS (SELECT 1 FROM conversations sc WHERE sc.id = m.conversation_id AND sc.secret = TRUE)
  AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id
  AND cm.user_id = ? AND cm.left_at IS NULL) ORDER BY m.created_at DESC, m.id LIMIT ?`, now(), term, userID(r), limit)

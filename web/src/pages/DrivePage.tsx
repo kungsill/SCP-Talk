@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Download, File, FileImage, FilePen, FileSpreadsheet, FileText, Folder, FolderInput, FolderLock, FolderPlus, History, Link2, Lock, Pencil, Search, ShieldCheck, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { Download, File, FileImage, FilePen, FileSpreadsheet, FileText, Folder, FolderInput, FolderLock, FolderPlus, History, Link2, Lock, Pencil, Search, Send, ShieldCheck, Trash2, Upload, type LucideIcon } from 'lucide-react';
 import { listTime } from '../lib/chatview';
 import { api, chat, drive, errorMessage, type AclEntry, type DriveFile, type DriveFolder, type DriveListing, type Member } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { saveBlob } from '../lib/download';
 import { canEditOnline } from '../lib/office';
+import { useSession } from '../lib/session';
+import { SendToDialog } from './SendToDialog';
 
 const roleLabel = { viewer: 'ดูอย่างเดียว', editor: 'แก้ไขได้', manager: 'จัดการ' } as const;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
@@ -52,11 +54,13 @@ type Dialog =
   | { kind: 'acl'; folder: DriveFolder }
   | { kind: 'versions'; file: DriveFile }
   | { kind: 'share'; file: DriveFile }
+  | { kind: 'send'; file: DriveFile }
   | { kind: 'move'; file: DriveFile }
   | { kind: 'preview'; file: DriveFile };
 
 export function DrivePage() {
   const { org } = useOrg();
+  const { user } = useSession();
   const [params] = useSearchParams();
   const folder = params.get('folder') ?? '';
   const view = params.get('view');
@@ -264,6 +268,9 @@ export function DrivePage() {
               <button className="icon-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={() => save(f.id, f.name)}>
                 <Download size={17} aria-hidden />
               </button>
+              <button className="icon-btn" aria-label="ส่งในแชต" title="ส่งในแชต" onClick={() => setDialog({ kind: 'send', file: f })}>
+                <Send size={17} aria-hidden />
+              </button>
               {(f.role === 'editor' || f.role === 'manager') && (
                 <>
                   <button className="icon-btn" aria-label="รุ่น" title="รุ่นของไฟล์" onClick={() => setDialog({ kind: 'versions', file: f })}>
@@ -302,6 +309,17 @@ export function DrivePage() {
       {dialog.kind === 'acl' && <AclDialog orgId={org.id} folder={dialog.folder} onClose={() => setDialog({ kind: 'none' })} onSaved={() => load(q)} />}
       {dialog.kind === 'versions' && <VersionsDialog file={dialog.file} onClose={() => setDialog({ kind: 'none' })} onChanged={() => load(q)} />}
       {dialog.kind === 'share' && <ShareDialog file={dialog.file} onClose={() => setDialog({ kind: 'none' })} />}
+      {dialog.kind === 'send' && (
+        <SendToDialog
+          title="ส่งไฟล์ในแชต"
+          what={'📎 ' + dialog.file.name}
+          orgId={org.id}
+          me={user?.id ?? ''}
+          onSend={(ids) => drive.sendToChats(dialog.file.id, ids)}
+          onClose={() => setDialog({ kind: 'none' })}
+          onError={setError}
+        />
+      )}
       {dialog.kind === 'move' && <MoveDialog orgId={org.id} file={dialog.file} onClose={() => setDialog({ kind: 'none' })} onMoved={() => load(q)} />}
       {dialog.kind === 'preview' && <Preview file={dialog.file} onClose={() => setDialog({ kind: 'none' })} />}
     </>

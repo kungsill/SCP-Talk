@@ -12,6 +12,8 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import 'call_screen.dart';
+import 'chat_fun.dart';
+import 'chat_list_page.dart' show previewText;
 import 'conversation_info_page.dart';
 import 'theme.dart';
 
@@ -123,26 +125,31 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _forward(Message m) async {
-    final convs = _engine?.sortedConversations ?? <Conversation>[];
-    final selected = <String>{};
-    final to = await showDialog<List<String>>(context: context, builder: (ctx) => StatefulBuilder(
-      builder: (ctx, update) => AlertDialog(
-        title: const Text('ส่งต่อไปยัง (สูงสุด 20 ห้อง)'),
-        content: SizedBox(width: 420, height: 360, child: ListView(children: [
-          for (final c in convs) CheckboxListTile(title: Text(c.name), value: selected.contains(c.id),
-            onChanged: (v) => update(() {
-              if (v == true && selected.length < 20) { selected.add(c.id); } else { selected.remove(c.id); }
-            })),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ยกเลิก')),
-          FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, selected.toList()), child: Text('ส่งต่อ (${selected.length})')),
-        ],
-      ),
-    ));
+    if (_st.members.isEmpty) await _st.refreshMembers();
+    if (!mounted) return;
+    final to = await pickSendTargets(context,
+        title: 'ส่งต่อไปยัง', what: previewText(m), action: 'ส่งต่อ', conversations: _engine?.sortedConversations ?? <Conversation>[], people: _st.members, me: _st.me?.id ?? '');
     if (to == null || !mounted) return;
-    await _engine?.forward(m, to);
-    if (mounted) showInfo(context, 'ส่งต่อแล้ว ${to.length} ห้อง');
+    await _engine?.forward(m, to.conversations, people: to.people);
+    if (mounted) showInfo(context, 'ส่งต่อแล้ว ${to.length} แห่ง');
+  }
+
+  Future<void> _sticker() async {
+    final ref = await pickSticker(context);
+    if (ref == null || !mounted) return;
+    try {
+      await _engine?.sendSticker(widget.conversationId, ref);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _react(Message m, String? emoji) async {
+    try {
+      await _engine?.react(m, emoji);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   Future<void> _dingStatus(Message m) async {
@@ -201,6 +208,8 @@ class _ChatPageState extends State<ChatPage> {
     final mine = m.senderId == _st.me?.id;
     final canRecall = mine && !m.recalled && !m.isPending && DateTime.now().difference(m.createdAt) < const Duration(hours: 24);
     final items = <PopupMenuEntry<String>>[
+      if (!m.recalled && !m.isPending && !m.isSystem) ReactionPickerItem(current: m.myReaction(_st.me?.id ?? '')),
+      if (!m.recalled && !m.isPending && !m.isSystem) const PopupMenuDivider(),
       if (!m.recalled && !m.isPending && !m.isSystem) const PopupMenuItem(value:'reply',child:ListTile(leading:Icon(Icons.reply),title:Text('ตอบกลับ'))),
       if (!m.recalled && !m.isPending && !m.isSystem && _engine?.conversations[m.conversationId]?.secret != true) const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward), title: Text('ส่งต่อ...'))),
       if (m.ding && !m.recalled && !m.isPending) const PopupMenuItem(value: 'ding-status', child: ListTile(leading: Icon(Icons.fact_check), title: Text('ดูการยืนยัน DING'))),
@@ -215,6 +224,10 @@ class _ChatPageState extends State<ChatPage> {
     final pos = at ?? Offset(size.width / 2, size.height / 2);
     final v = await showMenu<String>(context: context, position: RelativeRect.fromLTRB(pos.dx, pos.dy, size.width - pos.dx, size.height - pos.dy), items: items);
     if (!mounted || v == null) return;
+    if (v.startsWith('react:')) {
+      final e = v.substring(6);
+      return _react(m, e.isEmpty ? null : e);
+    }
     try {
       switch (v) {
         case 'reply':
@@ -324,6 +337,9 @@ class _ChatPageState extends State<ChatPage> {
                   api: st.api,
                   onFileTap: () => m.file != null && !m.isPending ? _download(m.file!) : null,
                   onMenu: (pos) => _messageMenu(m, pos),
+                  me: st.me?.id ?? '',
+                  nameOf: (u) => conv.members?.where((x) => x.userId == u).firstOrNull?.displayName ?? 'สมาชิก',
+                  onReact: (e) => _react(m, e),
                 );
               // In groups, the sender's face starts each run of their messages.
               final sender = conv.isGroup && !mine && !m.isSystem ? conv.members?.where((x) => x.userId == m.senderId).firstOrNull : null;
@@ -353,6 +369,7 @@ class _ChatPageState extends State<ChatPage> {
             padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               if(!conv.secret) IconButton(key: const Key('attach'), tooltip: 'แนบไฟล์', icon: const Icon(Icons.attach_file), onPressed: _attach),
+              if(!conv.secret) IconButton(key: const Key('sticker'), tooltip: 'สติกเกอร์', icon: const Icon(Icons.emoji_emotions_outlined), onPressed: _sticker),
               if(!conv.secret && conv.retentionSeconds==0)
               IconButton(key: const Key('ding-toggle'), tooltip: 'DING · ขอให้ผู้รับยืนยันการอ่าน',
                 isSelected: _ding, color: _ding ? Colors.deepOrange : null,
@@ -413,6 +430,9 @@ class _Bubble extends StatelessWidget {
   final ScpApi api;
   final VoidCallback onFileTap;
   final void Function(Offset?) onMenu;
+  final String me;
+  final String Function(String userId) nameOf;
+  final void Function(String? emoji) onReact;
 
   const _Bubble({
     super.key,
@@ -427,6 +447,9 @@ class _Bubble extends StatelessWidget {
     required this.api,
     required this.onFileTap,
     required this.onMenu,
+    required this.me,
+    required this.nameOf,
+    required this.onReact,
   });
 
   @override
@@ -458,10 +481,13 @@ class _Bubble extends StatelessWidget {
         child: Text(m.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
       );
     }
-    final bg = m.ding && !m.recalled ? cs.tertiaryContainer : (mine ? Brand.pink.withValues(alpha: 0.14) : cs.surfaceContainerHighest);
+    final sticker = m.isSticker && !m.recalled;
+    final bg = sticker ? Colors.transparent : m.ding && !m.recalled ? cs.tertiaryContainer : (mine ? Brand.pink.withValues(alpha: 0.14) : cs.surfaceContainerHighest);
     Widget content;
     if (m.recalled) {
       content = Text(m.isExpired ? 'ข้อความหมดอายุ' : (mine ? 'คุณดึงข้อความกลับแล้ว' : 'ข้อความถูกดึงกลับ'), style: TextStyle(fontStyle: FontStyle.italic, color: cs.onSurfaceVariant));
+    } else if (m.isSticker) {
+      content = StickerMessage(m.body);
     } else if (m.file != null) {
       content = _FileContent(message: m, api: api, progress: progress, downloaded: downloaded, onTap: onFileTap);
     } else {
@@ -478,7 +504,11 @@ class _Bubble extends StatelessWidget {
     if (!m.recalled && (m.ding || m.forwardedFrom.isNotEmpty)) {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (m.ding) const Text('🔔 DING · ต้องยืนยันการอ่าน', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        if (m.forwardedFrom.isNotEmpty) Text('ส่งต่อจาก ${m.forwardedFrom}', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+        if (m.forwardedFrom.isNotEmpty) Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.forward, size: 13, color: cs.onSurfaceVariant),
+          const SizedBox(width: 3),
+          Text('ส่งต่อจาก ${m.forwardedFrom}', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: cs.onSurfaceVariant)),
+        ]),
         const SizedBox(height: 4), content,
       ]);
     }
@@ -515,7 +545,7 @@ class _Bubble extends StatelessWidget {
             child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
               if (showName) Padding(padding: const EdgeInsets.only(left: 8, top: 6, bottom: 2), child: Text(m.senderName, style: TextStyle(fontSize: 12, color: avatarColor(m.senderId ?? '')))),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: sticker ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.only(
@@ -528,6 +558,7 @@ class _Bubble extends StatelessWidget {
                 ),
                 child: content,
               ),
+              ReactionChips(message: m, me: me, nameOf: nameOf, onReact: onReact),
               Padding(padding: const EdgeInsets.fromLTRB(6, 2, 6, 2), child: Row(mainAxisSize: MainAxisSize.min, children: status)),
               if (m.state == SendState.failed)
                 Text('${m.error ?? 'ส่งไม่สำเร็จ'} · เปิดเมนูเพื่อส่งอีกครั้ง', style: const TextStyle(fontSize: 11, color: Colors.red)),

@@ -10,6 +10,9 @@ import 'secret_keys_page.dart';
 import 'theme.dart';
 import 'notifications_page.dart';
 
+/// One line for a message, without who sent it (forward sheets, quotes).
+String previewText(Message m) => previewOf(m, null);
+
 String previewOf(Message? m, String? meId) {
   if (m == null) return '';
   if (m.isExpired) return 'ข้อความหมดอายุ';
@@ -19,6 +22,7 @@ String previewOf(Message? m, String? meId) {
   return switch (m.type) {
     'file' => '$who📎 ${m.file?.name ?? 'ไฟล์'}',
     'image' => '$who🖼️ รูปภาพ',
+    'sticker' => '$whoส่งสติกเกอร์',
     'system' => m.senderId != null && RegExp(r'^(โทรเสียง|วิดีโอคอล) · ').hasMatch(m.body) ? '📞 ${m.body}' : m.body,
     _ => '${m.ding ? '🔔 DING · ' : ''}$who${m.body}',
   };

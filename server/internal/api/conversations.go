@@ -22,23 +22,24 @@ type fileDTO struct {
 }
 
 type messageDTO struct {
-	ID             string   `json:"id"`
-	ConversationID string   `json:"conversationId"`
-	Seq            int64    `json:"seq"`
-	SenderID       *string  `json:"senderId"`
-	SenderName     string   `json:"senderName"`
-	ClientMsgID    *string  `json:"clientMsgId"`
-	Type           string   `json:"type"`
-	Body           string   `json:"body"`
-	File           *fileDTO `json:"file"`
-	ReplyTo        *string  `json:"replyTo"`
-	CreatedAt      int64    `json:"createdAt"`
-	Recalled       bool     `json:"recalled"`
-	Ding           bool     `json:"ding"`
-	ForwardedFrom  string   `json:"forwardedFrom"`
-	ExpiresAt      *int64   `json:"expiresAt"`
-	EditedAt       *int64   `json:"editedAt"`
-	Mentions       []string `json:"mentions"` // user ids, or "all"
+	ID             string        `json:"id"`
+	ConversationID string        `json:"conversationId"`
+	Seq            int64         `json:"seq"`
+	SenderID       *string       `json:"senderId"`
+	SenderName     string        `json:"senderName"`
+	ClientMsgID    *string       `json:"clientMsgId"`
+	Type           string        `json:"type"`
+	Body           string        `json:"body"`
+	File           *fileDTO      `json:"file"`
+	ReplyTo        *string       `json:"replyTo"`
+	CreatedAt      int64         `json:"createdAt"`
+	Recalled       bool          `json:"recalled"`
+	Ding           bool          `json:"ding"`
+	ForwardedFrom  string        `json:"forwardedFrom"`
+	ExpiresAt      *int64        `json:"expiresAt"`
+	EditedAt       *int64        `json:"editedAt"`
+	Mentions       []string      `json:"mentions"` // user ids, or "all"
+	Reactions      []reactionDTO `json:"reactions,omitempty"`
 }
 
 type convDTO struct {
@@ -70,7 +71,7 @@ type convMember struct {
 	AvatarID    *string `json:"avatarFileId,omitempty"`
 }
 
-const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions`
+const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions, m.sticker`
 const messageFrom = ` FROM messages m LEFT JOIN users u ON u.id = m.sender_id LEFT JOIN files f ON f.id = m.file_id `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -80,9 +81,15 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	var sender, client, reply, fid, fname, fmime sql.NullString
 	var recalled, fsize sql.NullInt64
 	var expires, edited sql.NullInt64
-	var mentions string
-	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions); err != nil {
+	var mentions, sticker string
+	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions, &sticker); err != nil {
 		return nil, err
+	}
+	if sticker != "" {
+		m.Type = "sticker"
+		if !recalled.Valid {
+			m.Body = sticker
+		}
 	}
 	if edited.Valid {
 		m.EditedAt = &edited.Int64
@@ -685,13 +692,20 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 		}
 		out = append(out, m)
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
 	if !ascending {
 		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 			out[i], out[j] = out[j], out[i]
 		}
 	}
+	if err := attachReactions(ctx, s.DB, out...); err != nil {
+		return err
+	}
 	writeJSON(w, 200, out)
-	return rows.Err()
+	return nil
 }
 
 // insertMessage appends a message with the next sequence number.
@@ -702,8 +716,12 @@ func (s *Server) insertMessage(ctx context.Context, tx *db.Tx, convID string, se
 		return nil, err
 	}
 	id := newID()
-	if _, err := tx.Exec(ctx, `INSERT INTO messages (id, conversation_id, seq, sender_id, client_msg_id, type, body, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, convID, seq, sender, clientID, typ, body, fileID, replyTo, t); err != nil {
+	sticker := ""
+	if typ == "sticker" {
+		typ, sticker, body = "text", body, ""
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO messages (id, conversation_id, seq, sender_id, client_msg_id, type, body, file_id, reply_to, created_at, sticker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, convID, seq, sender, clientID, typ, body, fileID, replyTo, t, sticker); err != nil {
 		return nil, err
 	}
 	if sender != nil {
@@ -818,6 +836,11 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			return errf(403, "forbidden", "ไม่สามารถแนบไฟล์นี้ได้")
 		}
 		in.Body = clip(in.Body, 1000)
+	case "sticker":
+		if !stickerRe.MatchString(in.Body) {
+			return badRequest("ไม่พบสติกเกอร์นี้")
+		}
+		in.FileID = nil
 	default:
 		return badRequest("ประเภทข้อความไม่ถูกต้อง")
 	}
@@ -920,7 +943,10 @@ func (s *Server) recallMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	var seq int64
 	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `UPDATE messages SET recalled_at = ?, body = '' WHERE id = ? RETURNING seq`, now(), msgID).Scan(&seq); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE messages SET recalled_at = ?, body = '', sticker = '' WHERE id = ? RETURNING seq`, now(), msgID).Scan(&seq); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM message_reactions WHERE message_id = ?`, msgID); err != nil {
 			return err
 		}
 		if fileID.Valid {

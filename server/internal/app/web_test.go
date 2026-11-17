@@ -246,6 +246,8 @@ func TestWebStaticServing(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html><title>SCP</title>"), 0o644)
 	os.WriteFile(filepath.Join(dir, "assets", "app-1.js"), []byte("console.log(1)"), 0o644)
 	os.WriteFile(filepath.Join(dir, ".env"), []byte("SECRET"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "stickers", "noto"), 0o755)
+	os.WriteFile(filepath.Join(dir, "stickers", "noto", "1f602.webp"), []byte("RIFF"), 0o644)
 	e := newEnv(t, withMedia, func(c *config.Config) { c.WebDir = dir })
 	get := func(p string) (*http.Response, string) {
 		resp, err := http.Get(e.url + p)
@@ -270,6 +272,10 @@ func TestWebStaticServing(t *testing.T) {
 	resp, body = get("/assets/app-1.js")
 	if resp.StatusCode != 200 || body != "console.log(1)" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
 		t.Fatal("asset", resp.StatusCode, resp.Header)
+	}
+	// Stickers never change once published, so phones keep them for a month.
+	if resp, _ := get("/stickers/noto/1f602.webp"); resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Cache-Control"), "max-age=2592000") {
+		t.Fatal("sticker cache", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 	for _, p := range []string{"/assets/missing.js", "/.env", "/../go.mod"} {
 		if resp, body := get(p); resp.StatusCode == 200 && body != "" && !strings.Contains(body, "<title>SCP</title>") {

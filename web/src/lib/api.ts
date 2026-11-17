@@ -377,7 +377,8 @@ export interface Message {
   senderId: string | null;
   senderName: string;
   clientMsgId: string | null;
-  type: 'text' | 'image' | 'file' | 'system' | string;
+  /** sticker: body is the sticker id, e.g. "noto/1f602". */
+  type: 'text' | 'image' | 'file' | 'sticker' | 'system' | string;
   body: string;
   file: FileInfo | null;
   replyTo: string | null;
@@ -388,6 +389,7 @@ export interface Message {
   expiresAt: number | null;
   editedAt: number | null;
   mentions: string[]; // user ids, or "all"
+  reactions?: { emoji: string; userIds: string[] }[];
 }
 
 export interface ConversationMember {
@@ -436,6 +438,8 @@ export const chat = {
     request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/messages`, { type: 'text', ...m }),
   edit: (messageId: string, body: string) => request<Message>('PATCH', `/api/v1/messages/${encodeURIComponent(messageId)}`, { body }),
   recall: (messageId: string) => request<null>('POST', `/api/v1/messages/${encodeURIComponent(messageId)}/recall`),
+  react: (messageId: string, emoji: string | null) =>
+    request<Message | null>(emoji ? 'PUT' : 'DELETE', `/api/v1/messages/${encodeURIComponent(messageId)}/reaction`, emoji ? { emoji } : undefined),
   forward: (messageId: string, to: string[]) => request<Message[]>('POST', `/api/v1/messages/${encodeURIComponent(messageId)}/forward`, { to }),
   reads: (messageId: string) => request<{ userId: string; displayName: string; read: boolean }[]>('GET', `/api/v1/messages/${encodeURIComponent(messageId)}/reads`),
   dingState: (messageId: string) => request<{ userId: string; displayName: string; ackedAt: number | null }[]>('GET', `/api/v1/messages/${encodeURIComponent(messageId)}/ding`),
@@ -766,6 +770,8 @@ export interface AclEntry {
 const dr = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}/drive`;
 
 export const drive = {
+  /** Posts a Drive file into chats as a copy everyone there can open. */
+  sendToChats: (fileId: string, to: string[]) => request<Message[]>('POST', `/api/v1/files/${encodeURIComponent(fileId)}/send`, { to }),
   list: (orgId: string, folder = '', q = '') => request<DriveListing>('GET', `${dr(orgId)}?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent(q)}`),
   createFolder: (orgId: string, name: string, parentId: string) => request<{ id: string }>('POST', dr(orgId) + '/folders', { name, parentId }),
   updateFolder: (orgId: string, id: string, patch: { name?: string; parentId?: string }) => request<null>('PATCH', `${dr(orgId)}/folders/${encodeURIComponent(id)}`, patch),

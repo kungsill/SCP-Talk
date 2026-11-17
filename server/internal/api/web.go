@@ -55,6 +55,8 @@ func (s *Server) webHandler() http.Handler {
 		}
 		if strings.HasPrefix(p, "/assets/") {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable") // content-hashed names
+		} else if strings.HasPrefix(p, "/stickers/") && path.Ext(p) == ".webp" {
+			h.Set("Cache-Control", "public, max-age=2592000") // a sticker id never changes its picture
 		}
 		if path.Ext(file) == ".webmanifest" {
 			h.Set("Content-Type", "application/manifest+json") // home-screen install

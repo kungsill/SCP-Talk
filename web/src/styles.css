@@ -1459,3 +1459,49 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .office-others { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem; font-size: 0.88rem;
   background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border)); }
 .office-others svg { color: var(--warn); flex: none; }
+
+/* Stickers, emoji and reactions */
+.bubble.sticker-bubble { padding: 0; background: transparent !important; border-color: transparent; box-shadow: none; }
+.bubble.sticker-bubble .msg-time { padding: 0 0.3rem; }
+.sticker { display: grid; justify-items: center; gap: 0.15rem; }
+.sticker img { width: 132px; height: 132px; object-fit: contain; display: block; }
+.sticker-caption { font-weight: 700; font-size: 0.9rem; padding: 0.1rem 0.7rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.forwarded { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--muted); font-style: italic; }
+.msg.mine .forwarded { color: inherit; opacity: 0.75; }
+.msg-menu { display: flex; align-items: center; }
+@media (hover: none) { .menu-btn.quick { display: none; } }
+.reaction-bar { display: flex; gap: 2px; padding: 0.15rem; }
+.menu .reaction-bar { border-bottom: 1px solid var(--border); margin-bottom: 0.2rem; padding-bottom: 0.3rem; }
+.menu .reaction-bar button, .reaction-bar button { font-size: 1.3rem; line-height: 1; padding: 0.3rem; border-radius: 50%; text-align: center; transition: transform 0.12s var(--ease); }
+.reaction-bar button:hover { transform: scale(1.25); background: var(--surface-2); }
+.reaction-bar button.on { background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.menu.reaction-pop { min-width: 0; border-radius: 999px; padding: 0.15rem 0.3rem; }
+.reactions { display: flex; flex-wrap: wrap; gap: 4px; margin: -0.3rem 0.6rem 0.1rem; position: relative; z-index: 1; }
+.msg.with-avatar .reactions { margin-left: 2.6rem; }
+.reaction { font: inherit; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 3px; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm); }
+.reaction span { font-size: 0.75rem; color: var(--muted); }
+.reaction.mine { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
+.composer .icon-btn.on { color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.picker { position: absolute; bottom: 100%; left: 0.6rem; right: 0.6rem; max-width: 420px; z-index: 6; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr auto; max-height: min(360px, 55dvh); overflow: hidden; animation: page-in 0.14s var(--ease) backwards; }
+.picker-tabs { display: flex; gap: 2px; padding: 0.3rem; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.picker-tabs button { font: inherit; border: 0; background: none; cursor: pointer; padding: 0.3rem 0.5rem; border-radius: 8px; font-size: 1.15rem; color: var(--text); white-space: nowrap; }
+.picker-tabs button[aria-selected='true'] { background: var(--surface-2); }
+.picker-tabs .pack-tab { font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+.pack-tab img { width: 22px; height: 22px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); padding: 0.35rem; overflow: auto; }
+.emoji-grid button { font-size: 1.45rem; line-height: 1; border: 0; background: none; border-radius: 8px; padding: 0.3rem 0; cursor: pointer; }
+.emoji-grid button:hover { background: var(--surface-2); }
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; padding: 0.4rem; overflow: auto; }
+.sticker-grid button { font: inherit; border: 0; background: none; border-radius: 10px; padding: 0.25rem; cursor: pointer; display: grid; justify-items: center; gap: 2px; color: var(--text); }
+.sticker-grid button:hover { background: var(--surface-2); }
+.sticker-grid img { width: 72px; height: 72px; object-fit: contain; }
+.sticker-grid span { font-size: 0.72rem; line-height: 1.2; }
+.picker-credit { margin: 0; padding: 0.25rem 0.6rem; font-size: 0.68rem; color: var(--muted); border-top: 1px solid var(--border); }
+.send-to { width: min(480px, 100%); }
+.send-to .search { margin: 0.5rem 0; }
+.forward-preview { margin: 0; padding: 0.4rem 0.6rem; border-left: 3px solid var(--brand); background: var(--surface-2); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forward-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 0.4rem; }
+.forward-chips .chip { font: inherit; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 4px; background: color-mix(in srgb, var(--brand) 12%, var(--surface)); border-color: var(--brand); color: var(--text); cursor: pointer; }
+.forward-list { max-height: min(46dvh, 360px); }
+.forward-list .check { display: flex; align-items: center; gap: 0.55rem; padding: 0.3rem 0.2rem; }
+.send-to .actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem; }
