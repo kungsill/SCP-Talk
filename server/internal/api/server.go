@@ -354,6 +354,9 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/me", s.updateMe)
 		private("POST /api/v1/me/password", s.changePassword)
 		private("GET /api/v1/me/sessions", s.listSessions)
+		private("POST /api/v1/me/avatar", s.setAvatar)
+		private("DELETE /api/v1/me/avatar", s.deleteAvatar)
+		private("GET /api/v1/users/{id}/avatar", s.getAvatar)
 		private("DELETE /api/v1/me/sessions/{id}", s.revokeSession)
 		private("GET /api/v1/users/{id}", s.getUser)
 

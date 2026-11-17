@@ -25,6 +25,7 @@ import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
 import { useMobile } from '../lib/useMobile';
 import { AnnouncementPopup } from './AnnouncementPopup';
+import { Avatar } from './Avatar';
 import { IncomingCall } from './IncomingCall';
 import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
@@ -250,9 +251,7 @@ export function Layout() {
           <span className="spacer" />
           {orgs && orgs.length > 0 && <NotificationBell />}
           <Link to="/me" className="user user-chip" title={user?.email}>
-            <span className="avatar" aria-hidden>
-              {(user?.displayName ?? '?').slice(0, 1)}
-            </span>
+            <Avatar name={user?.displayName ?? '?'} size="sm" userId={user?.id} fileId={user?.avatarFileId} />
             {user?.displayName}
           </Link>
           <button className="btn ghost small" onClick={signOut}>

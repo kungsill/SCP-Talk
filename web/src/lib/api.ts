@@ -8,6 +8,7 @@ export interface User {
   displayName: string;
   title: string;
   phone?: string;
+  avatarFileId?: string | null;
   /** Still on the temporary password from the staff import. */
   mustChangePassword?: boolean;
   /** System-wide account manager (set on the server only). */
@@ -64,6 +65,7 @@ export interface Member {
   departmentName?: string | null;
   departmentId?: string | null;
   phone?: string;
+  avatarFileId?: string | null;
   /** Created by the org's staff import: HRD may reset its password. */
   managed?: boolean;
 }
@@ -201,6 +203,37 @@ export async function updateProfile(patch: { displayName?: string; title?: strin
   currentUser = await request<User>('PATCH', '/api/v1/me', patch);
   listeners.forEach((l) => l(currentUser));
   return currentUser;
+}
+
+/** Uploads my profile picture (already cropped and shrunk by the browser). */
+export async function setAvatar(image: Blob): Promise<User> {
+  const resp = await authedFetch('/api/v1/me/avatar', { method: 'POST', headers: { 'Content-Type': image.type || 'image/jpeg' }, body: image });
+  currentUser = (await parse(resp)) as User;
+  listeners.forEach((l) => l(currentUser));
+  return currentUser;
+}
+
+export async function removeAvatar(): Promise<User> {
+  currentUser = await request<User>('DELETE', '/api/v1/me/avatar');
+  listeners.forEach((l) => l(currentUser));
+  return currentUser;
+}
+
+// Pictures are fetched with the access token and kept for this page's life;
+// a new picture has a new file id, so it never shows a stale one.
+const avatarCache = new Map<string, Promise<string>>();
+export function avatarUrl(userId: string, fileId: string): Promise<string> {
+  const key = userId + ':' + fileId;
+  let p = avatarCache.get(key);
+  if (!p) {
+    p = authedFetch(`/api/v1/users/${encodeURIComponent(userId)}/avatar`).then(async (r) => {
+      if (!r.ok) throw new Error('no avatar');
+      return URL.createObjectURL(await r.blob());
+    });
+    p.catch(() => avatarCache.delete(key));
+    avatarCache.set(key, p);
+  }
+  return p;
 }
 
 export interface DeviceSession {

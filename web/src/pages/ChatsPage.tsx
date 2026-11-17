@@ -235,7 +235,7 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
         {others.map((m) => (
           <li key={m.userId}>
             <label className={'person-row' + (picked.has(m.userId) ? ' on' : '')}>
-              <Avatar name={m.displayName} />
+              <Avatar name={m.displayName} userId={m.userId} fileId={m.avatarFileId} />
               <span className="grow person-text">
                 <strong>{m.displayName}</strong>
                 <span className="muted small">{m.title || m.departmentName || m.email}</span>

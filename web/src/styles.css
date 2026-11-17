@@ -1329,3 +1329,15 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   .device-list .device-text { flex: 1 1 calc(100% - 40px - 0.8rem); }
   .device-list li .btn { margin-left: calc(40px + 0.7rem); }
 }
+
+/* Profile pictures */
+.chat-avatar { overflow: hidden; }
+.chat-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat-avatar.has-photo { background: var(--surface-2) !important; }
+.me-photo { position: relative; flex: none; }
+.me-photo.busy .chat-avatar { opacity: 0.5; }
+.photo-btn { position: absolute; right: -4px; bottom: -4px; display: grid !important; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--brand); color: var(--brand-ink); border: 3px solid var(--surface); cursor: pointer; box-shadow: var(--shadow-sm); }
+.photo-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.photo-btn:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.remove-photo { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--danger); justify-self: start; }

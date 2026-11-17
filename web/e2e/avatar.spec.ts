@@ -1,0 +1,51 @@
+import { expect, test, type APIRequestContext, type Browser } from '@playwright/test';
+
+// Profile picture: pick a photo (any shape), it becomes a square picture that
+// colleagues see in the directory; remove it to go back to the initial.
+const PASSWORD = 'Passw0rd!web';
+const tag = Date.now().toString(36);
+
+async function register(request: APIRequestContext, name: string, key: string) {
+  const email = `${key}-${tag}@e2e.local`;
+  const b = await (await request.post('/api/v1/auth/register', { data: { email, password: PASSWORD, displayName: name, platform: 'e2e' } })).json();
+  return { email, id: b.user.id as string, token: b.accessToken as string };
+}
+
+async function signIn(browser: Browser, email: string, path: string) {
+  const page = await (await browser.newContext()).newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/login?next=' + path);
+  await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(email);
+  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
+  await page.waitForURL('**' + path);
+  return page;
+}
+
+test('profile picture: upload a wide photo, colleagues see it, remove it', async ({ browser, request }) => {
+  const ann = await register(request, 'Ann Photo', 'ann');
+  const ben = await register(request, 'Ben Photo', 'ben');
+  const org = await (await request.post('/api/v1/orgs', { headers: { Authorization: 'Bearer ' + ann.token }, data: { name: 'รูป ' + tag } })).json();
+  await request.post('/api/v1/orgs/join', { headers: { Authorization: 'Bearer ' + ben.token }, data: { inviteCode: org.inviteCode } });
+
+  const a = await signIn(browser, ann.email, '/me');
+  // Any picture will do: a wide screenshot of the page itself.
+  const photo = await a.screenshot({ clip: { x: 0, y: 0, width: 600, height: 300 } });
+  await a.getByLabel('เปลี่ยนรูปโปรไฟล์').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: photo });
+  await expect(a.getByRole('status')).toContainText('เปลี่ยนรูปโปรไฟล์แล้ว');
+  const img = a.locator('.me-card .chat-avatar img');
+  await expect(img).toBeVisible();
+  // Cropped to a square and shrunk before upload.
+  const size = await img.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]);
+  expect(size).toEqual([300, 300]);
+  await expect(a.locator('.user-chip .chat-avatar img, .mtop .chat-avatar img').first()).toBeVisible();
+
+  const b = await signIn(browser, ben.email, '/contacts');
+  await expect(b.locator('.people li', { hasText: 'Ann Photo' }).locator('.chat-avatar img')).toBeVisible();
+
+  await a.getByRole('button', { name: 'ลบรูป' }).click();
+  await expect(a.getByRole('status')).toContainText('ลบรูปโปรไฟล์แล้ว');
+  await expect(a.locator('.me-card .chat-avatar img')).toHaveCount(0);
+  await expect(a.locator('.me-card .chat-avatar')).toHaveText('A');
+  expect((await request.get(`/api/v1/users/${ann.id}/avatar`, { headers: { Authorization: 'Bearer ' + ben.token } })).status()).toBe(404);
+});

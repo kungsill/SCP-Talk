@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Building2, Check, Globe, KeyRound, LogOut, Monitor, Pencil, ShieldCheck, Smartphone, X } from 'lucide-react';
-import { changePassword, errorMessage, me, updateProfile, type DeviceSession } from '../lib/api';
+import { Building2, Camera, Check, Globe, KeyRound, LogOut, Monitor, Pencil, ShieldCheck, Smartphone, Trash2, X } from 'lucide-react';
+import { changePassword, errorMessage, me, removeAvatar, setAvatar, updateProfile, type DeviceSession } from '../lib/api';
+import { squareAvatar } from '../lib/avatarImage';
 import { listTime } from '../lib/chatview';
 import { passwordChecks, platformLabel } from '../lib/password';
 import { ROLE_LABEL } from '../lib/tabs';
@@ -19,15 +20,65 @@ export function MePage() {
   const { orgs, org, pick, signOut } = useOrg();
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setPhotoError('');
+    try {
+      await setAvatar(await squareAvatar(file));
+      setNotice('เปลี่ยนรูปโปรไฟล์แล้ว');
+    } catch (e) {
+      setPhotoError(errorMessage(e));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
 
   return (
     <div className="me-page">
       <section className="card me-card">
-        <Avatar name={user?.displayName ?? '?'} />
+        <div className={'me-photo' + (photoBusy ? ' busy' : '')}>
+          <Avatar name={user?.displayName ?? '?'} userId={user?.id} fileId={user?.avatarFileId} />
+          <label className="photo-btn" title="เปลี่ยนรูปโปรไฟล์">
+            <Camera size={16} aria-hidden />
+            <input
+              type="file"
+              accept="image/*"
+              aria-label="เปลี่ยนรูปโปรไฟล์"
+              disabled={photoBusy}
+              onChange={(e) => {
+                void pickPhoto(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
         <div className="grow me-text">
           <h1>{user?.displayName}</h1>
           <div className="muted small">{[user?.title, user?.email].filter(Boolean).join(' · ')}</div>
           {user?.phone && <div className="muted small">โทร {user.phone}</div>}
+          {photoBusy && <div className="muted small">กำลังอัปโหลดรูป…</div>}
+          {photoError && (
+            <div className="error small" role="alert">
+              {photoError}
+            </div>
+          )}
+          {user?.avatarFileId && !photoBusy && (
+            <button
+              className="link-btn small remove-photo"
+              onClick={() =>
+                window.confirm('ลบรูปโปรไฟล์? จะกลับไปแสดงเป็นตัวอักษรแรกของชื่อ') &&
+                removeAvatar()
+                  .then(() => setNotice('ลบรูปโปรไฟล์แล้ว'))
+                  .catch((e) => setPhotoError(errorMessage(e)))
+              }
+            >
+              <Trash2 size={13} aria-hidden /> ลบรูป
+            </button>
+          )}
         </div>
         {!editing && (
           <button className="btn ghost small" onClick={() => setEditing(true)}>

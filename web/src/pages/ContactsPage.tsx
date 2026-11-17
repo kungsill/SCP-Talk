@@ -109,7 +109,7 @@ export function ContactsPage() {
                   return (
                     <li key={m.userId}>
                       <button className="contact-main" onClick={() => setProfile(m)} aria-label={`ข้อมูลของ ${m.displayName}`}>
-                        <Avatar name={m.displayName} />
+                        <Avatar name={m.displayName} userId={m.userId} fileId={m.avatarFileId} />
                         <span className="contact-text">
                           <strong>
                             {m.displayName}
@@ -149,7 +149,7 @@ export function ContactsPage() {
               <X size={18} aria-hidden />
             </button>
             <div className="profile-avatar">
-              <Avatar name={profile.displayName} />
+              <Avatar name={profile.displayName} userId={profile.userId} fileId={profile.avatarFileId} />
             </div>
             <h2>{profile.displayName}</h2>
             {profile.title && <p className="muted">{profile.title}</p>}

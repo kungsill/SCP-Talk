@@ -172,7 +172,7 @@ export function OrgPage() {
             {shown.map((m) => (
               <li key={m.userId}>
                 <span className="contact-main static">
-                  <Avatar name={m.displayName} />
+                  <Avatar name={m.displayName} userId={m.userId} fileId={m.avatarFileId} />
                   <span className="contact-text">
                     <strong>
                       {m.displayName}
@@ -403,7 +403,7 @@ function EditMember({
     <div className="dialog-backdrop" onClick={onClose}>
       <form className="dialog card form edit-member" role="dialog" aria-label={'แก้ไข ' + member.displayName} onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <header className="edit-member-head">
-          <Avatar name={member.displayName} />
+          <Avatar name={member.displayName} userId={member.userId} fileId={member.avatarFileId} />
           <div className="grow">
             <h2>{member.displayName}</h2>
             <span className="muted small">{member.email}</span>
