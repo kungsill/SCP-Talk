@@ -7,6 +7,7 @@ export interface User {
   email: string;
   displayName: string;
   title: string;
+  phone?: string;
   /** Still on the temporary password from the staff import. */
   mustChangePassword?: boolean;
   /** System-wide account manager (set on the server only). */
@@ -194,6 +195,29 @@ export async function changePassword(currentPassword: string, newPassword: strin
   listeners.forEach((l) => l(currentUser));
   return currentUser;
 }
+
+/** Updates my name, title or phone and tells every page. */
+export async function updateProfile(patch: { displayName?: string; title?: string; phone?: string }): Promise<User> {
+  currentUser = await request<User>('PATCH', '/api/v1/me', patch);
+  listeners.forEach((l) => l(currentUser));
+  return currentUser;
+}
+
+export interface DeviceSession {
+  id: string;
+  deviceName: string;
+  platform: string;
+  ip: string;
+  createdAt: number;
+  lastUsedAt: number;
+  current: boolean;
+}
+
+export const me = {
+  sessions: () => request<DeviceSession[]>('GET', '/api/v1/me/sessions'),
+  revokeSession: (id: string) => request<null>('DELETE', `/api/v1/me/sessions/${encodeURIComponent(id)}`),
+  security: () => request<{ mfaEnabled: boolean; smsConfigured: boolean; verifiedPhone: string }>('GET', '/api/v1/me/security'),
+};
 
 async function parse(resp: Response): Promise<unknown> {
   if (resp.status === 204) return null;
