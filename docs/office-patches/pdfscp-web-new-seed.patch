@@ -1,0 +1,18 @@
+diff --git a/crates/sign/src/pubsec.rs b/crates/sign/src/pubsec.rs
+index 24488841..948926a3 100644
+--- a/crates/sign/src/pubsec.rs
++++ b/crates/sign/src/pubsec.rs
+@@ -137,6 +137,13 @@ pub fn new_seed() -> Result<[u8; 20], SignError> {
+     Ok(s)
+ }
+ 
++/// SCP: the web build has no certificate encryption (like `open_envelope` above), but
++/// prepress.rs calls this on every target, so the browser build needs it to compile.
++#[cfg(target_arch = "wasm32")]
++pub fn new_seed() -> Result<[u8; 20], SignError> {
++    Err(SignError::Crypto("certificate encryption isn't available in the browser".into()))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

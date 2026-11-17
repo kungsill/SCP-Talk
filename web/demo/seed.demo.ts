@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
 
 // Made-up staff and activity for showing SCP Talk to management and IT.
@@ -268,6 +269,19 @@ test('seed the demo hospital', async ({ request, browser }) => {
     'วันที่,เวรเช้า,เวรบ่าย,เวรดึก\n1,กมลวรรณ,ณัฐพล,ศิริพร\n2,ณัฐพล,ศิริพร,กมลวรรณ\n3,ศิริพร,กมลวรรณ,ณัฐพล\n',
   );
   await upload(forms, 'เบอร์โทรภายใน.txt', 'text/plain', PEOPLE.filter((p) => p.phone).map((p) => `${p.phone}\t${p.name}\t${p.title}`).join('\n') + '\n');
+  // Office files to open with "แก้ไขออนไลน์" (SCP Office in the browser), made with the SCP Office CLIs.
+  const office = (folderId: string, name: string, fixture: string, mimeType: string) =>
+    ok(
+      request.post(`/api/v1/files?orgId=${org.id}&folderId=${folderId}`, {
+        headers: { Authorization: 'Bearer ' + u.director.token },
+        multipart: { file: { name, mimeType, buffer: readFileSync(fixture) } },
+      }),
+      'upload ' + name,
+    );
+  await office(forms, 'บันทึกข้อความ (แม่แบบ).docx', 'e2e/fixtures/memo.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  await office(forms, 'ขออนุมัติจัดซื้อวัสดุ.xlsx', 'e2e/fixtures/budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  await office(forms, 'แผนงานไตรมาส 1.pptx', 'e2e/fixtures/plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  await office(rules, 'บันทึกข้อความ (ตัวอย่าง PDF).pdf', 'e2e/fixtures/memo.pdf', 'application/pdf');
   await upload(rules, 'แนวปฏิบัติการใช้ระบบสื่อสารภายใน.txt', 'text/plain', '1. ใช้ SCP Talk สำหรับงานของโรงพยาบาลเท่านั้น\n2. ห้ามส่งข้อมูลผู้ป่วยที่ระบุตัวตนได้ในกลุ่มที่มีผู้ไม่เกี่ยวข้อง\n3. เรื่องด่วนใช้ปุ่ม DING หรือโทรผ่านแอป\n');
 
   // ---- documents and knowledge base (content is typed in the editor) ----

@@ -344,3 +344,13 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
 - ตรวจแล้ว: รหัสสุ่มเข้าได้ 200, demo1234 ถูกปฏิเสธ 401, คนนอกสมัคร 400 (ต้องใช้รหัสเชิญ)
 - ยังไม่ได้ทดสอบ tunnel จริง: ในสภาพแวดล้อมที่รันคำสั่ง `api.trycloudflare.com` หา DNS ไม่เจอ (ทั้ง DNS เครื่องและ 1.1.1.1) และไม่ได้รับอนุญาตให้ติดตั้ง/อัปเกรด cloudflared เอง — ผู้ใช้รันเองตาม `docs/12-demo.md`
 - ข้อจำกัด: โทร/ประชุมยังใช้ได้บนโน้ตบุ๊กเท่านั้น (LiveKit อยู่ในเครื่อง); แบบ Wi-Fi http คุกกี้ Secure ทำให้รีเฟรชแล้วต้องเข้าใหม่
+
+## 17 พฤศจิกายน 2569 — SCP Office ออนไลน์ (เปิดแก้ไฟล์ในหน้าไฟล์)
+
+- WordSCP / GridSCP / DeckSCP / PdfSCP จากชุด `F:\Desktop\SCPclear\Office` คอมไพล์เป็น WebAssembly (`tools/build-office.ps1`, trunk 0.21) ออกที่ `.local/office/`; หน้าไฟล์มีปุ่ม "แก้ไขออนไลน์" สำหรับ .docx/.xlsx/.pptx/.pdf (เฉพาะโปรแกรมที่เซิร์ฟเวอร์มี: `officeApps` ใน server-info)
+- หน้า `/edit/:id` โหลดไฟล์ด้วยสิทธิ์ผู้ใช้ ส่งให้โปรแกรมใน iframe ทาง postMessage และอัปโหลดการบันทึกเป็นรุ่นใหม่ (ชนิดไฟล์เปลี่ยน → ไฟล์ใหม่ในโฟลเดอร์เดิม); โปรแกรมไม่เห็นโทเคน; PdfSCP ใช้ระบบเชื่อม `?host=parent` ของตัวเอง (+ `author=` ชื่อผู้ใช้)
+- ตัวเชื่อม `tools/office/scp-office.js`: เปิดไฟล์ด้วยการจำลองลากวาง, รับการบันทึกแทน showSaveFilePicker/การดาวน์โหลด, ใส่ฟอนต์ TH Sarabun New/PSK/IT๙ + Noto Sans Thai ให้ WordSCP ในเบราว์เซอร์; `tools/office_post.py` ย้ายสคริปต์ inline ออก (CSP) และทำสำเนา .gz
+- เซิร์ฟเวอร์: `GET /office/` จาก `SCP_OFFICE_DIR` เฉพาะ word/grid/deck/pdf/fonts, CSP แยก (`wasm-unsafe-eval`, `frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`), ส่ง .wasm แบบ gzip ที่เตรียมไว้ (WordSCP 48→18 MB, GridSCP 7 MB, DeckSCP 11 MB, PdfSCP 15 MB); หน้าอื่นยังห้าม WebAssembly/ห้ามฝัง
+- แก้ซอร์ส SCP Office เฉพาะรุ่นเว็บ (patch ใน `docs/office-patches/`, ยังไม่ commit ใน repo ของชุด เพราะมีงานค้างของผู้ใช้): PdfSCP คอมไพล์ไม่ผ่าน (`new_seed`), DeckSCP ล้มตอนเริ่ม (`process::id`) + ไม่มีฟอนต์ไทย + Ctrl+S เป็น .pptx, GridSCP ไม่มีฟอนต์ไทย + Ctrl+S บนเว็บ; `cargo check` รุ่นเดสก์ท็อปผ่าน
+- ชุดสาธิตมีไฟล์ตัวอย่าง 4 ชนิดให้ลอง "แก้ไขออนไลน์"; คู่มือ `docs/13-office-online.md`
+- เทสต์: Go `TestOfficeServing`, vitest `office.test.ts` (5), e2e `office.spec.ts` (4 โปรแกรม: เปิดจากหน้าไฟล์ พิมพ์ไทย Ctrl+S ตรวจข้อความในรุ่นใหม่) — ไฟล์ตัวอย่างสร้างด้วย CLI ของ SCP Office; ผลตรวจ go test ./... ผ่าน, vitest 80, Playwright 43 ผ่าน

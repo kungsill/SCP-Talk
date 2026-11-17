@@ -1,0 +1,14 @@
+diff --git a/crates/engine/src/recovery.rs b/crates/engine/src/recovery.rs
+index bc2f146..11b8078 100644
+--- a/crates/engine/src/recovery.rs
++++ b/crates/engine/src/recovery.rs
+@@ -44,6 +44,9 @@ pub fn instance_id() -> u64 {
+     *ID.get_or_init(|| {
+         use std::hash::{BuildHasher, Hasher};
+         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
++        // SCP: the browser has no process ids (std::process::id panics there and stopped
++        // DeckSCP web at start); a browser tab runs one instance anyway.
++        #[cfg(not(target_arch = "wasm32"))]
+         h.write_u32(std::process::id());
+         #[cfg(not(target_arch = "wasm32"))]
+         if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {

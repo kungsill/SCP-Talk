@@ -1,0 +1,15 @@
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -1326,7 +1326,11 @@
+                 Err(e) => self.set_status(e.to_string()),
+             }
+         } else {
+-            self.save_as_dialog("deckcraft");
++            // SCP: in the browser (no file picker: the save downloads, and SCP Talk stores it
++            // in its Drive) Save writes PowerPoint, which colleagues open; a presentation opened
++            // from a .pptx comes back as a .pptx. Save As still offers .deckcraft.
++            let web = self.services.pick_save.is_none() && self.services.download.is_some();
++            self.save_as_dialog(if web { "pptx" } else { "deckcraft" });
+         }
+     }
+ 

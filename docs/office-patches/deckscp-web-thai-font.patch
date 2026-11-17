@@ -1,0 +1,15 @@
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+index 45045c5..720f9d6 100644
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -57,7 +57,9 @@ fn manifest(dir: &std::path::Path, manifest: &std::path::Path) -> Result<String,
+         if EXCLUDED_FAMILIES.contains(family) {
+             continue;
+         }
+-        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "Bold" | "Variable")) {
++        // SCP: the web build keeps Noto Sans Thai too: the browser has no system Thai font, and
++        // without it the Thai interface and Thai slide text were tofu boxes.
++        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "Bold" | "Variable") | ("Noto Sans Thai", "Regular")) {
+             continue;
+         }
+         let path = dir.join(file).canonicalize().map_err(|e| format!("{file}: {e}"))?;

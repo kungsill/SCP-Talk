@@ -1,0 +1,36 @@
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -470,9 +470,14 @@
+     keys
+ }
+ 
++/// SCP: a browser exposes no system font files, so the web build carries its own Thai face
++/// (Sarabun, SIL OFL) for Thai cells and the Thai interface; without it both were tofu boxes.
+ #[cfg(target_arch = "wasm32")]
+-fn load_fallback(_fonts: &mut FontDefinitions, _han: HanOrder) -> Vec<String> {
+-    Vec::new()
++fn load_fallback(fonts: &mut FontDefinitions, _han: HanOrder) -> Vec<String> {
++    fonts
++        .font_data
++        .insert("sys-thai".into(), Arc::new(FontData::from_static(include_bytes!("../../../assets/fonts/Sarabun-Regular.ttf"))));
++    vec!["sys-thai".into()]
+ }
+ 
+ /// Every fallback face we look for, in chain order: `(key, candidate files)`. One file per script
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -2432,6 +2432,12 @@
+         Key::D => Some(("edit.fillDown", json!({}))),
+         Key::R => Some(("edit.fillRight", json!({}))),
+         Key::S if shift => Some(("file.saveAs", json!({}))),
++        // SCP: the browser can't write the workbook's file, so Ctrl+S saves the way the web
++        // Save As does (an .xlsx download, which SCP Talk stores in its Drive).
++        Key::S if app.services.pick_save.is_none() && app.services.download.is_some() => {
++            app.open_dialog("saveAs", json!({}));
++            None
++        }
+         Key::S => Some(("file.save", json!({}))),
+         Key::O => Some(("file.open", json!({}))),
+         Key::N => Some(("file.new", json!({}))),
+
+# Also added: assets/fonts/Sarabun-Regular.ttf and assets/fonts/OFL-Sarabun.txt (copied from wordscp/assets/fonts, SIL OFL 1.1)

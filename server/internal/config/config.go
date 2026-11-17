@@ -41,6 +41,7 @@ type Config struct {
 	// Web-first meetings.
 	PublicURL     string // e.g. https://talk.example.org; used for links handed to apps
 	WebDir        string // built web client (web/dist); empty disables serving
+	OfficeDir     string // SCP Office web apps (word/, grid/, deck/, pdf/); empty disables /office/
 	LiveKitURL    string // wss://media.example.org (ws:// only for loopback)
 	LiveKitKey    string
 	LiveKitSecret string
@@ -190,6 +191,7 @@ func Load() (*Config, error) {
 	}
 	c.PublicURL = strings.TrimRight(env("SCP_PUBLIC_URL", ""), "/")
 	c.WebDir = env("SCP_WEB_DIR", "")
+	c.OfficeDir = env("SCP_OFFICE_DIR", "")
 	c.LiveKitURL = strings.TrimRight(env("SCP_LIVEKIT_URL", ""), "/")
 	c.LiveKitKey = env("SCP_LIVEKIT_KEY", "")
 	c.LiveKitSecret = env("SCP_LIVEKIT_SECRET", "")

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -283,5 +284,76 @@ func TestWebStaticServing(t *testing.T) {
 	}
 	if resp, _ := get("/healthz"); resp.StatusCode != 200 {
 		t.Fatal("healthz shadowed", resp.StatusCode)
+	}
+}
+
+func TestOfficeServing(t *testing.T) {
+	web := t.TempDir()
+	os.WriteFile(filepath.Join(web, "index.html"), []byte("<!doctype html><title>SCP</title>"), 0o644)
+	office := t.TempDir()
+	os.MkdirAll(filepath.Join(office, "word"), 0o755)
+	os.WriteFile(filepath.Join(office, "word", "index.html"), []byte("<!doctype html><title>WordSCP</title>"), 0o644)
+	os.WriteFile(filepath.Join(office, "word", "app-1_bg.wasm"), []byte("\x00asm-plain"), 0o644)
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	zw.Write([]byte("\x00asm-plain"))
+	zw.Close()
+	os.WriteFile(filepath.Join(office, "word", "app-1_bg.wasm.gz"), gz.Bytes(), 0o644)
+	os.WriteFile(filepath.Join(office, "word", ".secret"), []byte("SECRET"), 0o644)
+	os.WriteFile(filepath.Join(office, "outside.txt"), []byte("OUTSIDE"), 0o644)
+	e := newEnv(t, func(c *config.Config) { c.WebDir = web; c.OfficeDir = office })
+	get := func(p string, gzipOK bool) (*http.Response, string) {
+		req, _ := http.NewRequest("GET", e.url+p, nil)
+		if gzipOK {
+			req.Header.Set("Accept-Encoding", "gzip")
+		} else {
+			req.Header.Set("Accept-Encoding", "identity")
+		}
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+
+	// The app page may run WebAssembly and be framed by SCP Talk itself, nobody else.
+	resp, body := get("/office/word/", false)
+	if resp.StatusCode != 200 || !strings.Contains(body, "WordSCP") {
+		t.Fatal("office page", resp.StatusCode, body)
+	}
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "'wasm-unsafe-eval'") || !strings.Contains(csp, "frame-ancestors 'self'") || strings.Contains(csp, "unsafe-inline' 'self'; script") {
+		t.Fatal("office CSP", csp)
+	}
+	if resp.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatal("frame option", resp.Header.Get("X-Frame-Options"))
+	}
+	// The ordinary pages stay unframeable and without WebAssembly.
+	if resp, _ := get("/drive", false); strings.Contains(resp.Header.Get("Content-Security-Policy"), "wasm-unsafe-eval") || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatal("main page loosened", resp.Header)
+	}
+
+	resp, body = get("/office/word/app-1_bg.wasm", false)
+	if resp.StatusCode != 200 || body != "\x00asm-plain" || resp.Header.Get("Content-Type") != "application/wasm" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Fatal("wasm", resp.StatusCode, resp.Header)
+	}
+	// Precompressed copy for browsers that accept gzip (13 MB -> ~5 MB on 4G).
+	resp, body = get("/office/word/app-1_bg.wasm", true)
+	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Content-Type") != "application/wasm" || body != gz.String() {
+		t.Fatal("gzip wasm", resp.Header)
+	}
+	// The website learns which apps are installed (only word here).
+	var info struct {
+		OfficeApps []string `json:"officeApps"`
+	}
+	if _, body := get("/api/v1/server-info", false); json.Unmarshal([]byte(body), &info) != nil || len(info.OfficeApps) != 1 || info.OfficeApps[0] != "word" {
+		t.Fatalf("server-info officeApps: %s", body)
+	}
+	for _, p := range []string{"/office/word/.secret", "/office/word/../outside.txt", "/office/nope/", "/office/word/missing.js"} {
+		if resp, body := get(p, false); resp.StatusCode == 200 || strings.Contains(body, "SECRET") || strings.Contains(body, "OUTSIDE") {
+			t.Fatalf("%s: %d %q", p, resp.StatusCode, body)
+		}
 	}
 }

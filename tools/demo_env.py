@@ -49,6 +49,7 @@ def main():
         f'SCP_REGISTRATION_MODE={"open" if seeding else "invite"}',
         # No SCP_PUBLIC_URL: it must be https off localhost; links then use the address each device opened.
         f'SCP_WEB_DIR={(ROOT / "web/dist").as_posix()}',
+        f'SCP_OFFICE_DIR={(ROOT / ".local/office").as_posix()}',  # SCP Office web apps (tools/build-office.ps1)
         'SCP_LIVEKIT_URL=ws://127.0.0.1:17880',
         'SCP_LIVEKIT_KEY=local-spike',
         f'SCP_LIVEKIT_SECRET={lk_secret}',

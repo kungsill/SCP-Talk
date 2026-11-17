@@ -13,6 +13,7 @@ import { ContactsPage } from './pages/ContactsPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { TasksPage } from './pages/TasksPage';
 import { DrivePage } from './pages/DrivePage';
+import { OfficeEditPage } from './pages/OfficeEditPage';
 import { DocsPage, WikiSpacePage } from './pages/DocsPage';
 import { FormsPage, FormBuilderPage, FormDetailPage } from './pages/FormsPage';
 import { MePage } from './pages/MePage';
@@ -49,6 +50,14 @@ export function App() {
             <Suspense fallback={<div className="call-page" />}>
               <CallPage />
             </Suspense>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/edit/:id"
+        element={
+          <RequireAuth>
+            <OfficeEditPage />
           </RequireAuth>
         }
       />

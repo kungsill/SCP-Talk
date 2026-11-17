@@ -324,6 +324,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"realtime":         s.Cfg.Role != "api",
 			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
 			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
+			"officeApps": s.officeInstalled(),
 		})
 		return nil
 	})
@@ -538,6 +539,9 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 	}
 	if s.Cfg.WebDir != "" && s.Cfg.Role != "realtime" {
 		mux.Handle("GET /", s.webHandler())
+	}
+	if s.Cfg.OfficeDir != "" && s.Cfg.Role != "realtime" {
+		mux.Handle("GET /office/", s.officeHandler())
 	}
 	return s.logging(mux)
 }

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Download, File, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, FolderLock, FolderPlus, History, Link2, Lock, Pencil, Search, ShieldCheck, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { Download, File, FileImage, FilePen, FileSpreadsheet, FileText, Folder, FolderInput, FolderLock, FolderPlus, History, Link2, Lock, Pencil, Search, ShieldCheck, Trash2, Upload, type LucideIcon } from 'lucide-react';
 import { listTime } from '../lib/chatview';
 import { api, chat, drive, errorMessage, type AclEntry, type DriveFile, type DriveFolder, type DriveListing, type Member } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { saveBlob } from '../lib/download';
+import { canEditOnline } from '../lib/office';
 
 const roleLabel = { viewer: 'ดูอย่างเดียว', editor: 'แก้ไขได้', manager: 'จัดการ' } as const;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
@@ -65,6 +66,13 @@ export function DrivePage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const [officeApps, setOfficeApps] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .serverInfo()
+      .then((i) => setOfficeApps(i.officeApps ?? []))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(
     (query = '') => {
@@ -243,6 +251,16 @@ export function DrivePage() {
               </span>
             </button>
             <span className="drive-actions">
+              {canEditOnline(f.name, officeApps) && (
+                <Link
+                  className="icon-btn office-open"
+                  to={`/edit/${f.id}?org=${encodeURIComponent(org.id)}&folder=${encodeURIComponent(folder)}`}
+                  aria-label={f.role === 'viewer' ? 'เปิดดูออนไลน์' : 'แก้ไขออนไลน์'}
+                  title={f.role === 'viewer' ? 'เปิดดูออนไลน์' : 'แก้ไขออนไลน์'}
+                >
+                  <FilePen size={17} aria-hidden />
+                </Link>
+              )}
               <button className="icon-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={() => save(f.id, f.name)}>
                 <Download size={17} aria-hidden />
               </button>

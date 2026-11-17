@@ -2,6 +2,8 @@
 // The access token lives only in memory; the refresh token is an HttpOnly
 // cookie that page scripts cannot read.
 
+import { filenameFromDisposition } from './office';
+
 export interface User {
   id: string;
   email: string;
@@ -147,6 +149,8 @@ export interface ServerInfo {
   version: string;
   meetingConfigured: boolean;
   registrationMode: string;
+  /** SCP Office apps the server has (word, grid, deck, pdf). */
+  officeApps?: string[];
 }
 
 interface SessionResponse {
@@ -784,6 +788,12 @@ export const drive = {
     const form = new FormData();
     form.append('file', file, file.name);
     return (await parse(await authedFetch(`/api/v1/files?${query}`, { method: 'POST', body: form }))) as FileInfo;
+  },
+  /** A Drive file's bytes and stored name (for editing it online). */
+  async open(id: string): Promise<{ bytes: ArrayBuffer; name: string }> {
+    const resp = await authedFetch(`/api/v1/files/${encodeURIComponent(id)}`);
+    if (!resp.ok) await parse(resp);
+    return { bytes: await resp.arrayBuffer(), name: filenameFromDisposition(resp.headers.get('Content-Disposition')) };
   },
 };
 
