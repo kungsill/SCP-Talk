@@ -63,6 +63,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  test('avatar letters skip titles such as นพ. and นางสาว', () {
+    expect(avatarInitials('นพ.วิทยา ใจดี'), 'วิ');
+    expect(avatarInitials('นางสาวกมล แก้วใส'), 'กม');
+    expect(avatarInitials('นางสมศรี ใจดี'), 'สม');
+    expect(avatarInitials('ภก. ธนพล'), 'ธน');
+    expect(avatarInitials('นาง'), 'นา');
+    expect(avatarInitials('  '), '?');
+  });
+
   testWidgets('any photo becomes a centred square, at most 320 px', (tester) async {
     await tester.runAsync(() async {
       expect(await sizeOf(await squarePhoto(await pngOf(600, 300))), (300, 300));

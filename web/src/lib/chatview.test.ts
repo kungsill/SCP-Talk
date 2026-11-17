@@ -26,6 +26,15 @@ describe('avatar', () => {
     expect(avatarText('ann')).toBe('A');
     expect(avatarText('  ')).toBe('?');
   });
+  it('skips titles such as นพ. นาง นางสาว', () => {
+    expect(avatarText('นพ.วิทยา ใจดี')).toBe('ว');
+    expect(avatarText('ภญ.อรอุมา จันทร์หอม')).toBe('อ');
+    expect(avatarText('นางสาวกมล แก้วใส')).toBe('ก');
+    expect(avatarText('นางสมศรี ใจดี')).toBe('ส');
+    expect(avatarText('นายเอกชัย ดี')).toBe('เอ');
+    expect(avatarText('ดร. สมชาย')).toBe('ส');
+    expect(avatarText('นาง')).toBe('น');
+  });
   it('gives the same name the same colour', () => {
     expect(avatarColor('สมศรี')).toBe(avatarColor('สมศรี'));
     expect(avatarColor('สมศรี')).toMatch(/^#[0-9a-f]{6}$/i);

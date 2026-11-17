@@ -33,6 +33,22 @@ Color avatarColor(String seed) {
   return palette[h % palette.length];
 }
 
+// Thai titles that start many names (longest first, so นางสาว wins over นาง).
+const _titles = ['ทพญ.', 'นางสาว', 'น.ส.', 'นพ.', 'พญ.', 'ทพ.', 'ภก.', 'ภญ.', 'ดร.', 'ผศ.', 'รศ.', 'ศ.', 'นาย', 'นาง'];
+
+/// Two letters for an avatar, skipping a title such as นพ. or นางสาว (unless that is the whole name).
+String avatarInitials(String name) {
+  var t = name.trim();
+  for (final title in _titles) {
+    if (t.startsWith(title) && t.substring(title.length).trim().isNotEmpty) {
+      t = t.substring(title.length).trim();
+      break;
+    }
+  }
+  if (t.isEmpty) return '?';
+  return String.fromCharCodes(t.runes.take(2));
+}
+
 class Avatar extends StatelessWidget {
   final String name;
   /// The person's user id (or the room id for groups); picks the colour and loads the photo.
@@ -46,8 +62,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = name.trim();
-    final initials = t.isEmpty ? '?' : String.fromCharCodes(t.runes.take(t.runes.length >= 2 && !group ? 2 : 1));
+    final initials = group ? (name.trim().isEmpty ? '?' : String.fromCharCode(name.trim().runes.first)) : avatarInitials(name);
     final letters = CircleAvatar(
       radius: size / 2,
       backgroundColor: avatarColor(seed),

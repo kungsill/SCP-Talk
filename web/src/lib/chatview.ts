@@ -29,9 +29,24 @@ export function dayLabel(ms: number, now = Date.now()): string {
 
 const LEADING_VOWELS = 'เแโใไ';
 
-/** One letter for an avatar; a leading Thai vowel keeps its consonant (เก). */
+// Thai titles that start many names (longest first, so นางสาว wins over นาง).
+const TITLES = ['ทพญ.', 'นางสาว', 'น.ส.', 'นพ.', 'พญ.', 'ทพ.', 'ภก.', 'ภญ.', 'ดร.', 'ผศ.', 'รศ.', 'ศ.', 'นาย', 'นาง'];
+
+/** The name without a leading title such as นพ. or นางสาว (unless that is all there is). */
+export function withoutTitle(name: string): string {
+  const t = name.trim();
+  for (const title of TITLES) {
+    if (t.startsWith(title)) {
+      const rest = t.slice(title.length).trim();
+      if (rest) return rest;
+    }
+  }
+  return t;
+}
+
+/** One letter for an avatar; titles are skipped and a leading Thai vowel keeps its consonant (เก). */
 export function avatarText(name: string): string {
-  const s = [...name.trim()];
+  const s = [...withoutTitle(name)];
   if (s.length === 0) return '?';
   if (LEADING_VOWELS.includes(s[0]) && s.length > 1) return s[0] + s[1];
   return s[0].toUpperCase();
