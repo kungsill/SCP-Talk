@@ -4,9 +4,13 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
 import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : FlutterFragmentActivity() {
+    companion object { @Volatile var visible = false }
     private var pushChannel: MethodChannel? = null
     private var pendingTarget: String? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -15,6 +19,14 @@ class MainActivity : FlutterFragmentActivity() {
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "th.scp.talk/push")
         pushChannel = channel
         ScpMessagingService.channel = channel
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "th.scp.talk/ring").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> { CallRinger.start(applicationContext); result.success(null) }
+                "stop" -> { CallRinger.stop(); showOverLockScreen(false); result.success(null) }
+                "clear" -> { (call.arguments as? String)?.let { CallNotifier.cancel(applicationContext, it) }; result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
         channel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -35,15 +47,34 @@ class MainActivity : FlutterFragmentActivity() {
             } catch (_: Exception) { result.error("push_unavailable", "Push configuration unavailable", null) }
         }
     }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (intent?.getStringExtra("callId") != null) showOverLockScreen(true)
+    }
+    override fun onResume() { super.onResume(); visible = true }
+    override fun onPause() { visible = false; super.onPause() }
+    /** Only an incoming call may show the app over the lock screen and wake it. */
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getStringExtra("callId") != null) showOverLockScreen(true)
         targetOf(intent)?.let { pushChannel?.invokeMethod("opened", it) }
     }
     private fun targetOf(intent: Intent?): String? {
         val conv = intent?.getStringExtra("conversationId")
         val meeting = intent?.getStringExtra("meetingId")
-        return if (conv != null) "conv:$conv" else if (meeting != null) "meeting:$meeting" else null
+        val call = intent?.getStringExtra("callId")
+        return if (call != null) "call:$call" else if (conv != null) "conv:$conv" else if (meeting != null) "meeting:$meeting" else null
     }
     override fun onDestroy() {
         if (ScpMessagingService.channel === pushChannel) ScpMessagingService.channel = null

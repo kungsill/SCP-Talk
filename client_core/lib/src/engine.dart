@@ -171,6 +171,7 @@ class ChatEngine {
   final _changes = StreamController<void>.broadcast();
   final _incoming = StreamController<Message>.broadcast();
   final _notifications = StreamController<AppNotification>.broadcast();
+  final _calls = StreamController<ChatCall>.broadcast();
   final _removed = StreamController<String>.broadcast();
   bool _changeScheduled = false;
 
@@ -182,6 +183,9 @@ class ChatEngine {
 
   /// Server notifications pushed in realtime.
   Stream<AppNotification> get notifications => _notifications.stream;
+
+  /// Calls ringing me, answered or ended (call.ringing / call.updated).
+  Stream<ChatCall> get calls => _calls.stream;
 
   /// Conversation ids the user was removed from.
   Stream<String> get removed => _removed.stream;
@@ -248,6 +252,7 @@ class ChatEngine {
     await _changes.close();
     await _incoming.close();
     await _notifications.close();
+    await _calls.close();
     await _removed.close();
   }
 
@@ -556,6 +561,8 @@ class ChatEngine {
         unreadNotifications++;
         if (!_notifications.isClosed) _notifications.add(n);
         _emit();
+      case 'call.ringing' || 'call.updated':
+        if (!_calls.isClosed) _calls.add(ChatCall.fromJson(d));
       case 'presence':
         final uid = d['userId'] as String;
         if (d['online'] == true) {

@@ -93,6 +93,21 @@ func (s *Server) pushMessage(ctx context.Context, m *messageDTO, members []strin
 	// Never send clinical content, encryption material or sender names to FCM.
 	s.queuePush(ctx, users, title, "คุณมีข้อความใหม่", map[string]string{"conversationId": m.ConversationID, "ding": fmt.Sprint(m.Ding)})
 }
+// fcmPayload builds one FCM v1 message. Calls are data-only and short-lived,
+// so the app rings with its own screen; everything else is a notification.
+func fcmPayload(token, title, body string, fields map[string]string) []byte {
+	if t := fields["type"]; t == "call" || t == "call.end" {
+		payload, _ := json.Marshal(map[string]any{"message": map[string]any{"token": token, "data": fields, "android": map[string]any{"priority": "high", "ttl": "30s"}}})
+		return payload
+	}
+	channel := "messages"
+	if fields["ding"] == "true" {
+		channel = "ding"
+	}
+	payload, _ := json.Marshal(map[string]any{"message": map[string]any{"token": token, "notification": map[string]string{"title": title, "body": body}, "data": fields, "android": map[string]any{"priority": "high", "notification": map[string]string{"channel_id": channel, "sound": "default"}}}})
+	return payload
+}
+
 func (s *Server) RunPush(ctx context.Context) {
 	if s.fcmHTTP == nil {
 		return
@@ -138,11 +153,7 @@ func (s *Server) pushOnce(ctx context.Context) {
 		}
 		failed := false
 		for _, token := range tokens {
-			channel := "messages"
-			if fields["ding"] == "true" {
-				channel = "ding"
-			}
-			payload, _ := json.Marshal(map[string]any{"message": map[string]any{"token": token, "notification": map[string]string{"title": title, "body": body}, "data": fields, "android": map[string]any{"priority": "high", "notification": map[string]string{"channel_id": channel, "sound": "default"}}}})
+			payload := fcmPayload(token, title, body, fields)
 			req, _ := http.NewRequestWithContext(ctx, "POST", "https://fcm.googleapis.com/v1/projects/"+url.PathEscape(s.Cfg.FCMProject)+"/messages:send", bytes.NewReader(payload))
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := s.fcmHTTP.Do(req)

@@ -70,7 +70,14 @@ class ScpWebView extends StatefulWidget {
 
   /// When there is no web history left, Android back closes the page.
   final bool closeOnBack;
-  const ScpWebView({super.key, required this.path, this.closeOnBack = false});
+
+  /// The call screen: may use the microphone and camera (after Android asks).
+  final bool media;
+
+  /// Called instead of opening the chat when the page goes back to /chats
+  /// (the call screen does this when a call ends).
+  final VoidCallback? onLeavePage;
+  const ScpWebView({super.key, required this.path, this.closeOnBack = false, this.media = false, this.onLeavePage});
 
   @override
   State<ScpWebView> createState() => ScpWebViewState();
@@ -132,6 +139,10 @@ class ScpWebViewState extends State<ScpWebView> {
   Future<bool> _route(Uri url) async {
     final origin = _origin;
     if (origin == null) return true;
+    if (widget.onLeavePage != null && url.path.startsWith('/chats')) {
+      widget.onLeavePage!();
+      return false;
+    }
     final d = decideWebNav(url, origin);
     switch (d.action) {
       case WebNavAction.allow:
@@ -208,7 +219,7 @@ class ScpWebViewState extends State<ScpWebView> {
             useShouldOverrideUrlLoading: true,
             useHybridComposition: true,
             geolocationEnabled: true,
-            mediaPlaybackRequiresUserGesture: true,
+            mediaPlaybackRequiresUserGesture: !widget.media,
             supportMultipleWindows: false,
             javaScriptCanOpenWindowsAutomatically: false,
             allowFileAccessFromFileURLs: false,
@@ -241,8 +252,16 @@ class ScpWebViewState extends State<ScpWebView> {
             final ok = await Permission.locationWhenInUse.request().isGranted;
             return GeolocationPermissionShowPromptResponse(origin: origin, allow: ok, retain: false);
           },
-          // Meetings run in the browser; nothing embedded may use camera/mic.
-          onPermissionRequest: (c, req) async => PermissionResponse(resources: req.resources, action: PermissionResponseAction.DENY),
+          // Only the call screen may use the microphone and camera; meetings run in the browser.
+          onPermissionRequest: (c, req) async {
+            if (!widget.media) return PermissionResponse(resources: req.resources, action: PermissionResponseAction.DENY);
+            final granted = <PermissionResourceType>[];
+            for (final r in req.resources) {
+              if (r == PermissionResourceType.MICROPHONE && await Permission.microphone.request().isGranted) granted.add(r);
+              if (r == PermissionResourceType.CAMERA && await Permission.camera.request().isGranted) granted.add(r);
+            }
+            return PermissionResponse(resources: granted, action: granted.isEmpty ? PermissionResponseAction.DENY : PermissionResponseAction.GRANT);
+          },
         ),
         if (_progress < 100) LinearProgressIndicator(value: _progress / 100),
       ]),

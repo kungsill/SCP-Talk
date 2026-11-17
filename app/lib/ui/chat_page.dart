@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import 'call_screen.dart';
 import 'conversation_info_page.dart';
 import 'theme.dart';
 
@@ -272,6 +273,10 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ]),
         actions: [
+          if (!conv.secret) ...[
+            IconButton(key: const Key('call-audio'), tooltip: 'โทรเสียง', icon: const Icon(Icons.call_outlined), onPressed: () => startCall(context, conv.id, video: false)),
+            IconButton(key: const Key('call-video'), tooltip: 'วิดีโอคอล', icon: const Icon(Icons.videocam_outlined), onPressed: () => startCall(context, conv.id, video: true)),
+          ],
           IconButton(
             key: const Key('conv-info'),
             tooltip: 'ข้อมูลแชต',
@@ -416,6 +421,25 @@ class _Bubble extends StatelessWidget {
     final m = message;
     final cs = Theme.of(context).colorScheme;
     if (m.isSystem) {
+      final icon = callRecordIcon(m.type, m.senderId, m.body);
+      if (icon != null) {
+        final missed = icon == Icons.phone_missed;
+        final color = missed ? cs.error : cs.onSurfaceVariant;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(color: missed ? cs.errorContainer.withValues(alpha: 0.5) : cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(999)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 15, color: color),
+                const SizedBox(width: 6),
+                Text('${m.body} · ${DateFormat.Hm('th').format(m.createdAt)}', style: TextStyle(fontSize: 12, color: color)),
+              ]),
+            ),
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Text(m.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),

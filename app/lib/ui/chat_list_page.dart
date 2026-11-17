@@ -19,7 +19,7 @@ String previewOf(Message? m, String? meId) {
   return switch (m.type) {
     'file' => '$who📎 ${m.file?.name ?? 'ไฟล์'}',
     'image' => '$who🖼️ รูปภาพ',
-    'system' => m.body,
+    'system' => m.senderId != null && RegExp(r'^(โทรเสียง|วิดีโอคอล) · ').hasMatch(m.body) ? '📞 ${m.body}' : m.body,
     _ => '${m.ding ? '🔔 DING · ' : ''}$who${m.body}',
   };
 }

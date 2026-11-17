@@ -548,6 +548,13 @@ class ScpApi {
 
   Future<List<Announcement>> announcements(String orgId) async =>
       [for (final a in (await _send('GET', '/api/v1/orgs/$orgId/announcements')) as List) Announcement.fromJson((a as Map).cast<String, dynamic>())];
+  // Calls: the call screen itself is the website page /call/<id>.
+  Future<ChatCall> startCall(String conversationId, String kind) async =>
+      ChatCall.fromJson((((await _send('POST', '/api/v1/conversations/$conversationId/calls', body: {'kind': kind})) as Map)['call'] as Map).cast<String, dynamic>());
+  Future<List<ChatCall>> activeCalls() async =>
+      [for (final c in (await _send('GET', '/api/v1/calls/active')) as List) ChatCall.fromJson((c as Map).cast<String, dynamic>())];
+  Future<ChatCall> call(String id) async => ChatCall.fromJson(((await _send('GET', '/api/v1/calls/$id')) as Map).cast<String, dynamic>());
+  Future<void> declineCall(String id) => _send('POST', '/api/v1/calls/$id/decline');
   Future<void> readAnnouncement(String id) => _send('POST', '/api/v1/announcements/$id/read');
   Future<void> ackAnnouncement(String id) => _send('POST', '/api/v1/announcements/$id/ack');
   Future<void> readAllNotifications() => _send('POST', '/api/v1/notifications/read-all');

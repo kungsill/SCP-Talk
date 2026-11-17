@@ -392,6 +392,68 @@ class AuditEntry {
       );
 }
 
+/// A voice or video call started from a chat.
+class ChatCall {
+  final String id;
+  final String conversationId;
+  /// Group name; empty for a direct chat.
+  final String conversationName;
+  final bool isGroup;
+  final String kind; // audio | video
+  final String status; // ringing | active | ended
+  final String outcome;
+  final String callerId;
+  final String callerName;
+  final DateTime createdAt;
+  /// userId -> state (ringing, joined, declined, missed, left)
+  final Map<String, String> states;
+  final Map<String, String> names;
+  ChatCall({
+    required this.id,
+    required this.conversationId,
+    required this.conversationName,
+    required this.isGroup,
+    required this.kind,
+    required this.status,
+    required this.outcome,
+    required this.callerId,
+    required this.callerName,
+    required this.createdAt,
+    required this.states,
+    required this.names,
+  });
+
+  bool get isVideo => kind == 'video';
+  String stateOf(String uid) => states[uid] ?? '';
+
+  /// Still waiting for [uid] to answer.
+  bool ringingFor(String uid) => status != 'ended' && stateOf(uid) == 'ringing';
+
+  factory ChatCall.fromJson(Map<String, dynamic> j) {
+    final states = <String, String>{};
+    final names = <String, String>{};
+    for (final m in (j['members'] as List? ?? const [])) {
+      final mm = (m as Map).cast<String, dynamic>();
+      states[mm['userId'] as String] = mm['state'] as String? ?? '';
+      names[mm['userId'] as String] = mm['displayName'] as String? ?? '';
+    }
+    return ChatCall(
+      id: j['id'] as String,
+      conversationId: j['conversationId'] as String,
+      conversationName: j['conversationName'] as String? ?? '',
+      isGroup: j['isGroup'] as bool? ?? false,
+      kind: j['kind'] as String? ?? 'audio',
+      status: j['status'] as String? ?? 'ringing',
+      outcome: j['outcome'] as String? ?? '',
+      callerId: j['callerId'] as String? ?? '',
+      callerName: j['callerName'] as String? ?? '',
+      createdAt: DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num?)?.toInt() ?? 0),
+      states: states,
+      names: names,
+    );
+  }
+}
+
 /// An announcement (ประกาศ) from the organization.
 class Announcement {
   final String id;

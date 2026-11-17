@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import 'announcement_dialog.dart';
+import 'call_screen.dart';
 import 'chat_list_page.dart';
 import 'chat_page.dart';
 import 'contacts_page.dart';
@@ -31,6 +32,8 @@ class HomePageState extends State<HomePage> {
   String? selectedConversation;
   StreamSubscription? _nav;
   StreamSubscription? _announce;
+  StreamSubscription? _calls;
+  String? _ringing; // the call whose incoming screen is showing
 
   static const wideBreakpoint = 840.0;
   static bool _updateChecked = false; // once per app launch
@@ -46,6 +49,12 @@ class HomePageState extends State<HomePage> {
     // Announcements pop up at start and whenever a new one arrives.
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkAnnouncements());
     _announce = st.engine?.notifications.where((n) => n.type == 'announcement.new').listen((_) => _checkAnnouncements());
+    // Calls ring over whatever is on screen; one may already be ringing at start.
+    _calls = st.engine?.calls.listen((c) {
+      final me = st.me?.id;
+      if (me != null && c.ringingFor(me)) _ring(c);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkCalls());
     if (Platform.isAndroid && !_updateChecked) {
       _updateChecked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -60,8 +69,38 @@ class HomePageState extends State<HomePage> {
     if (mounted && orgId != null) showPendingAnnouncements(context, st.api, orgId);
   }
 
+  Future<void> _checkCalls([String? id]) async {
+    final st = context.read<AppState>();
+    final me = st.me?.id;
+    if (me == null) return;
+    try {
+      final list = id != null ? [await st.api.call(id)] : await st.api.activeCalls();
+      final c = list.where((c) => c.ringingFor(me)).firstOrNull;
+      if (c != null) _ring(c);
+    } catch (_) {}
+  }
+
+  void _ring(ChatCall c) {
+    if (!mounted || _ringing != null) return;
+    final st = context.read<AppState>();
+    _ringing = c.id;
+    Navigator.of(context)
+        .push(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => IncomingCallPage(
+            call: c,
+            api: st.api,
+            me: st.me!.id,
+            updates: st.engine?.calls,
+            onAnswer: (call) => openCallScreen(context, call.id, answer: true),
+          ),
+        ))
+        .whenComplete(() => _ringing = null);
+  }
+
   @override
   void dispose() {
+    _calls?.cancel();
     _announce?.cancel();
     _nav?.cancel();
     super.dispose();
@@ -69,7 +108,9 @@ class HomePageState extends State<HomePage> {
 
   void _handleNav(String target) {
     if (!mounted) return;
-    if (target.startsWith('conv:')) {
+    if (target.startsWith('call:')) {
+      _checkCalls(target.substring(5));
+    } else if (target.startsWith('conv:')) {
       openConversation(target.substring(5));
     } else if (target.startsWith('meeting:')) {
       setState(() => tab = 2);
