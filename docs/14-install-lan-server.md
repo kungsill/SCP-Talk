@@ -276,7 +276,7 @@ powershell -ExecutionPolicy Bypass -File C:\SCPTalk\status.ps1
    ```
    SCP_GIPHY_KEY=คีย์ที่คัดลอกมา
    ```
-3. รัน `C:\SCPTalkestart.ps1` (PowerShell แบบ Administrator) แล้วเปิดหน้าสติกเกอร์ในแชต จะมีแท็บ **GIF**
+3. รัน `C:\SCPTalk\restart.ps1` (PowerShell แบบ Administrator) แล้วเปิดหน้าสติกเกอร์ในแชต จะมีแท็บ **GIF**
 
 ข้อควรรู้:
 - เครื่องพนักงานไม่ติดต่อ GIPHY โดยตรง เซิร์ฟเวอร์เป็นผู้ค้นหาแทน GIPHY จึงเห็นแค่ **คำค้น** กับ IP ของเซิร์ฟเวอร์ ไม่เห็นชื่อหรือข้อความของใคร (ประกาศให้พนักงานทราบว่าอย่าค้นด้วยข้อมูลผู้ป่วย)
