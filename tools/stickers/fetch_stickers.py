@@ -103,7 +103,7 @@ def save_still(im: Image.Image, path: str, size: int) -> None:
     still(im, size).save(path, 'WEBP', quality=82, method=6)
 
 
-def save_animated(data: bytes, path: str) -> Image.Image:
+def save_animated(data: bytes, path: str) -> None:
     im = Image.open(io.BytesIO(data))
     src = [(f.copy(), f.info.get('duration', 40)) for f in ImageSequence.Iterator(im)]
     frames, durs = [], []
@@ -111,7 +111,6 @@ def save_animated(data: bytes, path: str) -> Image.Image:
         frames.append(still(src[i][0], SIZE))
         durs.append(sum(d for _, d in src[i:i + 2]))
     frames[0].save(path, 'WEBP', save_all=True, append_images=frames[1:], duration=durs, loop=0, quality=60, method=4)
-    return src[0][0]
 
 
 def fluent_url(folder: str) -> list[str]:
@@ -123,13 +122,17 @@ def fluent_url(folder: str) -> list[str]:
 def fetch_noto(pack: str, code: str) -> str | None:
     sid = code.replace('_fe0f', '').replace('_200d_', '-')
     path = os.path.join(OUT, pack, sid + '.webp')
-    if not os.path.exists(path):
-        try:
-            first = save_animated(get(f'https://fonts.gstatic.com/s/e/notoemoji/latest/{code}/512.webp'), path)
-            save_still(first, os.path.join(OUT, pack, sid + '-t.webp'), THUMB)
-        except Exception as e:  # not every emoji is animated: skip it
-            print('skip', pack, code, e)
-            return None
+    thumb = os.path.join(OUT, pack, sid + '-t.webp')
+    base = f'https://fonts.gstatic.com/s/e/notoemoji/latest/{code}'
+    try:
+        if not os.path.exists(path):
+            save_animated(get(base + '/512.webp'), path)
+        if not os.path.exists(thumb):
+            # The still emoji, not the animation's first frame (often mid-motion).
+            save_still(Image.open(io.BytesIO(get(base + '/512.png'))), thumb, THUMB)
+    except Exception as e:  # not every emoji is animated: skip it
+        print('skip', pack, code, e)
+        return None
     return sid
 
 
