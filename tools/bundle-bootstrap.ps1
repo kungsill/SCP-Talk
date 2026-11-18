@@ -40,8 +40,15 @@ function Read-Secret([string]$prompt, [string]$envName) {
 }
 
 if (-not $OrgName) { $OrgName = Read-Host 'ชื่อองค์กร [โรงพยาบาลสีชมพู]'; if (-not $OrgName) { $OrgName = 'โรงพยาบาลสีชมพู' } }
-if (-not $AdminName) { $AdminName = Read-Host 'ชื่อผู้ดูแลระบบ (ที่แสดง)' }
-if (-not $AdminEmail) { $AdminEmail = Read-Host 'อีเมลผู้ดูแลระบบ (ใช้เข้าสู่ระบบ)' }
+while (-not "$AdminName".Trim()) {
+    $AdminName = Read-Host 'ชื่อผู้ดูแลระบบ (ที่แสดง เช่น ชื่อ-นามสกุล ห้ามเว้นว่าง)'
+}
+$AdminName = $AdminName.Trim()
+while ("$AdminEmail".Trim() -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+    if ($AdminEmail) { Write-Host '   อีเมลไม่ถูกต้อง ลองใหม่' -ForegroundColor Yellow }
+    $AdminEmail = Read-Host 'อีเมลผู้ดูแลระบบ (ใช้เข้าสู่ระบบ)'
+}
+$AdminEmail = $AdminEmail.Trim()
 $adminPw = Read-Secret 'รหัสผ่านผู้ดูแลระบบ' 'SCP_BOOTSTRAP_ADMIN_PASSWORD'
 if (-not $SkipStaff) {
     if (-not $Workbook) {
@@ -53,8 +60,21 @@ if (-not $SkipStaff) {
     $env:SCP_STAFF_INITIAL_PASSWORD = Read-Secret 'รหัสผ่านเริ่มต้นของพนักงาน (ต้องเปลี่ยนเมื่อเข้าครั้งแรก)' 'SCP_STAFF_INITIAL_PASSWORD'
 }
 
+# The website's error message, readable (the API sends Thai as \uXXXX escapes).
+function Invoke-Api([string]$uri, [hashtable]$headers, [hashtable]$body) {
+    try {
+        Invoke-RestMethod $uri -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' `
+            -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json)))
+    } catch {
+        $msg = try { ($_.ErrorDetails.Message | ConvertFrom-Json).error.message } catch { $null }
+        if ($msg) { throw "เซิร์ฟเวอร์ตอบว่า: $msg" }
+        throw
+    }
+}
+
 Push-Location $Bundle
 $server = $null
+$done = $false
 try {
     # 1. The administrator and the organization, through the website API on a private
     #    port with sign-up open for this one account (the bundle itself is invite-only).
@@ -70,11 +90,9 @@ try {
         if ($server.HasExited -or (Get-Date) -gt $deadline) { throw 'the server did not start; see logs\bootstrap-err.log' }
         Start-Sleep -Milliseconds 300
     }
-    $reg = Invoke-RestMethod "$base/api/v1/auth/register" -Method Post -ContentType 'application/json; charset=utf-8' `
-        -Body ([Text.Encoding]::UTF8.GetBytes((@{ email = $AdminEmail; password = $adminPw; displayName = $AdminName; platform = 'web' } | ConvertTo-Json)))
+    $reg = Invoke-Api "$base/api/v1/auth/register" @{} @{ email = $AdminEmail; password = $adminPw; displayName = $AdminName; platform = 'web' }
     $auth = @{ Authorization = "Bearer $($reg.accessToken)" }
-    $org = Invoke-RestMethod "$base/api/v1/orgs" -Method Post -Headers $auth -ContentType 'application/json; charset=utf-8' `
-        -Body ([Text.Encoding]::UTF8.GetBytes((@{ name = $OrgName } | ConvertTo-Json)))
+    $org = Invoke-Api "$base/api/v1/orgs" $auth @{ name = $OrgName }
     Write-Host "   สร้างบัญชี $AdminEmail และองค์กร `"$($org.name)`" แล้ว"
     Stop-Process -Id $server.Id -Force; $server.WaitForExit(); $server = $null
 
@@ -89,8 +107,14 @@ try {
     Write-Host '== 3/3 ตั้งเป็น superadmin'
     & $exe -env config\scptalk.env make-superadmin $AdminEmail | Where-Object { $_ -notmatch '"msg":"migration applied"' }
     if ($LASTEXITCODE) { throw 'make-superadmin failed' }
+    $done = $true
 } finally {
-    if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+    if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force; $server.WaitForExit() }
+    if (-not $done) {
+        # Half a setup is worse than none: clear it so the next run starts clean.
+        Get-ChildItem (Join-Path $Bundle 'data') -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host 'ไม่สำเร็จ ล้างข้อมูลที่สร้างไปครึ่งทางแล้ว แก้ตามข้อความด้านบนแล้วรันใหม่ได้เลย' -ForegroundColor Yellow
+    }
     Remove-Item Env:SCP_STAFF_INITIAL_PASSWORD -ErrorAction SilentlyContinue
     Pop-Location
 }
