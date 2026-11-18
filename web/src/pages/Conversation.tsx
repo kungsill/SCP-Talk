@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { BellRing, Check, ChevronLeft, FileText, Forward, Info, Lock, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Pin, Presentation, Reply, SendHorizontal, Smile, SmilePlus, Sticker, Video, X } from 'lucide-react';
-import { api, calls, chat, errorMessage, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
+import { api, calls, chat, errorMessage, fun, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
 import { callRecord } from '../lib/calls';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
@@ -176,7 +176,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const photos = useMemo(() => new Map((conv?.members ?? []).flatMap((m) => (m.avatarFileId ? [[m.userId, m.avatarFileId] as const] : []))), [conv?.members]);
   const pinned = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
   const names = useMemo(() => new Map((conv?.members ?? []).map((m) => [m.userId, m.displayName])), [conv?.members]);
-  const stickers = useStickers();
+  const stickers = useStickers(conv?.orgId ?? org?.id ?? null);
   const isGroup = conv?.type === 'group';
   const runs = useMemo(() => messageRuns(msgs), [msgs]);
   let lastDay = '';
@@ -617,9 +617,25 @@ interface ComposerProps {
   stickers: StickerCatalog | null;
 }
 
+let gifSearchInfo: Promise<boolean> | null = null;
+/** Whether the server has GIPHY search set up (asked once per page). */
+function useGifSearch(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    gifSearchInfo ??= api.serverInfo().then((i) => !!i.gifSearch, () => ((gifSearchInfo = null), false));
+    void gifSearchInfo.then((v) => live && setOn(v));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return on;
+}
+
 function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers }: ComposerProps) {
   const [text, setText] = useState('');
   const [picker, setPicker] = useState<'none' | 'emoji' | 'sticker'>('none');
+  const gifSearch = useGifSearch();
   const [ding, setDing] = useState(false);
   const [mentions, setMentions] = useState<Map<string, string>>(new Map()); // label -> userId
   const [sending, setSending] = useState(false);
@@ -696,6 +712,18 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
     });
   }
 
+  async function sendGif(id: string) {
+    setPicker('none');
+    setSending(true);
+    try {
+      onSent(await fun.sendGif(conv.id, id, uuid()));
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function sendSticker(id: string) {
     setPicker('none');
     setSending(true);
@@ -708,7 +736,7 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
     }
   }
 
-  async function attach(files: FileList | null) {
+  async function attach(files: FileList | File[] | null) {
     const f = files?.[0];
     if (!f) return;
     setSending(true);
@@ -764,7 +792,19 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
         </ul>
       )}
       {picker === 'emoji' && <EmojiPicker onPick={addEmoji} onClose={() => setPicker('none')} />}
-      {picker === 'sticker' && <StickerPicker catalog={stickers} onPick={(id) => void sendSticker(id)} onClose={() => setPicker('none')} />}
+      {picker === 'sticker' && (
+        <StickerPicker
+          catalog={stickers}
+          gifSearch={gifSearch}
+          onPick={(id) => void sendSticker(id)}
+          onGif={(g) => void sendGif(g.id)}
+          onDeviceGif={(f) => {
+            setPicker('none');
+            void attach([f]);
+          }}
+          onClose={() => setPicker('none')}
+        />
+      )}
       <form className="composer" onSubmit={send}>
         <input ref={fileInput} type="file" hidden onChange={(e) => attach(e.target.files)} aria-label="แนบไฟล์" />
         {!editing && (

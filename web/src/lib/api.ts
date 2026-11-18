@@ -151,6 +151,8 @@ export interface ServerInfo {
   registrationMode: string;
   /** SCP Office apps the server has (word, grid, deck, pdf). */
   officeApps?: string[];
+  /** GIF search through GIPHY is set up on the server. */
+  gifSearch?: boolean;
 }
 
 interface SessionResponse {
@@ -463,6 +465,49 @@ export const chat = {
     if (!resp.ok) await parse(resp);
     return resp.blob();
   },
+};
+
+export interface OrgSticker {
+  id: string;
+  pack: string;
+  label: string;
+}
+
+export interface GifResult {
+  id: string;
+  title: string;
+  width: number;
+  height: number;
+}
+
+const blobCache = new Map<string, Promise<string>>();
+/** A signed-in image (org sticker, GIF preview) as an object URL, fetched once per page. */
+export function blobUrl(path: string): Promise<string> {
+  let p = blobCache.get(path);
+  if (!p) {
+    p = authedFetch(path).then(async (r) => {
+      if (!r.ok) throw new Error('image ' + r.status);
+      return URL.createObjectURL(await r.blob());
+    });
+    p.catch(() => blobCache.delete(path));
+    blobCache.set(path, p);
+  }
+  return p;
+}
+
+export const fun = {
+  orgStickers: (orgId: string) => request<OrgSticker[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/stickers`),
+  async addOrgSticker(orgId: string, pack: string, label: string, file: File): Promise<OrgSticker> {
+    const form = new FormData();
+    form.append('pack', pack);
+    form.append('label', label);
+    form.append('file', file, file.name);
+    return (await parse(await authedFetch(`/api/v1/orgs/${encodeURIComponent(orgId)}/stickers`, { method: 'POST', body: form }))) as OrgSticker;
+  },
+  removeOrgSticker: (orgId: string, id: string) => request<null>('DELETE', `/api/v1/orgs/${encodeURIComponent(orgId)}/stickers/${encodeURIComponent(id)}`),
+  searchGifs: (q: string, offset = 0) => request<{ gifs: GifResult[]; next: number | null }>('GET', `/api/v1/gifs?q=${encodeURIComponent(q)}&offset=${offset}`),
+  sendGif: (conversationId: string, gifId: string, clientMsgId: string) =>
+    request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(conversationId)}/gif`, { gifId, clientMsgId }),
 };
 
 export interface AppNotification {

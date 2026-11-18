@@ -1505,3 +1505,25 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .forward-list { max-height: min(46dvh, 360px); }
 .forward-list .check { display: flex; align-items: center; gap: 0.55rem; padding: 0.3rem 0.2rem; }
 .send-to .actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem; }
+
+/* GIFs and the hospital's own stickers */
+.picker { grid-template-rows: auto 1fr auto; }
+.picker-foot { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.4rem; border-top: 1px solid var(--border); }
+.picker-foot .picker-credit { border-top: 0; padding: 0; text-align: right; }
+.picker-foot .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
+.gif-tab { font-weight: 800; letter-spacing: 0.03em; }
+.gif-panel { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden; }
+.gif-search { margin: 0.4rem; }
+.gif-search input { min-height: 38px; }
+.gif-grid { columns: 3 110px; column-gap: 4px; padding: 0 0.4rem 0.4rem; overflow: auto; }
+.gif-grid button { display: block; width: 100%; border: 0; padding: 0; margin: 0 0 4px; background: var(--surface-2); border-radius: 8px; overflow: hidden; cursor: pointer; break-inside: avoid; }
+.gif-grid img { display: block; width: 100%; height: auto; }
+.gif-placeholder { display: block; aspect-ratio: 4 / 3; }
+.gif-more { justify-self: center; margin-bottom: 0.3rem; }
+.sticker-placeholder { display: inline-block; border-radius: 12px; background: var(--surface-2); }
+.org-sticker-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
+.org-sticker-form input[type='text'], .org-sticker-form input:not([type]) { flex: 1 1 180px; }
+.org-sticker-pack h3 { font-size: 0.95rem; margin: 0.9rem 0 0.4rem; }
+.org-sticker-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
+.org-sticker-grid li { display: grid; justify-items: center; gap: 0.2rem; padding: 0.4rem; border: 1px solid var(--border); border-radius: 12px; }
+.org-sticker-grid img { width: 72px; height: 72px; object-fit: contain; }

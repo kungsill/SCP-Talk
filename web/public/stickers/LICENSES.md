@@ -1,9 +1,10 @@
 # Sticker licences
 
-The chat stickers come from two free emoji sets. They were resized and converted to WebP
+The built-in chat stickers come from two free emoji sets. They were resized and converted to WebP
 by `tools/stickers/fetch_stickers.py`; the "งาน รพ." captions are our own text, drawn by the app.
+Stickers an organization uploads itself are stored on its own server and are not covered here.
 
-## ขยับได้ (`noto/`)
+## ขยับได้, หน้าตา, ท่าทางและหัวใจ, สัตว์และสิ่งของ (`noto/`, `face/`, `hands/`, `things/`)
 
 Noto Emoji Animation by Google, licensed under the Creative Commons Attribution 4.0
 International licence (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/

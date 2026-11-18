@@ -643,6 +643,14 @@ class ChatEngine {
     await _enqueue(OutboxItem(clientMsgId: newClientId(), conversationId: convId, type: 'sticker', body: sticker, createdAt: DateTime.now()));
   }
 
+  /// Sends a GIF found through the server's GIPHY search.
+  Future<void> sendGif(String convId, String gifId) async {
+    final m = await api.sendGif(convId, gifId, newClientId());
+    _upsert(m);
+    _advance(m.conversationId);
+    _emit();
+  }
+
   /// Sets (or with null removes) my reaction to a message.
   Future<void> react(Message m, String? emoji) async {
     final updated = await api.react(m.id, emoji);

@@ -5,6 +5,7 @@ import { deptTree, withSubDepts } from '../lib/orgview';
 import { useSession } from '../lib/session';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
+import { OrgStickers } from './OrgStickers';
 
 const roleLabel: Record<string, string> = { owner: 'เจ้าของ', admin: 'ผู้ดูแล', member: 'สมาชิก' };
 const roleTone: Record<string, string> = { owner: 'brand', admin: 'info', member: 'mute' };
@@ -18,7 +19,7 @@ export function OrgPage() {
   const [org, setOrg] = useState<Org | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [depts, setDepts] = useState<Dept[]>([]);
-  const [tab, setTab] = useState<'members' | 'depts' | 'invite'>('members');
+  const [tab, setTab] = useState<'members' | 'depts' | 'invite' | 'stickers'>('members');
   const [q, setQ] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [editing, setEditing] = useState<Member | null>(null);
@@ -123,6 +124,7 @@ export function OrgPage() {
               ['members', 'สมาชิก'],
               ['depts', 'หน่วยงาน'],
               ['invite', 'ชวนเข้าองค์กร'],
+              ['stickers', 'สติกเกอร์'],
             ] as const
           ).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
@@ -253,6 +255,8 @@ export function OrgPage() {
           )}
         </section>
       )}
+
+      {tab === 'stickers' && isAdmin && <OrgStickers orgId={org.id} />}
 
       {(tab === 'invite' || !isAdmin) &&
         (org.inviteCode ? (

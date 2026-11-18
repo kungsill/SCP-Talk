@@ -38,19 +38,38 @@ export interface StickerCatalog {
 
 const STICKER_ID = /^([a-z0-9]{1,20})\/([a-z0-9_-]{1,40})$/;
 
-/** The picture for a sticker id ("pack/sticker"); thumb is the small still for the picker. */
+/** The picture for a built-in sticker id ("pack/sticker"); thumb is the small still for the picker. */
 export function stickerSrc(id: string, thumb = false): string | null {
   const m = STICKER_ID.exec(id);
-  return m ? `/stickers/${m[1]}/${m[2]}${thumb ? '-t' : ''}.webp` : null;
+  return m && m[1] !== 'org' ? `/stickers/${m[1]}/${m[2]}${thumb ? '-t' : ''}.webp` : null;
+}
+
+/** An organization's own sticker ("org/<id>") loads through the API, signed in. */
+export function orgStickerPath(id: string): string | null {
+  const m = STICKER_ID.exec(id);
+  return m && m[1] === 'org' ? `/api/v1/stickers/${m[2]}` : null;
 }
 
 export function findSticker(id: string, catalog: StickerCatalog | null) {
   const [pack, sid] = id.split('/');
-  return catalog?.packs.find((p) => p.id === pack)?.stickers.find((s) => s.id === sid) ?? null;
+  for (const p of catalog?.packs ?? []) {
+    if (p.id !== pack) continue;
+    const s = p.stickers.find((x) => x.id === sid);
+    if (s) return s;
+  }
+  return null;
+}
+
+/** The organization's own packs (one tab per pack name) ahead of the built-in ones. */
+export function withOrgPacks(catalog: StickerCatalog | null, mine: { id: string; pack: string; label: string }[]): StickerCatalog {
+  const byPack = new Map<string, { id: string; label: string }[]>();
+  for (const s of mine) byPack.set(s.pack, [...(byPack.get(s.pack) ?? []), { id: s.id, label: s.label }]);
+  const own = [...byPack].map(([name, stickers]) => ({ id: 'org', name, animated: true, credit: 'สติกเกอร์ของโรงพยาบาล', stickers }));
+  return { version: catalog?.version ?? 1, packs: [...own, ...(catalog?.packs ?? [])] };
 }
 
 export function stickerLabel(id: string, catalog: StickerCatalog | null): string {
-  return findSticker(id, catalog)?.label ?? 'สติกเกอร์';
+  return findSticker(id, catalog)?.label || 'สติกเกอร์';
 }
 
 let catalogPromise: Promise<StickerCatalog | null> | null = null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMOJI_GROUPS, REACTIONS, forwardTargets, insertEmoji, myReaction, reactionChips, stickerLabel, stickerSrc } from './chatfun';
+import { EMOJI_GROUPS, REACTIONS, findSticker, forwardTargets, insertEmoji, myReaction, orgStickerPath, reactionChips, stickerLabel, stickerSrc, withOrgPacks } from './chatfun';
 import type { Conversation, Member } from './api';
 
 const conv = (p: Partial<Conversation>): Conversation =>
@@ -43,6 +43,30 @@ describe('stickers', () => {
     expect(stickerLabel('work/salute', catalog)).toBe('รับทราบ');
     expect(stickerLabel('work/gone', catalog)).toBe('สติกเกอร์');
     expect(stickerLabel('work/salute', null)).toBe('สติกเกอร์');
+  });
+});
+
+describe('organization stickers', () => {
+  const base = { version: 1, packs: [{ id: 'noto', name: 'ขยับได้', animated: true, credit: 'Google', stickers: [{ id: '1f602', label: 'ขำ' }] }] };
+  const mine = [
+    { id: '11111111-1111-1111-1111-111111111111', pack: 'มาสคอต', label: 'สู้ๆ' },
+    { id: '22222222-2222-2222-2222-222222222222', pack: 'มาสคอต', label: '' },
+    { id: '33333333-3333-3333-3333-333333333333', pack: 'ปีใหม่', label: 'สวัสดีปีใหม่' },
+  ];
+  it('come first, one tab per pack name, after which the built-in packs follow', () => {
+    const c = withOrgPacks(base, mine);
+    expect(c.packs.map((p) => p.name)).toEqual(['มาสคอต', 'ปีใหม่', 'ขยับได้']);
+    expect(c.packs[0].id).toBe('org');
+    expect(c.packs[0].stickers.map((s) => s.id)).toEqual(['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222']);
+    expect(findSticker('org/33333333-3333-3333-3333-333333333333', c)?.label).toBe('สวัสดีปีใหม่');
+    expect(stickerLabel('org/22222222-2222-2222-2222-222222222222', c)).toBe('สติกเกอร์');
+    expect(withOrgPacks(null, mine).packs).toHaveLength(2);
+    expect(withOrgPacks(base, []).packs).toHaveLength(1);
+  });
+  it('load through the API (they need sign-in), never as a static file', () => {
+    expect(orgStickerPath('org/11111111-1111-1111-1111-111111111111')).toBe('/api/v1/stickers/11111111-1111-1111-1111-111111111111');
+    expect(orgStickerPath('noto/1f602')).toBeNull();
+    expect(stickerSrc('org/11111111-1111-1111-1111-111111111111')).toBeNull();
   });
 });
 

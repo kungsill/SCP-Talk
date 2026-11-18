@@ -35,6 +35,7 @@ type Server struct {
 	limiter    *rateLimiter
 	msgLimiter *rateLimiter
 	fcmHTTP    *http.Client
+	gifs       giphyCache      // GIPHY search results and their media URLs
 	editing    editingRegistry // who has a Drive file open in SCP Office online
 }
 
@@ -326,6 +327,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
 			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
 			"officeApps": s.officeInstalled(),
+			"gifSearch":  s.Cfg.GiphyKey != "",
 		})
 		return nil
 	})
@@ -422,6 +424,13 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PUT /api/v1/messages/{id}/reaction", s.setReaction)
 		private("DELETE /api/v1/messages/{id}/reaction", s.setReaction)
 		private("POST /api/v1/files/{id}/send", s.sendDriveFile)
+		private("GET /api/v1/orgs/{id}/stickers", s.listOrgStickers)
+		private("POST /api/v1/orgs/{id}/stickers", s.uploadOrgSticker)
+		private("DELETE /api/v1/orgs/{id}/stickers/{sid}", s.deleteOrgSticker)
+		private("GET /api/v1/stickers/{id}", s.orgStickerImage)
+		private("GET /api/v1/gifs", s.searchGifs)
+		private("GET /api/v1/gifs/{id}/preview", s.gifPreview)
+		private("POST /api/v1/conversations/{id}/gif", s.sendGif)
 		private("GET /api/v1/messages/search", s.searchMessages)
 		private("GET /api/v1/messages/{id}/ding", s.dingState)
 		private("POST /api/v1/messages/{id}/ding-ack", s.ackDing)

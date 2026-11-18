@@ -837,8 +837,8 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		in.Body = clip(in.Body, 1000)
 	case "sticker":
-		if !stickerRe.MatchString(in.Body) {
-			return badRequest("ไม่พบสติกเกอร์นี้")
+		if err := s.checkStickerRef(ctx, in.Body, me); err != nil {
+			return err
 		}
 		in.FileID = nil
 	default:

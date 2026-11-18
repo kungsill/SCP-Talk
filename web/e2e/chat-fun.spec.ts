@@ -97,3 +97,56 @@ test('stickers, emoji, reactions, forwarding to someone new, and Drive files int
   await expect(a.getByRole('status')).toHaveText('ส่งแล้ว 1 แห่ง');
   await expect(b.locator('.msg .file-link', { hasText: 'เวร-ธันวา.pdf' })).toBeVisible();
 });
+
+// 1x1 GIF used as an uploaded sticker and as a GIF from the device.
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+
+test("the hospital's own stickers, GIFs from the device, and GIF search", async ({ browser, request }) => {
+  const ann = await register(request, 'Ann Admin', 'anns');
+  const ben = await register(request, 'Ben Member', 'bens');
+  const auth = (u: { token: string }) => ({ Authorization: 'Bearer ' + u.token });
+  const org = await (await request.post('/api/v1/orgs', { headers: auth(ann), data: { name: 'สติกเกอร์ ' + tag } })).json();
+  await request.post('/api/v1/orgs/join', { headers: auth(ben), data: { inviteCode: org.inviteCode } });
+  const dm = await (await request.post('/api/v1/conversations/direct', { headers: auth(ann), data: { userId: ben.id } })).json();
+
+  // Ann (admin) adds a mascot sticker on the organization page.
+  const a = await signIn(browser, ann.email, '/org');
+  await a.getByRole('tab', { name: 'สติกเกอร์' }).click();
+  await a.getByLabel('ชื่อชุดสติกเกอร์').fill('มาสคอต รพ.');
+  await a.getByLabel('คำอธิบายสติกเกอร์').fill('สู้ๆ นะ');
+  await a.getByLabel('รูปสติกเกอร์').setInputFiles({ name: 'fight.gif', mimeType: 'image/gif', buffer: GIF });
+  await a.getByRole('button', { name: 'เพิ่ม', exact: true }).click();
+  await expect(a.getByRole('status')).toHaveText('เพิ่มสติกเกอร์แล้ว 1 รูป');
+  await expect(a.locator('.org-sticker-grid li', { hasText: 'สู้ๆ นะ' }).locator('img')).toBeVisible();
+
+  // Ben sees the mascot pack first and sends it; Ann sees it in the chat.
+  const b = await signIn(browser, ben.email, '/chats/' + dm.id);
+  await b.getByRole('button', { name: 'สติกเกอร์', exact: true }).click();
+  await expect(b.getByRole('tab').first()).toHaveText('มาสคอต รพ.');
+  await b.getByRole('button', { name: 'สติกเกอร์ สู้ๆ นะ' }).click();
+  await a.goto('/chats/' + dm.id);
+  await expect(a.locator('.msg .sticker img[alt="สติกเกอร์ สู้ๆ นะ"]')).toBeVisible();
+
+  // A GIF from the device goes as an image that plays.
+  await b.getByRole('button', { name: 'สติกเกอร์', exact: true }).click();
+  await b.getByLabel('เลือกไฟล์ GIF').setInputFiles({ name: 'dance.gif', mimeType: 'image/gif', buffer: GIF });
+  await expect(a.locator('.msg .bubble.media img')).toBeVisible();
+
+  // GIF search (GIPHY answered by stand-ins here: the dev server has no key).
+  const sent: string[] = [];
+  await b.route('**/api/v1/server-info', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), gifSearch: true } }));
+  await b.route('**/api/v1/gifs?*', (r) => r.fulfill({ json: { gifs: [{ id: 'Abc123', title: 'happy cat', width: 200, height: 150 }], next: null } }));
+  await b.route('**/api/v1/gifs/*/preview', (r) => r.fulfill({ body: GIF, contentType: 'image/gif' }));
+  await b.route('**/api/v1/conversations/*/gif', async (r) => {
+    sent.push(r.request().postDataJSON().gifId);
+    await r.fulfill({ status: 404, json: { error: { code: 'gif_off', message: 'ยังไม่ได้เปิดใช้การค้นหา GIF' } } });
+  });
+  await b.reload();
+  await b.getByRole('button', { name: 'สติกเกอร์', exact: true }).click();
+  await b.getByRole('tab', { name: 'GIF' }).click();
+  await expect(b.locator('.picker-credit')).toHaveText('Powered by GIPHY');
+  await b.getByLabel('ค้นหา GIF').fill('cat');
+  await b.getByRole('button', { name: 'GIF happy cat' }).click();
+  await expect.poll(() => sent).toEqual(['Abc123']);
+  await expect(b.getByRole('alert')).toContainText('ยังไม่ได้เปิดใช้การค้นหา GIF');
+});

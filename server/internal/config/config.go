@@ -45,6 +45,10 @@ type Config struct {
 	LiveKitURL    string // wss://media.example.org (ws:// only for loopback)
 	LiveKitKey    string
 	LiveKitSecret string
+	// GIF search through GIPHY (empty key: off). Searches go from this server
+	// to GIPHY, never from users' devices.
+	GiphyKey string
+	GiphyAPI string // default https://api.giphy.com
 }
 
 // LoadDotEnv reads KEY=VALUE lines from path into the process environment.
@@ -195,6 +199,8 @@ func Load() (*Config, error) {
 	c.LiveKitURL = strings.TrimRight(env("SCP_LIVEKIT_URL", ""), "/")
 	c.LiveKitKey = env("SCP_LIVEKIT_KEY", "")
 	c.LiveKitSecret = env("SCP_LIVEKIT_SECRET", "")
+	c.GiphyKey = env("SCP_GIPHY_KEY", "")
+	c.GiphyAPI = strings.TrimRight(env("SCP_GIPHY_API", "https://api.giphy.com"), "/")
 	if c.PublicURL != "" {
 		u, e := url.Parse(c.PublicURL)
 		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {

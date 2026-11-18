@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:client_core/client_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,4 +86,68 @@ void main() {
   test('sticker messages read as a sticker in the chat list', () {
     expect(previewOf(msg({'type': 'sticker', 'body': 'noto/1f602', 'senderId': 'me'}), 'me'), 'คุณ: ส่งสติกเกอร์');
   });
+
+  testWidgets('sticker sheet: the hospital pack comes first, GIF search picks a GIF', (tester) async {
+    final api = FunApi();
+    Stickers.reset();
+    Stickers.source = () => api;
+    Stickers.orgOf = () => 'org1';
+    addTearDown(() {
+      Stickers.source = null;
+      Stickers.orgOf = null;
+      Stickers.reset();
+    });
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    StickerChoice? got;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => TextButton(onPressed: () async => got = await pickSticker(ctx, gifSearch: true), child: const Text('open')))));
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    final tabs = tester.widgetList<Tab>(find.byType(Tab)).toList();
+    expect(tabs.length, 3); // มาสคอต, ขยับได้, GIF
+    expect(find.text('มาสคอต'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sticker-org/s1')));
+    await settle(tester);
+    expect(got?.sticker, 'org/s1');
+
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('gif-tab')));
+    await settle(tester);
+    expect(find.text('Powered by GIPHY'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('gif-search')), 'cat');
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(api.queries.last, 'cat');
+    await tester.tap(find.byKey(const Key('gif-Abc123')));
+    await settle(tester);
+    expect(got?.gifId, 'Abc123');
+  });
+}
+
+/// Sticker pictures may wait on the cache folder, which tests do not have;
+/// spinners keep pumpAndSettle busy, so pump a fixed time instead.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+class FunApi extends ScpApi {
+  FunApi() : super(baseUrl: 'http://localhost', store: MemorySessionStore(), platform: 'android', deviceName: 'test');
+  final queries = <String>[];
+  @override
+  Future<StickerCatalog?> stickerCatalog() async => StickerCatalog.fromJson({'packs': [{'id': 'noto', 'name': 'ขยับได้', 'stickers': [{'id': '1f602', 'label': 'ขำ'}]}]});
+  @override
+  Future<List<OrgSticker>> orgStickers(String orgId) async => [const OrgSticker('s1', 'มาสคอต', 'สู้ๆ')];
+  @override
+  Future<GifPage> searchGifs(String q, {int offset = 0}) async {
+    queries.add(q);
+    return const GifPage([GifResult('Abc123', 'happy cat', 200, 150)], null);
+  }
+  @override
+  Future<List<int>?> gifPreviewBytes(String gifId) async => base64.decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==');
+  @override
+  Future<List<int>?> stickerBytes(String id, {bool thumb = false}) async => null;
 }

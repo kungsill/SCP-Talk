@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -20,17 +21,35 @@ class Stickers {
     }
   }
 
-  static Future<StickerCatalog?>? _catalog;
+  /// The organization whose own stickers to add (set by AppState).
+  static String? Function()? orgOf;
+
+  static final Map<String, Future<StickerCatalog?>> _catalogs = {};
   static final Map<String, Future<Uint8List?>> _loading = {};
   static final Map<String, Uint8List> _ready = {};
 
+  /// Built-in packs plus the current organization's own, ahead of them.
   static Future<StickerCatalog?> catalog() {
     final a = api;
     if (a == null) return Future.value(null);
-    return _catalog ??= a.stickerCatalog().then((c) {
-      if (c == null) _catalog = null; // try again next time
-      return c;
-    });
+    String? org;
+    try {
+      org = orgOf?.call();
+    } catch (_) {}
+    final key = org ?? '';
+    return _catalogs[key] ??= () async {
+      final results = await Future.wait<Object?>([
+        a.stickerCatalog(),
+        if (org != null) a.orgStickers(org).catchError((_) => <OrgSticker>[]),
+      ]);
+      final base = results[0] as StickerCatalog?;
+      final mine = results.length > 1 ? results[1] as List<OrgSticker> : const <OrgSticker>[];
+      if (base == null && mine.isEmpty) {
+        _catalogs.remove(key); // try again next time
+        return null;
+      }
+      return (base ?? const StickerCatalog([])).withOrg(mine);
+    }();
   }
 
   static Uint8List? peek(String ref, {bool thumb = false}) => _ready[_key(ref, thumb)];
@@ -70,7 +89,7 @@ class Stickers {
   }
 
   static void reset() {
-    _catalog = null;
+    _catalogs.clear();
     _loading.clear();
     _ready.clear();
   }
@@ -126,28 +145,60 @@ class StickerMessage extends StatelessWidget {
   }
 }
 
-/// Bottom sheet of sticker packs; returns the chosen sticker ref.
-Future<String?> pickSticker(BuildContext context) => showModalBottomSheet<String>(
+/// What was picked in the sticker sheet: a sticker, a GIPHY GIF, or a GIF file from the phone.
+class StickerChoice {
+  final String? sticker;
+  final String? gifId;
+  final String? devicePath;
+  const StickerChoice({this.sticker, this.gifId, this.devicePath});
+}
+
+/// Bottom sheet of sticker packs, plus GIF search when the server has it.
+Future<StickerChoice?> pickSticker(BuildContext context, {bool gifSearch = false, Future<String?> Function()? pickDeviceGif}) => showModalBottomSheet<StickerChoice>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => FutureBuilder<StickerCatalog?>(
         future: Stickers.catalog(),
         builder: (ctx, snap) {
-          final c = snap.data;
+          final packs = snap.data?.packs ?? const <StickerPack>[];
           if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 240, child: Center(child: CircularProgressIndicator()));
-          if (c == null || c.packs.isEmpty) return const SizedBox(height: 160, child: Center(child: Text('ยังไม่มีสติกเกอร์ในเซิร์ฟเวอร์นี้')));
+          final cs = Theme.of(ctx).colorScheme;
+          final tabs = packs.length + (gifSearch ? 1 : 0);
+          final deviceButton = pickDeviceGif == null
+              ? null
+              : TextButton.icon(
+                  key: const Key('device-gif'),
+                  onPressed: () async {
+                    final path = await pickDeviceGif();
+                    if (path != null && ctx.mounted) Navigator.pop(ctx, StickerChoice(devicePath: path));
+                  },
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                  label: const Text('GIF จากเครื่อง'),
+                );
+          if (tabs == 0) {
+            return SizedBox(height: 180, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('ยังไม่มีสติกเกอร์ในเซิร์ฟเวอร์นี้'), ?deviceButton]));
+          }
+          Widget foot(String credit) => Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
+                child: Row(children: [
+                  ?deviceButton,
+                  Expanded(child: Text(credit, textAlign: TextAlign.end, style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant))),
+                ]),
+              );
           return DefaultTabController(
-            length: c.packs.length,
+            length: tabs,
             child: SizedBox(
-              height: MediaQuery.sizeOf(ctx).height * 0.5,
+              height: MediaQuery.sizeOf(ctx).height * 0.6,
               child: Column(children: [
                 TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
-                  for (final p in c.packs)
+                  for (final p in packs)
                     Tab(child: Row(mainAxisSize: MainAxisSize.min, children: [if (p.stickers.isNotEmpty) StickerImage(p.stickers.first.ref, thumb: true, size: 22), const SizedBox(width: 6), Text(p.name)])),
+                  if (gifSearch) const Tab(key: Key('gif-tab'), child: Text('GIF', style: TextStyle(fontWeight: FontWeight.w800))),
                 ]),
                 Expanded(
                   child: TabBarView(children: [
-                    for (final p in c.packs)
+                    for (final p in packs)
                       Column(children: [
                         Expanded(
                           child: GridView.extent(maxCrossAxisExtent: 96, padding: const EdgeInsets.all(8), children: [
@@ -155,9 +206,9 @@ Future<String?> pickSticker(BuildContext context) => showModalBottomSheet<String
                               InkWell(
                                 key: Key('sticker-${s.ref}'),
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () => Navigator.pop(ctx, s.ref),
+                                onTap: () => Navigator.pop(ctx, StickerChoice(sticker: s.ref)),
                                 child: Tooltip(
-                                  message: s.label,
+                                  message: s.label.isEmpty ? p.name : s.label,
                                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                                     StickerImage(s.ref, thumb: true, size: 64),
                                     if (s.caption != null) Text(s.caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
@@ -166,7 +217,12 @@ Future<String?> pickSticker(BuildContext context) => showModalBottomSheet<String
                               ),
                           ]),
                         ),
-                        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: Text(p.credit, style: TextStyle(fontSize: 10, color: Theme.of(ctx).colorScheme.onSurfaceVariant))),
+                        foot(p.credit),
+                      ]),
+                    if (gifSearch)
+                      Column(children: [
+                        Expanded(child: GifSearch(onPick: (id) => Navigator.pop(ctx, StickerChoice(gifId: id)))),
+                        foot('Powered by GIPHY'),
                       ]),
                   ]),
                 ),
@@ -176,6 +232,124 @@ Future<String?> pickSticker(BuildContext context) => showModalBottomSheet<String
         },
       ),
     );
+
+/// GIF previews, relayed by our server (devices never contact GIPHY).
+class GifPreviews {
+  static final Map<String, Future<Uint8List?>> _loading = {};
+  static Future<Uint8List?> load(String id) => _loading.putIfAbsent(id, () async {
+        final b = await Stickers.api?.gifPreviewBytes(id);
+        if (b == null) {
+          _loading.remove(id);
+          return null;
+        }
+        return Uint8List.fromList(b);
+      });
+}
+
+/// Search box and results grid for GIPHY (what is trending until you type).
+class GifSearch extends StatefulWidget {
+  final void Function(String gifId) onPick;
+  const GifSearch({super.key, required this.onPick});
+  @override
+  State<GifSearch> createState() => _GifSearchState();
+}
+
+class _GifSearchState extends State<GifSearch> {
+  final _q = TextEditingController();
+  Timer? _debounce;
+  List<GifResult> _gifs = [];
+  int? _next;
+  String? _error;
+  bool _loading = true;
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _search();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search({bool more = false}) async {
+    final api = Stickers.api;
+    if (api == null) return;
+    final gen = more ? _gen : ++_gen;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await api.searchGifs(_q.text.trim(), offset: more ? (_next ?? 0) : 0);
+      if (!mounted || gen != _gen) return;
+      setState(() {
+        _gifs = more ? [..._gifs, ...page.gifs.where((g) => !_gifs.any((x) => x.id == g.id))] : page.gifs;
+        _next = page.next;
+      });
+    } catch (e) {
+      if (mounted && gen == _gen) setState(() => _error = e is ApiException ? e.message : 'ค้นหา GIF ไม่สำเร็จ');
+    } finally {
+      if (mounted && gen == _gen) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: TextField(
+          key: const Key('gif-search'),
+          controller: _q,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ค้นหา GIF เช่น ขอบคุณ, cat, happy', isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12)))),
+          onChanged: (_) {
+            _debounce?.cancel();
+            _debounce = Timer(const Duration(milliseconds: 450), _search);
+          },
+        ),
+      ),
+      if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      if (_loading && _gifs.isEmpty) const LinearProgressIndicator(),
+      Expanded(
+        child: _gifs.isEmpty && !_loading && _error == null
+            ? const Center(child: Text('ไม่พบ GIF'))
+            : NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  if (n.metrics.extentAfter < 300 && _next != null && !_loading) _search(more: true);
+                  return false;
+                },
+                child: GridView.extent(
+                  maxCrossAxisExtent: 160,
+                  padding: const EdgeInsets.all(8),
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                  children: [
+                    for (final g in _gifs)
+                      InkWell(
+                        key: Key('gif-${g.id}'),
+                        onTap: () => widget.onPick(g.id),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: FutureBuilder<Uint8List?>(
+                            future: GifPreviews.load(g.id),
+                            builder: (_, s) => s.data == null
+                                ? ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest)
+                                : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true, semanticLabel: g.title),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+      ),
+    ]);
+  }
+}
 
 /// The reaction row shown at the top of the message menu.
 class ReactionPickerItem extends PopupMenuEntry<String> {

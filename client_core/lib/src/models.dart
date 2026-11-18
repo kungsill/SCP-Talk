@@ -218,7 +218,41 @@ final _stickerId = RegExp(r'^([a-z0-9]{1,20})/([a-z0-9_-]{1,40})$');
 /// The server path of a sticker's picture ("pack/sticker"), or null if malformed.
 String? stickerPath(String id, {bool thumb = false}) {
   final m = _stickerId.firstMatch(id);
-  return m == null ? null : '/stickers/${m[1]}/${m[2]}${thumb ? '-t' : ''}.webp';
+  return m == null || m[1] == 'org' ? null : '/stickers/${m[1]}/${m[2]}${thumb ? '-t' : ''}.webp';
+}
+
+/// The id of an organization's own sticker (`org/<id>`), loaded signed in.
+String? orgStickerId(String ref) {
+  final m = _stickerId.firstMatch(ref);
+  return m != null && m[1] == 'org' ? m[2] : null;
+}
+
+/// A sticker an organization's admins uploaded.
+class OrgSticker {
+  final String id;
+  final String pack;
+  final String label;
+  const OrgSticker(this.id, this.pack, this.label);
+  factory OrgSticker.fromJson(Map<String, dynamic> j) => OrgSticker(_str(j['id']), _str(j['pack']), _str(j['label']));
+}
+
+class GifResult {
+  final String id;
+  final String title;
+  final int width;
+  final int height;
+  const GifResult(this.id, this.title, this.width, this.height);
+  double get aspect => width > 0 && height > 0 ? width / height : 1;
+}
+
+/// One page of GIF search results (GIPHY, through the server).
+class GifPage {
+  final List<GifResult> gifs;
+  final int? next;
+  const GifPage(this.gifs, this.next);
+  factory GifPage.fromJson(Map<String, dynamic> j) => GifPage([
+        for (final g in (j['gifs'] as List? ?? const []).cast<Map>()) GifResult(_str(g['id']), _str(g['title']), _int(g['width']), _int(g['height'])),
+      ], j['next'] == null ? null : _int(j['next']));
 }
 
 class Sticker {
@@ -249,6 +283,18 @@ class StickerCatalog {
             for (final s in (p['stickers'] as List? ?? const []).cast<Map>()) Sticker(_str(p['id']), _str(s['id']), _str(s['label']), s['caption'] as String?),
           ]),
       ]);
+  /// The organization's own packs (one per pack name) ahead of the built-in ones.
+  StickerCatalog withOrg(List<OrgSticker> mine) {
+    final byPack = <String, List<Sticker>>{};
+    for (final s in mine) {
+      (byPack[s.pack] ??= []).add(Sticker('org', s.id, s.label, null));
+    }
+    return StickerCatalog([
+      for (final e in byPack.entries) StickerPack('org', e.key, true, 'สติกเกอร์ของโรงพยาบาล', e.value),
+      ...packs,
+    ]);
+  }
+
   Sticker? find(String ref) {
     for (final p in packs) {
       for (final s in p.stickers) {

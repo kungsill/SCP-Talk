@@ -135,10 +135,17 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _sticker() async {
-    final ref = await pickSticker(context);
-    if (ref == null || !mounted) return;
+    final info = _st.serverInfo ?? await _st.api.serverInfo().catchError((_) => <String, dynamic>{});
+    if (!mounted) return;
+    final choice = await pickSticker(context, gifSearch: info['gifSearch'] == true, pickDeviceGif: () async {
+      final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif', 'webp', 'png']);
+      return res?.files.single.path;
+    });
+    if (choice == null || !mounted) return;
     try {
-      await _engine?.sendSticker(widget.conversationId, ref);
+      if (choice.sticker != null) await _engine?.sendSticker(widget.conversationId, choice.sticker!);
+      if (choice.gifId != null) await _engine?.sendGif(widget.conversationId, choice.gifId!);
+      if (choice.devicePath != null) await _engine?.sendFile(widget.conversationId, choice.devicePath!);
     } catch (e) {
       if (mounted) showError(context, e);
     }

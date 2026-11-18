@@ -497,8 +497,33 @@ class ScpApi {
     }
   }
 
+  Future<List<OrgSticker>> orgStickers(String orgId) async =>
+      ((await _send('GET', '/api/v1/orgs/$orgId/stickers')) as List).map((e) => OrgSticker.fromJson((e as Map).cast<String, dynamic>())).toList();
+
+  Future<GifPage> searchGifs(String q, {int offset = 0}) async =>
+      GifPage.fromJson(((await _send('GET', '/api/v1/gifs', query: {'q': q, 'offset': '$offset'})) as Map).cast<String, dynamic>());
+
+  /// Sends a GIPHY GIF: the server keeps a copy and posts it as an image.
+  Future<Message> sendGif(String convId, String gifId, String clientMsgId) async =>
+      Message.fromJson(((await _send('POST', '/api/v1/conversations/$convId/gif', body: {'gifId': gifId, 'clientMsgId': clientMsgId})) as Map).cast<String, dynamic>());
+
+  /// A signed-in picture: an organization sticker or a GIF preview.
+  Future<List<int>?> _authedBytes(String path) async {
+    try {
+      final token = await freshAccessToken();
+      final resp = await _http.get(uri(path), headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(timeout);
+      return resp.statusCode == 200 ? resp.bodyBytes : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<int>?> gifPreviewBytes(String gifId) => _authedBytes('/api/v1/gifs/$gifId/preview');
+
   /// A sticker picture (public, cacheable) from the server.
   Future<List<int>?> stickerBytes(String id, {bool thumb = false}) async {
+    final own = orgStickerId(id);
+    if (own != null) return _authedBytes('/api/v1/stickers/$own');
     final path = stickerPath(id, thumb: thumb);
     if (path == null) return null;
     try {

@@ -89,6 +89,8 @@ if (-not (Test-Path $envFile)) {
         "SCP_LIVEKIT_URL=wss://$meet",
         'SCP_LIVEKIT_KEY=scptalk',
         "SCP_LIVEKIT_SECRET=$lkSecret",
+        '# GIF search in chat: put a GIPHY API key here (developers.giphy.com), then run restart.ps1.',
+        '# SCP_GIPHY_KEY=',
         ''
     ) | Set-Content $envFile -Encoding utf8
     @(

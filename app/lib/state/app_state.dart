@@ -26,6 +26,7 @@ class AppState extends ChangeNotifier {
     // Profile pictures load through whichever API is signed in at the time.
     AvatarPhotos.fetch = (userId) => api.avatarBytes(userId);
     Stickers.source = () => api;
+    Stickers.orgOf = () => org?.id;
   }
 
   static const defaultServer = String.fromEnvironment('SCP_SERVER', defaultValue: '');
