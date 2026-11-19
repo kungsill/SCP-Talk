@@ -530,6 +530,8 @@ export interface Conversation {
   secret: boolean;
   retentionSeconds: number;
   bot?: import('./bots').ChatBot;
+  /** A private room with น้องชมพู (the AI assistant). */
+  assistant?: boolean;
 }
 
 /** Duty (from clocking in) or app presence of a person. */

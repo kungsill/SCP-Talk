@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BellOff, Bot, Lock, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
+import { BellOff, Bot, Lock, MessagesSquare, Search, Sparkles, SquarePen, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, chat, errorMessage, type Conversation, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
@@ -8,6 +8,7 @@ import { listTime } from '../lib/chatview';
 import { Avatar } from './Avatar';
 import { ConversationView, preview } from './Conversation';
 import { useOrg } from './Layout';
+import { assistant, type AssistantInfo } from '../lib/assistant';
 
 /** Chats: conversation list (with message search) and the open conversation. */
 export function ChatsPage() {
@@ -57,6 +58,7 @@ export function ChatsPage() {
             <SquarePen size={20} aria-hidden />
           </button>
         </div>
+        <AssistantEntry />
         <form className="chat-list-head" onSubmit={searchMessages}>
           <label className="search">
             <Search size={17} aria-hidden />
@@ -265,5 +267,44 @@ function NewChat({ onClose, onCreated }: { onClose: () => void; onCreated: () =>
         </button>
       </div>
     </form>
+  );
+}
+
+/** "Talk to น้องชมพู": opens (or creates) the member's private room with the assistant. */
+function AssistantEntry() {
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const [info, setInfo] = useState<AssistantInfo | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!org) return;
+    let live = true;
+    void assistant.info(org.id).then((i) => live && setInfo(i)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [org]);
+  if (!org || !info?.enabled) return null;
+  return (
+    <button
+      type="button"
+      className="ai-entry"
+      onClick={async () => {
+        try {
+          const id = info.conversationId ?? (await assistant.open(org.id)).conversationId;
+          navigate('/chats/' + id);
+        } catch (e) {
+          setError(errorMessage(e));
+        }
+      }}
+    >
+      <span className="ai-avatar small" aria-hidden>
+        <Sparkles size={18} />
+      </span>
+      <span className="grow">
+        <strong>คุยกับ{info.name}</strong>
+        <span className="muted small">{error || 'ผู้ช่วย AI · ถามระเบียบ IT แบบฟอร์ม ประกาศ'}</span>
+      </span>
+    </button>
   );
 }

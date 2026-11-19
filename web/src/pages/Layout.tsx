@@ -21,6 +21,7 @@ import {
   Users,
   Video,
   type LucideIcon,
+  Sparkles,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, chat, errorMessage, logout, type Message, type Org } from '../lib/api';
@@ -82,6 +83,7 @@ function SideNav({ superadmin, admin }: { superadmin: boolean; admin: boolean })
   if (admin) manage.push({ to: '/stats', label: 'สถิติการใช้งาน', icon: BarChart3 });
   if (admin) manage.push({ to: '/notify/admin', label: 'SCP Notify', icon: BellRing });
   if (admin) manage.push({ to: '/bots/admin', label: 'บอตแชต', icon: Bot });
+  if (admin) manage.push({ to: '/assistant/admin', label: 'น้องชมพู (AI)', icon: Sparkles });
   if (superadmin) manage.push({ to: '/admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck });
   const approvals = useApprovalsEnabled();
   return (

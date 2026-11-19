@@ -65,6 +65,7 @@ type convDTO struct {
 	Secret           bool         `json:"secret"`
 	RetentionSeconds int          `json:"retentionSeconds"`
 	Bot              *botDTO      `json:"bot,omitempty"`
+	Assistant        bool         `json:"assistant,omitempty"` // a private room with น้องชมพู
 }
 
 type convMember struct {
@@ -227,6 +228,7 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 	if err != nil {
 		return nil, err
 	}
+	c.Assistant = s.isAssistantRoom(ctx, q, convID)
 	return c, nil
 }
 
@@ -1042,6 +1044,9 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	s.publishSenderRead(ctx, members, convID, me)
 	s.pushMessage(ctx, msg, members)
 	s.notifyMentions(ctx, msg, members, secret)
+	if !secret {
+		s.assistantAfterMessage(ctx, msg, convID, me) // น้องชมพู answers in the background
+	}
 	writeJSON(w, 201, msg)
 	return nil
 }

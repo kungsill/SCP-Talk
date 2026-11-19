@@ -108,8 +108,16 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	replace := r.URL.Query().Get("replace")
 	forAnnouncement := r.URL.Query().Get("announcementOrg") // a file to attach to an announcement
 	forSpace := r.URL.Query().Get("wikiSpace")              // a file to keep in a knowledge-base space
+	forKB := r.URL.Query().Get("assistantKb")               // a document for น้องชมพู's knowledge base (admins)
 	ctx := r.Context()
 	switch {
+	case forKB != "":
+		if convID != "" || orgID != "" || replace != "" || forAnnouncement != "" || forSpace != "" {
+			return badRequest("เอกสารคลังความรู้อัปโหลดแยกจากแชตและไฟล์องค์กร")
+		}
+		if _, err := s.requireOrg(r, forKB, "admin"); err != nil {
+			return err
+		}
 	case forSpace != "":
 		if convID != "" || orgID != "" || replace != "" || forAnnouncement != "" {
 			return badRequest("ไฟล์คลังความรู้อัปโหลดแยกจากแชตและไฟล์องค์กร")
@@ -331,7 +339,7 @@ func (s *Server) authorizeFile(r *http.Request) (*storedFile, error) {
 	}
 	if f.Uploader != userID(r) {
 		if !f.ConvID.Valid {
-			if s.canSeeAnnouncementFile(ctx, f.ID, userID(r)) || s.canSeeSpaceFile(ctx, f.ID, userID(r)) {
+			if s.canSeeAnnouncementFile(ctx, f.ID, userID(r)) || s.canSeeSpaceFile(ctx, f.ID, userID(r)) || s.canSeeKBFile(ctx, f.ID, userID(r)) {
 				return f, nil
 			}
 			return nil, errNotFound

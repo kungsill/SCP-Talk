@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"scptalk/server/internal/ai"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,8 @@ type Server struct {
 	vapid      *vapidKeys      // Web Push key pair (browser notifications)
 	gifs       giphyCache      // GIPHY search results and their media URLs
 	editing    editingRegistry // who has a Drive file open in SCP Office online
+	aiSem      chan struct{}   // น้องชมพู: answers worked on at the same time
+	aiCall     ai.Caller       // tests replace the AI call; nil: ai.Call
 }
 
 func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hub, log *slog.Logger) *Server {
@@ -49,6 +52,7 @@ func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hu
 		Signer:     auth.NewSigner(cfg.JWTSecret, cfg.AccessTTL),
 		limiter:    newRateLimiter(time.Minute),
 		msgLimiter: newRateLimiter(time.Minute),
+		aiSem:      make(chan struct{}, 2),
 	}
 	s.initPush()
 	s.initWebPush()
@@ -623,6 +627,22 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/wiki/spaces/{sid}", s.updateSpace)
 		private("DELETE /api/v1/wiki/spaces/{sid}", s.deleteSpace)
 		private("POST /api/v1/wiki/spaces/{sid}/files", s.addSpaceFiles)
+		private("GET /api/v1/assistant", s.getAssistant)
+		private("POST /api/v1/assistant/enable", s.enableAssistant)
+		private("PUT /api/v1/assistant/settings", s.updateAssistant)
+		private("POST /api/v1/assistant/open", s.openAssistant)
+		private("PUT /api/v1/assistant/mode", s.setAssistantMode)
+		private("GET /api/v1/assistant/providers", s.listProviders)
+		private("POST /api/v1/assistant/providers", s.createProvider)
+		private("PUT /api/v1/assistant/providers/{pid}", s.updateProvider)
+		private("DELETE /api/v1/assistant/providers/{pid}", s.deleteProvider)
+		private("POST /api/v1/assistant/providers/{pid}/test", s.testProvider)
+		private("GET /api/v1/assistant/stats", s.assistantStats)
+		private("GET /api/v1/assistant/kb", s.listKB)
+		private("POST /api/v1/assistant/kb", s.createKB)
+		private("POST /api/v1/assistant/kb/search", s.searchKBTest)
+		private("PUT /api/v1/assistant/kb/{did}", s.updateKB)
+		private("DELETE /api/v1/assistant/kb/{did}", s.archiveKB)
 		private("GET /api/v1/training/me", s.trainingMe)
 		private("POST /api/v1/training/national-id", s.trainingNationalID)
 		private("POST /api/v1/training/upload", s.trainingUpload)

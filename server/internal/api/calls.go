@@ -159,7 +159,7 @@ func (s *Server) startCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	if bot, err := s.conversationBot(ctx, s.DB, convID); err != nil {
 		return err
-	} else if bot != nil {
+	} else if bot != nil || s.isAssistantRoom(ctx, s.DB, convID) {
 		return badRequest("ไม่สามารถโทรหาบอตได้")
 	}
 	var secret bool

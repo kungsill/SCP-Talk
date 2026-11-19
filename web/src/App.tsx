@@ -21,6 +21,7 @@ import { FormsPage, FormBuilderPage, FormDetailPage } from './pages/FormsPage';
 import { MePage } from './pages/MePage';
 import { NotifyConsentPage, NotifyPage } from './pages/NotifyPage';
 import { NotifyAdminPage } from './pages/NotifyAdminPage';
+import { AssistantAdminPage } from './pages/AssistantAdminPage';
 import { BotsPage } from './pages/BotsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { ForcedPasswordPage } from './pages/ForcedPasswordPage';
@@ -123,6 +124,7 @@ export function App() {
         <Route path="/me" element={<MePage />} />
         <Route path="/notify" element={<NotifyPage />} />
         <Route path="/notify/admin" element={<NotifyAdminPage />} />
+        <Route path="/assistant/admin" element={<AssistantAdminPage />} />
         <Route path="/bots" element={<BotsPage />} />
         <Route path="/bots/admin" element={<BotsPage manage />} />
         <Route path="/notify/connect/:code" element={<NotifyConsentPage />} />

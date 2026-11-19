@@ -12,6 +12,7 @@ import { isPhoto, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoVie
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
+import { assistant, modeNames, type AssistantInfo, type AssistantMode } from '../lib/assistant';
 import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';
 import { insertEmoji, myReaction, reactionChips, type StickerCatalog } from '../lib/chatfun';
@@ -260,10 +261,13 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             {conv?.secret && <Lock size={14} aria-label="เข้ารหัส" className="inline-icon" />}
             {conv?.name ?? '…'}
             {conv?.bot && <span className="bot-badge">BOT</span>}
+            {conv?.assistant && <span className="bot-badge ai">AI</span>}
           </h2>
           {conv && (
             <span className="muted small">
-              {conv.bot ? (conv.bot.enabled ? 'บอตขององค์กร · ตอบด้วยเมนูและคำสั่ง' : 'บอตหยุดให้บริการ') : isGroup ? (
+              {conv.assistant ? (
+                'ผู้ช่วย AI · ตอบจากคลังความรู้ตามสิทธิ์ของคุณ พร้อมแหล่งข้อมูล'
+              ) : conv.bot ? (conv.bot.enabled ? 'บอตขององค์กร · ตอบด้วยเมนูและคำสั่ง' : 'บอตหยุดให้บริการ') : isGroup ? (
                 <>
                   สมาชิก {conv.memberCount} คน{onDuty > 0 && <span className="duty-count"> · 🟢 ปฏิบัติงาน {onDuty} คน</span>}
                 </>
@@ -275,7 +279,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             </span>
           )}
         </div>
-        {conv && !conv.secret && !conv.bot && (
+        {conv?.assistant && org && <AssistantModeSelect orgId={org.id} />}
+        {conv && !conv.secret && !conv.bot && !conv.assistant && (
           <>
             <button className="icon-btn" onClick={() => startCall('audio')} aria-label="โทรเสียง" title="โทรเสียง">
               <Phone size={20} aria-hidden />
@@ -1682,5 +1687,31 @@ function AnnounceDialog({ onSend, onClose }: { onSend: (body: string) => Promise
         </div>
       </form>
     </div>
+  );
+}
+
+/** In the room with น้องชมพู: Auto / Local only / Dual AI (if allowed). */
+function AssistantModeSelect({ orgId }: { orgId: string }) {
+  const [info, setInfo] = useState<AssistantInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    void assistant.info(orgId).then((i) => live && setInfo(i)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [orgId]);
+  if (!info) return null;
+  const modes = (['auto', 'local_only', 'dual'] as AssistantMode[]).filter((m) => m !== 'dual' || info.canDual);
+  return (
+    <label className="ai-mode" title="วิธีที่น้องชมพูเลือกใช้ AI">
+      <span className="sr-only">โหมด AI</span>
+      <select aria-label="โหมด AI" value={info.mode} onChange={(e) => void assistant.setMode(orgId, e.target.value as AssistantMode).then(setInfo).catch(() => undefined)}>
+        {modes.map((m) => (
+          <option key={m} value={m}>
+            {modeNames[m]}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
