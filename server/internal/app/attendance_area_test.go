@@ -121,6 +121,12 @@ func TestClockOutOutsideWithReason(t *testing.T) {
 
 	// Clocking in outside: only with a reason, too.
 	clockAt(t, b, org, "in", far, 403)
+	denied := clockAt(t, b, org, "in", map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "community", "outsideReason": "เยี่ยมบ้าน"}, 403)
+	if denied["error"].(map[string]any)["code"] != "outside_not_allowed" {
+		t.Fatal("a reason cannot grant outside permission", denied)
+	}
+	clockAt(t, a, org, "in", far, 403) // Owners do not bypass the allowlist either.
+	settings(t, a, org, map[string]any{"areaMode": "polygon", "areaPolygon": areaSquare(), "areaMarginM": 20, "outsideUserIds": []string{b.id()}}, 200)
 	clockAt(t, b, org, "in", map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "community", "outsideReason": "เยี่ยมบ้านผู้ป่วยตั้งแต่เช้า"}, 200)
 	out := clockAt(t, b, org, "out", far, 403)
 	if out["error"].(map[string]any)["code"] != "outside_reason_required" {
@@ -150,4 +156,33 @@ func TestClockOutOutsideWithReason(t *testing.T) {
 	if last.Kind != "out" || last.OutsideType != "official" || last.OutsideLabel == "" || last.OutsideReason != "ประชุมที่ สสจ." || last.OutsideDistance == nil || *last.OutsideDistance < 2000 {
 		t.Fatal("HRD sees the outside clock-out", last)
 	}
+	settings(t, a, org, map[string]any{"areaMode": "polygon", "areaPolygon": areaSquare(), "areaMarginM": 20, "outsideUserIds": []string{}}, 200)
+	clockAt(t, b, org, "out", good, 403)  // Revocation takes effect on the server immediately.
+	clockAt(t, b, org, "out", at(0), 200) // In-area attendance still works.
+}
+
+func TestOutsideAttendancePermissionSettings(t *testing.T) {
+	e := newEnv(t)
+	b := e.register("Bob", "web")
+	outsider := e.register("OtherOrg", "web")
+	a, org := setupOrg(e, b)
+	base := map[string]any{"allowedNetworks": []string{"192.0.2.0/24"}, "outsideUserIds": []string{b.id()}}
+	settings(t, b, org, base, 403) // A member cannot authorize themselves.
+	settings(t, a, org, map[string]any{"outsideUserIds": []string{outsider.id()}}, 400)
+	settings(t, a, org, map[string]any{"outsideUserIds": []string{b.id(), b.id()}}, 400)
+	settings(t, a, org, base, 200)
+	// Older clients that omit the field must not silently revoke the list.
+	settings(t, a, org, map[string]any{"allowedNetworks": []string{"192.0.2.0/24"}}, 200)
+	var saved struct {
+		OutsideUserIDs []string `json:"outsideUserIds"`
+	}
+	a.call("GET", "/api/v1/orgs/"+org+"/attendance/settings", nil, &saved)
+	if len(saved.OutsideUserIDs) != 1 || saved.OutsideUserIDs[0] != b.id() {
+		t.Fatal("omitting the list changed permissions", saved)
+	}
+	proof := map[string]any{"outsideType": "official", "outsideReason": "ประชุมนอกสถานที่"}
+	clockAt(t, a, org, "in", proof, 403) // Network exceptions use the same permission.
+	clockAt(t, b, org, "in", proof, 200)
+	settings(t, a, org, map[string]any{"allowedNetworks": []string{"192.0.2.0/24"}, "outsideUserIds": []string{}}, 200)
+	clockAt(t, b, org, "out", proof, 403)
 }

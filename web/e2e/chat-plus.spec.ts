@@ -28,7 +28,7 @@ async function signIn(browser: Browser, email: string, next: string, phone = fal
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent(next));
   await page.getByLabel('อีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**' + next.split('?')[0]);
   const later = page.getByRole('button', { name: 'ไว้ทีหลัง' });
@@ -150,7 +150,7 @@ test('admins see usage stats and turn on two-step sign-in', async ({ browser, re
   const p2 = await ctx.newPage();
   await p2.goto('/login');
   await p2.getByLabel('อีเมล').fill(a.email);
-  await p2.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await p2.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await p2.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await expect(p2.getByText(/รหัส.*Authenticator|รหัสยืนยัน/).first()).toBeVisible();
 });

@@ -18,7 +18,7 @@ async function open(browser: Browser, a: Account, size: object = PHONE): Promise
   const page = await (await browser.newContext(size)).newPage();
   await page.goto('/login?next=' + encodeURIComponent('/chats'));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/chats*');
   return page;

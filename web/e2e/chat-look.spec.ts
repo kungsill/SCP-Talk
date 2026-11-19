@@ -28,7 +28,7 @@ test('chat look', async ({ browser, request }) => {
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent('/chats/' + conv.id));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/chats/**');
   await expect(page.getByText('รับทราบครับ')).toBeVisible();
@@ -61,7 +61,7 @@ test('chat look on a phone (dark mode)', async ({ browser, request }) => {
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent('/chats/' + conv.id));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/chats/**');
   await expect(page.locator('.bubble', { hasText: 'รับทราบครับ' })).toBeVisible();
@@ -126,7 +126,7 @@ test('voice notes and videos play inside the chat', async ({ browser, request })
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent('/chats/' + conv.id));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/chats/**');
   // The voice note is a player, not a download link.
@@ -156,7 +156,7 @@ test('pictures and videos are checked before sending, and videos show a thumbnai
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent('/chats/' + conv.id));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/chats/**');
   const later = page.getByRole('button', { name: 'ไว้ทีหลัง' });

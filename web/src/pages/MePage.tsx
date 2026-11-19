@@ -11,6 +11,7 @@ import { PasswordInput, PasswordRules } from './PasswordInput';
 import { TwoStep } from './TwoStep';
 import { isAdmin } from '../lib/workbench';
 import { useOrg } from './Layout';
+import { Link } from 'react-router';
 
 function standalone(): boolean {
   const ios = (navigator as { standalone?: boolean }).standalone === true;
@@ -52,6 +53,7 @@ export function MePage() {
 
   return (
     <div className="me-page">
+      <Link className="card notify-card" to="/notify"><strong>SCP Notify</strong><span className="muted small">การแจ้งเตือนจากเว็บไซต์ · จัดการเว็บไซต์ที่เชื่อมต่อ</span></Link>
       {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onDone={(b) => void savePhoto(b)} />}
       <section className="card me-card">
         <div className={'me-photo' + (photoBusy ? ' busy' : '')}>

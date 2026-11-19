@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Megaphone, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
+import { BarChart3, BellRing, BookOpen, Bot, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Megaphone, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
 
 /** One app on the DingTalk-style workbench — the same list as the Android app (app/lib/ui/workbench_items.dart). */
 export interface WorkbenchItem {
@@ -32,6 +32,8 @@ export function workbenchItems(admin: boolean, superadmin = false): WorkbenchIte
   ];
   if (admin) items.push({ label: 'องค์กร', path: '/org', section: ADMIN, color: '#64748B', icon: Building2 });
   if (admin) items.push({ label: 'สถิติการใช้งาน', path: '/stats', section: ADMIN, color: '#7C3AED', icon: BarChart3 });
+  if (admin) items.push({ label: 'SCP Notify', path: '/notify/admin', section: ADMIN, color: '#C4247A', icon: BellRing });
+  if (admin) items.push({ label: 'บอตแชต', path: '/bots/admin', section: ADMIN, color: '#7C3AED', icon: Bot });
   if (superadmin) items.push({ label: 'ผู้ดูแลระบบ', path: '/admin', section: ADMIN, color: '#DC2626', icon: ShieldCheck });
   return items;
 }

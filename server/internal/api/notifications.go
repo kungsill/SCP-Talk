@@ -47,11 +47,17 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) error
 		before = now() + 1
 	}
 	q := `SELECT id, type, title, body, data, created_at, read_at FROM notifications WHERE user_id = ? AND created_at < ?`
+	args := []any{userID(r), before}
+	if typ := r.URL.Query().Get("type"); typ != "" {
+		q += ` AND type = ?`
+		args = append(args, typ)
+	}
 	if r.URL.Query().Get("unread") == "1" {
 		q += ` AND read_at IS NULL`
 	}
 	q += ` ORDER BY created_at DESC LIMIT ?`
-	rows, err := s.DB.Query(r.Context(), q, userID(r), before, limit)
+	args = append(args, limit)
+	rows, err := s.DB.Query(r.Context(), q, args...)
 	if err != nil {
 		return err
 	}

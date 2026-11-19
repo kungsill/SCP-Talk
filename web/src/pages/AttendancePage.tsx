@@ -23,6 +23,7 @@ import { ClockCamera } from './ClockCamera';
 import { FaceScan } from './FaceScan';
 import { ensureWasmAllowed } from '../lib/face';
 import { useApprovalsEnabled } from '../lib/features';
+import { useSession } from '../lib/session';
 import {
   ApiError,
   attendance,
@@ -129,6 +130,7 @@ export function AttendancePage() {
 }
 
 function Mine({ orgId }: { orgId: string }) {
+  const { user } = useSession();
   const [today, setToday] = useState<DayStatus | null>(null);
   const [settings, setSettings] = useState<AttendanceSettings | null>(null);
   const [month, setMonth] = useState(thisMonth());
@@ -192,10 +194,16 @@ function Mine({ orgId }: { orgId: string }) {
   }, [settings?.faceRequired]);
   const area = settings ? areaStatus(settings, pos) : { kind: 'free' as const };
   const inArea = area.kind === 'free' || area.kind === 'inside';
+  const canOutside = !!user && !!settings?.outsideUserIds?.includes(user.id);
+  const areaBlocked = area.kind === 'outside' && !canOutside;
 
   // Clocking outside the area: the reason (picked + written) comes first.
   const outside = useRef<OutsideReason | undefined>(undefined);
   function clock(kind: 'in' | 'out') {
+    if (areaBlocked) {
+      setError('คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่ กรุณาติดต่อผู้ดูแลระบบ');
+      return;
+    }
     if (mode !== 'none' && area.kind === 'outside' && !outside.current) {
       setAskOutside(kind);
       return;
@@ -328,7 +336,7 @@ function Mine({ orgId }: { orgId: string }) {
               {area.kind === 'outside' && `📍 ยังไม่ถึงพื้นที่ลงเวลา อีกประมาณ ${Math.max(1, Math.round(area.distanceM ?? 0)).toLocaleString('th-TH')} ม.`}
               {area.kind === 'waiting' && (geoError || 'กำลังหาตำแหน่ง GPS…')}
             </div>
-            {area.kind === 'outside' && (canIn || (canOut && !today?.out)) && <p className="muted small">ลงเวลานอกพื้นที่ได้ โดยเลือกเหตุผลและระบุรายละเอียด</p>}
+            {area.kind === 'outside' && (canIn || (canOut && !today?.out)) && <p className="muted small">{canOutside ? 'คุณได้รับสิทธิ์ลงเวลานอกพื้นที่ ต้องเลือกเหตุผลและระบุรายละเอียด' : 'คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่ กรุณาเข้าพื้นที่ลงเวลาหรือติดต่อผู้ดูแลระบบ'}</p>}
             <AreaMap
               className="small"
               mode={mode}
@@ -347,13 +355,13 @@ function Mine({ orgId }: { orgId: string }) {
               วันนี้ลา{today.leave ? ` (${today.leave})` : ''}
             </div>
           ) : canIn ? (
-            <button className={'clock-btn in' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting'} onClick={() => clock('in')} aria-label="ลงเวลาเข้างาน">
+            <button className={'clock-btn in' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('in')} aria-label="ลงเวลาเข้างาน">
               <LogIn size={30} aria-hidden />
               <strong>เข้างาน</strong>
               <span>{clockText.slice(0, 5)}</span>
             </button>
           ) : canOut && !today?.out ? (
-            <button className={'clock-btn out' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting'} onClick={() => clock('out')} aria-label="ลงเวลาออกงาน">
+            <button className={'clock-btn out' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')} aria-label="ลงเวลาออกงาน">
               <LogOut size={30} aria-hidden />
               <strong>ออกงาน</strong>
               <span>{clockText.slice(0, 5)}</span>
@@ -362,7 +370,7 @@ function Mine({ orgId }: { orgId: string }) {
             <div className="clock-done">
               <CheckCircle2 size={34} aria-hidden />
               ลงเวลาครบแล้ว
-              <button className="btn ghost small" disabled={busy || area.kind === 'waiting'} onClick={() => clock('out')}>
+              <button className="btn ghost small" disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')}>
                 ลงเวลาออกงานใหม่
               </button>
             </div>

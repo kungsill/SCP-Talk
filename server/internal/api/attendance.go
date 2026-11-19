@@ -49,6 +49,9 @@ type attendanceSettings struct {
 	// Holidays are days off for everyone (not absent, not late). Left out of a
 	// save (nil), the stored list stays as it is.
 	Holidays []holiday `json:"holidays"`
+	// Explicit exceptions to area/network restrictions. Omitted on save keeps
+	// the list unchanged for older clients; an empty list revokes everyone.
+	OutsideUserIDs []string `json:"outsideUserIds"`
 }
 
 type holiday struct {
@@ -93,13 +96,18 @@ func (st *attendanceSettings) polygon() []geo.Point {
 }
 
 func (s *Server) loadAttendanceSettings(ctx context.Context, q db.Querier, orgID string) (*attendanceSettings, error) {
-	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20, FaceThreshold: 80}
-	var days, nets, poly string
+	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20, FaceThreshold: 80, OutsideUserIDs: []string{}}
+	var days, nets, poly, outsideIDs string
 	var lat, lng sql.NullFloat64
-	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold FROM attendance_settings WHERE org_id = ?`, orgID).
-		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM, &st.PhotoRequired, &st.FaceRequired, &st.FaceThreshold)
+	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids FROM attendance_settings WHERE org_id = ?`, orgID).
+		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM, &st.PhotoRequired, &st.FaceRequired, &st.FaceThreshold, &outsideIDs)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
+	}
+	if outsideIDs != "" {
+		if err := json.Unmarshal([]byte(outsideIDs), &st.OutsideUserIDs); err != nil {
+			return nil, err
+		}
 	}
 	if st.Holidays, err = s.loadHolidays(ctx, q, orgID); err != nil {
 		return nil, err
@@ -242,13 +250,39 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 	}
 	polyJSON, _ := json.Marshal(in.AreaPolygon)
 	ctx := r.Context()
-	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	if in.OutsideUserIDs == nil {
+		previous, err := s.loadAttendanceSettings(ctx, s.DB, orgID)
+		if err != nil {
+			return err
+		}
+		in.OutsideUserIDs = previous.OutsideUserIDs
+	} else {
+		if len(in.OutsideUserIDs) > 10000 {
+			return badRequest("รายชื่อผู้มีสิทธิ์ลงเวลานอกพื้นที่มากเกินไป")
+		}
+		seen := map[string]bool{}
+		for _, uid := range in.OutsideUserIDs {
+			if seen[uid] {
+				return badRequest("รายชื่อผู้มีสิทธิ์ลงเวลานอกพื้นที่ซ้ำกัน")
+			}
+			seen[uid] = true
+			role, err := orgRole(ctx, s.DB, orgID, uid)
+			if err != nil {
+				return err
+			}
+			if role == "" {
+				return badRequest("เลือกผู้มีสิทธิ์ลงเวลานอกพื้นที่จากสมาชิกปัจจุบันในองค์กรเท่านั้น")
+			}
+		}
+	}
+	outsideJSON, _ := json.Marshal(in.OutsideUserIDs)
+	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (org_id) DO UPDATE SET work_start = excluded.work_start, work_end = excluded.work_end, grace_minutes = excluded.grace_minutes,
 		workdays = excluded.workdays, allowed_networks = excluded.allowed_networks, office_lat = excluded.office_lat, office_lng = excluded.office_lng,
 		office_radius_m = excluded.office_radius_m, area_mode = excluded.area_mode, area_polygon = excluded.area_polygon, area_margin_m = excluded.area_margin_m,
-		photo_required = excluded.photo_required, face_required = excluded.face_required, face_threshold = excluded.face_threshold, updated_at = excluded.updated_at`,
-		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, in.PhotoRequired, in.FaceRequired, in.FaceThreshold, now())
+		photo_required = excluded.photo_required, face_required = excluded.face_required, face_threshold = excluded.face_threshold, outside_user_ids = excluded.outside_user_ids, updated_at = excluded.updated_at`,
+		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, in.PhotoRequired, in.FaceRequired, in.FaceThreshold, string(outsideJSON), now())
 	if err != nil {
 		return err
 	}
@@ -475,8 +509,8 @@ func (s *Server) clockAllowed(r *http.Request, orgID string, in clockInput, st *
 	}
 	ctx, me := r.Context(), userID(r)
 	ip := s.clientIP(r)
-	// Clocking in or out may happen outside the area (or off the work network)
-	// when the person picks why and writes the reason; HRD sees it.
+	// Only members explicitly selected by an admin may clock outside the area
+	// or off the work network. They must still supply a reason and proof.
 	outside, outsideWhy, distance := false, "", -1.0
 	away := func(d float64, msg string) error {
 		outside, outsideWhy, distance = true, msg, d
@@ -519,6 +553,16 @@ func (s *Server) clockAllowed(r *http.Request, orgID string, in clockInput, st *
 		}
 	}
 	if outside {
+		allowed := false
+		for _, uid := range st.OutsideUserIDs {
+			if uid == me {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return "", "", errf(403, "outside_not_allowed", outsideWhy+" — คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่ กรุณาติดต่อผู้ดูแลระบบ")
+		}
 		reason := strings.TrimSpace(in.OutsideReason)
 		if _, ok := outsideTypes[in.OutsideType]; !ok || reason == "" {
 			return "", "", errf(403, "outside_reason_required", outsideWhy+" — เลือกเหตุผลและระบุรายละเอียดเพื่อลงเวลานอกพื้นที่")

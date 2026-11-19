@@ -17,7 +17,7 @@ async function signIn(browser: Browser, email: string, next: string) {
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent(next));
   await page.getByLabel('อีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL((u) => u.pathname === next.split('?')[0]);
   return page;

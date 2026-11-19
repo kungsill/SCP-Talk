@@ -21,7 +21,7 @@ test('organization: departments, edit a member, filter, remove', async ({ browse
   page.on('dialog', (d) => d.accept());
   await page.goto('/login?next=/org');
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(hrd.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/org');
 

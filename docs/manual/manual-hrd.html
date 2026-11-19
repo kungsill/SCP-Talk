@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือสำหรับงาน HRD และผู้ดูแล</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  :root { --pink: #c4247a; --pink-soft: #fbe7f1; --ink: #1d1b22; --muted: #5f5b66; --line: #e4e1e8; --blue-soft: #e8f0fe; --amber-soft: #fff4dc; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: 'Sarabun', 'Leelawadee UI', Tahoma, sans-serif; font-size: 11.5pt; line-height: 1.75; color: var(--ink); background: #fff; }
+  h1, h2, h3 { line-height: 1.45; margin: 0; break-after: avoid; }
+  section.keep { break-inside: avoid; }
+  p { margin: 0 0 2.2mm; }
+  ol, ul { margin: 0 0 2.2mm; padding-left: 6mm; }
+  li { margin-bottom: 1.2mm; }
+  b, strong { font-weight: 700; }
+  .k { display: inline-block; padding: 0 1.8mm; border: 1px solid var(--line); border-radius: 1.6mm; background: #f6f4f8; font-weight: 600; white-space: nowrap; }
+
+  /* Cover */
+  .cover { height: 262mm; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 6mm; break-after: page; position: relative; }
+  .cover .band { position: absolute; inset: 0 0 auto 0; height: 9mm; background: linear-gradient(90deg, #e2408f, #39b6e6 55%, #6fcf5a); border-radius: 2mm; }
+  .cover .org { color: var(--pink); font-weight: 700; font-size: 15pt; margin-bottom: 4mm; }
+  .cover h1 { font-size: 34pt; margin-bottom: 3mm; }
+  .cover .sub { font-size: 14pt; color: var(--muted); margin-bottom: 10mm; }
+  .cover .meta { border-left: 1.4mm solid var(--pink); padding: 1mm 0 1mm 5mm; font-size: 11.5pt; }
+  .cover .meta div { margin-bottom: 1mm; }
+  .cover .who { margin-top: 14mm; display: flex; gap: 6mm; }
+  .cover .who div { border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 5mm; width: 78mm; }
+  .cover .who b { color: var(--pink); display: block; font-size: 12.5pt; }
+
+  /* Contents */
+  .toc { break-after: page; }
+  .toc h2 { font-size: 20pt; margin-bottom: 6mm; }
+  .toc h3 { font-size: 12.5pt; color: var(--pink); margin: 5mm 0 2mm; }
+  .toc ol { list-style: none; padding: 0; columns: 1; }
+  .toc li { display: flex; gap: 3mm; border-bottom: 1px dotted var(--line); padding: 1.2mm 0; margin: 0; }
+  .toc li span { color: var(--muted); width: 8mm; }
+  .nav-box { margin-top: 8mm; display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  .nav-box div { background: #f8f6fa; border-radius: 3mm; padding: 4mm 5mm; font-size: 10.5pt; }
+  .nav-box b { display: block; margin-bottom: 1mm; }
+
+  /* Parts and sections */
+  .part { break-before: page; background: var(--pink); color: #fff; border-radius: 3mm; padding: 6mm 7mm; margin-bottom: 7mm; }
+  .part small { display: block; opacity: .85; font-size: 10.5pt; }
+  .part h2 { font-size: 20pt; }
+  section { margin-bottom: 7mm; }
+  section.new { break-before: page; padding-top: 2.5mm; }
+  .toc, section.new > h2:first-child { padding-top: 1mm; }
+  section > h2 { font-size: 15.5pt; display: flex; align-items: baseline; gap: 3mm; padding-bottom: 2mm; border-bottom: 2px solid var(--pink-soft); margin-bottom: 4mm; }
+  section > h2 .n { color: #fff; background: var(--pink); border-radius: 50%; min-width: 9mm; height: 9mm; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5pt; }
+  h3 { font-size: 12.5pt; margin: 3mm 0 1.6mm; color: var(--ink); }
+
+  .row { display: flex; gap: 7mm; align-items: flex-start; break-inside: avoid; margin-bottom: 5mm; }
+  .row .text { flex: 1; min-width: 0; }
+  figure { margin: 0; break-inside: avoid; }
+  figure img { display: block; width: 100%; border: 1px solid #d9d5de; border-radius: 3mm; }
+  figcaption { font-size: 9.5pt; color: var(--muted); text-align: center; margin-top: 1.4mm; }
+  .phone { width: 56mm; flex: none; }
+  .phone.sm { width: 48mm; }
+  .pair { display: flex; gap: 6mm; justify-content: center; break-inside: avoid; margin-bottom: 5mm; }
+  .pair .phone { width: 52mm; }
+  .pair.sm .phone { width: 44mm; }
+  .wide.narrow img { width: 80%; margin: 0 auto; }
+  .toc + * { padding-top: 2.5mm; }
+  .wide { break-inside: avoid; margin-bottom: 5mm; }
+  .wide img { border-radius: 2mm; }
+  .tall { width: 92mm; flex: none; }
+  .crop { overflow: hidden; border: 1px solid #d9d5de; border-radius: 3mm; }
+  .crop img { border: 0; border-radius: 0; }
+
+  .tip, .warn, .note { border-radius: 2.6mm; padding: 2.6mm 4mm; margin: 2mm 0 3mm; font-size: 10.5pt; break-inside: avoid; }
+  .tip { background: var(--blue-soft); }
+  .warn { background: var(--amber-soft); }
+  .note { background: #f6f4f8; }
+  .tip::before { content: 'เคล็ดลับ  '; font-weight: 700; color: #1a56c4; }
+  .warn::before { content: 'ข้อควรระวัง  '; font-weight: 700; color: #a15c00; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; margin-bottom: 3mm; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 1.8mm 2.6mm; text-align: left; vertical-align: top; }
+  th { background: #f6f4f8; font-weight: 600; }
+  .faq dt { font-weight: 700; margin-top: 3mm; }
+  .faq dd { margin: 1mm 0 0 0; }
+  .faq div { break-inside: avoid; }
+
+  @media screen { body { max-width: 182mm; margin: 10mm auto; } .cover { height: auto; min-height: 240mm; } }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="band"></div>
+  <div class="org">โรงพยาบาลสีชมพู</div>
+  <h1>คู่มือสำหรับงาน HRD และผู้ดูแล</h1>
+  <div class="sub">SCP Talk · สมาชิก · ลงเวลา · ประกาศ · สถิติ · การประชุม · คลังความรู้</div>
+  <div class="meta">
+    <div><b>เข้าใช้งาน:</b> https://talk.kpsnana.com (มือถือหรือคอมพิวเตอร์)</div>
+    <div><b>ฉบับ:</b> 19 พฤศจิกายน 2569</div>
+    <div><b>คู่มือเจ้าหน้าที่ทั่วไป:</b> คลังความรู้ › คู่มือการใช้งาน SCP Talk</div>
+    <div><b>ติดปัญหา:</b> ติดต่องาน HRD หรือผู้ดูแลระบบของโรงพยาบาล</div>
+  </div>
+  <div class="who"><div style="width:auto"><b>คู่มือนี้ครอบคลุม</b>จัดการสมาชิกและ BACKoffice ID รายงานลงเวลา ตั้งค่าเวลาทำงาน วันหยุด พื้นที่ลงเวลา สร้างประกาศ สถิติ ลิงก์ประชุมสำหรับแขก และการกำหนดสิทธิ์คลังความรู้</div></div>
+</div>
+
+<div class="toc">
+  <h2>สารบัญ</h2>
+  <ol>
+    <li><span>1</span>สมาชิกองค์กร และ BACKoffice ID</li>
+    <li><span>2</span>รายงานลงเวลาและบันทึกรายวัน</li>
+    <li><span>3</span>ตั้งค่าการลงเวลา</li>
+    <li><span>4</span>สร้างประกาศ แนบไฟล์และลิงก์</li>
+    <li><span>5</span>สถิติการใช้งาน</li>
+    <li><span>6</span>ลิงก์ประชุมสำหรับแขก (คนนอกโรงพยาบาล)</li>
+    <li><span>7</span>คลังความรู้: กำหนดว่าใครดูคู่มืออะไร</li>
+    <li><span>8</span>อบรมออนไลน์: ภาพรวมองค์กร</li>
+  </ol>
+  <div class="nav-box">
+    <div><b>บนมือถือ</b>เมนูอยู่แถบล่าง 5 ปุ่ม: <span class="k">แชต</span> <span class="k">เอกสาร</span> <span class="k">พื้นที่ทำงาน</span> <span class="k">รายชื่อ</span> <span class="k">ฉัน</span><br>ลงเวลา ประกาศ การประชุม อยู่ใน <span class="k">พื้นที่ทำงาน</span> · คลังความรู้อยู่ใน <span class="k">เอกสาร</span></div>
+    <div><b>บนคอมพิวเตอร์</b>เมนูอยู่ด้านซ้าย แบ่งเป็น สื่อสาร · งานสำนักงาน · เอกสารและความรู้ · จัดการ<br>เมนู "จัดการ" จะเห็นเฉพาะผู้ที่มีสิทธิ์</div>
+  </div>
+  <p class="note" style="margin-top:6mm">ชื่อบุคคลและข้อมูลในภาพประกอบทั้งหมดเป็นข้อมูลตัวอย่าง หน้าจอจริงอาจต่างเล็กน้อยตามขนาดจอและสิทธิ์ของแต่ละคน</p>
+</div>
+
+<p class="note">ส่วนนี้ใช้บนคอมพิวเตอร์สะดวกที่สุด เมนูอยู่ด้านซ้าย หมวด <b>จัดการ</b> (องค์กร · สถิติการใช้งาน) และแท็บของหน้า <b>ลงเวลา</b> (รายงาน · บันทึกรายวัน · ใบหน้า · ตั้งค่า) จะเห็นเฉพาะผู้ที่มีสิทธิ์</p>
+
+<section>
+  <h2><span class="n">1</span>สมาชิกองค์กร และ BACKoffice ID</h2>
+  <figure class="wide"><img src="img/31-org-members.jpg" alt=""><figcaption>องค์กร › สมาชิก</figcaption></figure>
+  <ul>
+    <li>ไปที่ <span class="k">องค์กร</span> แท็บ <span class="k">สมาชิก</span> ค้นหาด้วยชื่อ ตำแหน่ง หรือเลข BACKoffice และกรองตามหน่วยงานได้</li>
+    <li>แท็บอื่น: <b>หน่วยงาน</b> (โครงสร้างหน่วยงาน) และเมนูนำเข้ารายชื่อบุคลากร</li>
+  </ul>
+</section>
+<section class="new">
+  <figure class="wide"><img src="img/32-member-edit.jpg" alt=""><figcaption>แก้ไขข้อมูลสมาชิก</figcaption></figure>
+  <p>กดไอคอนดินสอ ✎ ท้ายชื่อเพื่อแก้ไข:</p>
+  <table>
+    <tr><th style="width:42mm">ช่อง</th><th>ความหมาย</th></tr>
+    <tr><td>BACKoffice ID</td><td>เลขเดียวกับในเครื่องสแกนนิ้วและระบบ BACKoffice ใช้ส่งเวลาลงงานไป BACKoffice ถ้าไม่ใส่ เวลาของคนนี้จะไม่ถูกส่ง</td></tr>
+    <tr><td>ตำแหน่ง</td><td>แสดงใต้ชื่อในแชตและรายชื่อ</td></tr>
+    <tr><td>หน่วยงาน</td><td>กำหนดว่าอยู่กลุ่มแชตหน่วยงานไหน (เปลี่ยนหน่วยงานแล้วระบบย้ายกลุ่มให้อัตโนมัติ) และรับประกาศเฉพาะหน่วยงาน</td></tr>
+    <tr><td>บทบาท</td><td>สมาชิก / ผู้ดูแล ผู้ดูแลเข้าเมนูจัดการ รายงานลงเวลา และสร้างประกาศได้</td></tr>
+  </table>
+  <p><b>รีเซ็ตรหัสผ่าน</b> (ไอคอนกุญแจท้ายชื่อ) เมื่อพนักงานลืมรหัสผ่าน: รหัสกลับเป็นรหัสผ่านเริ่มต้น เขาจะถูกออกจากระบบทุกเครื่อง และต้องตั้งรหัสใหม่ภายใน 14 วัน</p>
+  <p><span class="k">นำออกจากองค์กร</span> ใช้เมื่อพนักงานลาออกหรือย้าย บัญชีจะเข้าใช้งานองค์กรนี้ไม่ได้อีก</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">2</span>รายงานลงเวลาและบันทึกรายวัน</h2>
+  <figure class="wide"><img src="img/33-att-report.jpg" alt=""><figcaption>ลงเวลา › รายงาน</figcaption></figure>
+  <p><b>แท็บรายงาน</b>: เลือกเดือนและปี เห็นสรุปทั้งองค์กร (มาทำงาน สาย ขาด ลา) และตารางรายคน ค้นหาชื่อได้ กด <span class="k">ดาวน์โหลด CSV</span> เพื่อเปิดใน Excel</p>
+  <figure class="wide"><img src="img/34-att-log.jpg" alt=""><figcaption>ลงเวลา › บันทึกรายวัน</figcaption></figure>
+  <p><b>แท็บบันทึกรายวัน</b>: เลือกวันที่ เห็นทุกครั้งที่มีคนลงเวลา พร้อมเวลา สถานะ และรูปถ่ายยืนยัน ใช้ตรวจสอบก่อนส่งข้อมูลไป BACKoffice</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">3</span>ตั้งค่าการลงเวลา</h2>
+  <div class="row">
+    <figure class="tall"><div class="crop" style="aspect-ratio: 1366 / 860"><img src="img/35-att-settings.jpg" alt=""></div><figcaption>ตั้งค่าเวลาทำงานและวันหยุด</figcaption></figure>
+    <div class="text">
+      <h3>เวลาทำงาน</h3>
+      <p>ตั้งเวลาเข้า เวลาออก และ <b>ผ่อนผันก่อนนับว่าสาย</b> (นาที) เลือกวันทำงานโดยแตะวงกลม จ–อา</p>
+      <h3>วันหยุด</h3>
+      <p>กด <span class="k">เลือกวันที่</span> ใส่ชื่อวันหยุด แล้วกด <span class="k">＋ เพิ่ม</span> วันหยุดไม่นับขาดและไม่นับสาย กดถังขยะเพื่อลบ</p>
+      <h3>พื้นที่ลงเวลา</h3>
+      <ul>
+        <li><b>ไม่จำกัด</b>: ลงเวลาได้ทุกที่</li>
+        <li><b>วงกลม</b>: จุดกลาง + รัศมี (เมตร) คลิกบนแผนที่เพื่อย้ายจุดกลาง หรือกด <span class="k">ใช้ตำแหน่งปัจจุบัน</span></li>
+        <li><b>วาดขอบเขต</b>: วาดแนวรั้วบนแผนที่</li>
+      </ul>
+      <h3>ยืนยันตัวตนตอนลงเวลา</h3>
+      <ul>
+        <li><b>ไม่ต้อง</b>: กดปุ่มอย่างเดียว</li>
+        <li><b>ถ่ายรูป</b>: ถ่ายรูปสด HRD ดูรูปเอง</li>
+        <li><b>สแกนใบหน้า</b>: ระบบเทียบใบหน้าให้ (ต้องให้พนักงานลงทะเบียนใบหน้าในแท็บ "ใบหน้า" ก่อน)</li>
+      </ul>
+      <h3>ส่งเวลาเข้า BACKoffice</h3>
+      <p>ส่งเวลาลงงานไประบบ Time Attendance ของ BACKoffice อัตโนมัติ เหมือนเครื่องสแกนนิ้วอีกเครื่อง ฝ่ายไอทีเป็นผู้เชื่อมต่อ ตัวเลขด้านล่างบอกว่าส่งแล้ว รอส่ง หรือส่งไม่สำเร็จกี่รายการ และเตือนว่าพนักงานกี่คนยังไม่มี BACKoffice ID</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">4</span>สร้างประกาศ แนบไฟล์และลิงก์</h2>
+  <figure class="wide"><img src="img/36-ann-new.jpg" alt=""><figcaption>ประกาศ › ประกาศใหม่</figcaption></figure>
+  <ol>
+    <li>ไปที่ <span class="k">ประกาศ</span> กด <span class="k">＋ ประกาศใหม่</span></li>
+    <li>ใส่ <b>หัวข้อ</b> และ <b>รายละเอียด</b> (ลิงก์ที่พิมพ์ในรายละเอียดจะกดได้)</li>
+    <li><b>ส่งถึง</b>: ทุกคนในองค์กร หรือเฉพาะหน่วยงาน (รวมหน่วยงานย่อย)</li>
+    <li><span class="k">แนบไฟล์</span>: Excel, PDF, Word, รูป ฯลฯ</li>
+    <li><span class="k">แนบลิงก์</span>: วางลิงก์ เช่น Google Form ใส่ชื่อที่แสดง แล้วกด <span class="k">＋ เพิ่มลิงก์</span> (ไฟล์และลิงก์ อย่างละไม่เกิน 10)</li>
+    <li>ติ๊ก <b>ต้องกดรับทราบ</b> ถ้าต้องการให้ทุกคนกดยืนยันว่าอ่านแล้ว จากนั้นกด <span class="k">ประกาศ</span></li>
+  </ol>
+  <p>หลังประกาศ จะเห็นจำนวนคนที่รับทราบแล้ว และกด <b>ปักหมุด</b> เพื่อให้ประกาศอยู่บนสุดได้</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">5</span>สถิติการใช้งาน</h2>
+  <figure class="wide"><img src="img/37-stats.jpg" alt=""><figcaption>จัดการ › สถิติการใช้งาน</figcaption></figure>
+  <p>สรุปภาพรวมของระบบ: จำนวนผู้ใช้งานวันนี้ ออนไลน์ตอนนี้ ข้อความ 14 วันล่าสุด กลุ่มที่คุยมากที่สุด จำนวนผู้ที่ยอมรับข้อกำหนดแล้ว และ <b>สถานะระบบ</b> (พื้นที่ดิสก์ การสำรองข้อมูล) ถ้าระบบมีปัญหา ผู้ดูแลจะได้รับแจ้งเตือนในแอปด้วย</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">6</span>ลิงก์ประชุมสำหรับแขก (คนนอกโรงพยาบาล)</h2>
+  <figure class="wide"><img src="img/38-meeting-guest-link.jpg" alt=""><figcaption>หน้าการประชุม › ลิงก์สำหรับแขก (ลิงก์จริงขึ้นต้นด้วย https://talk.kpsnana.com/g/…)</figcaption></figure>
+  <h3>ผู้จัดประชุม</h3>
+  <ol>
+    <li>สร้างการประชุมที่เมนู <span class="k">การประชุม</span> แล้วเปิดหน้าการประชุมนั้น</li>
+    <li>ในกล่อง <b>ลิงก์สำหรับแขก (คนนอกโรงพยาบาล)</b> กด <span class="k">เปิดลิงก์สำหรับแขก</span> แล้วกด <span class="k">คัดลอก</span> หรือ <span class="k">แชร์</span> ส่งทาง LINE หรืออีเมล</li>
+    <li>เมื่อแขกกดเข้ามา จะ <b>รอเข้าห้อง</b> ก่อนเสมอ ผู้จัดกดอนุญาตได้ในห้องประชุม (รายชื่อ › รอเข้าห้อง)</li>
+    <li>ลิงก์หมดอายุเองเมื่อจบการประชุม หรือกด <span class="k">ปิดลิงก์</span> เพื่อยกเลิกทันที</li>
+  </ol>
+  <div class="row">
+    <figure style="width:96mm;flex:none"><img src="img/39-guest-join.jpg" alt="" style="border-radius:2mm"><figcaption>หน้าที่แขกเห็น</figcaption></figure>
+    <div class="text">
+      <h3>แขก</h3>
+      <p>เปิดลิงก์ได้จากเน็ตที่ไหนก็ได้ ไม่ต้องมีบัญชีและไม่ต้องลงแอป</p>
+      <ol>
+        <li>อนุญาตกล้องและไมโครโฟน</li>
+        <li>พิมพ์ชื่อ แล้วกด <b>ขอเข้าร่วม</b></li>
+        <li>รอผู้จัดอนุญาต</li>
+      </ol>
+      <p class="note">แขกเห็นเฉพาะห้องประชุมนั้น ไม่เห็นแชตหรือข้อมูลอื่นของโรงพยาบาล</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">7</span>คลังความรู้: กำหนดว่าใครดูคู่มืออะไร</h2>
+  <figure class="wide narrow"><img src="img/42-wiki-new-space.png" alt=""><figcaption>คลังความรู้ › พื้นที่ใหม่ › เลือกว่าใครดูได้</figcaption></figure>
+  <p>คลังความรู้แบ่งเป็น <b>พื้นที่</b> แต่ละพื้นที่กำหนดได้ว่าใครดูได้ ใส่ได้ทั้ง <b>หน้า</b> (เขียนเนื้อหาในระบบ) และ <b>ไฟล์</b> (PDF, Word, Excel ฯลฯ ไม่เกิน 50 ไฟล์ต่อพื้นที่)</p>
+  <h3>สร้างพื้นที่</h3>
+  <ol>
+    <li>ไปที่ <span class="k">คลังความรู้</span> กด <span class="k">＋ พื้นที่ใหม่</span> ตั้งชื่อ เช่น "คู่มืองานการพยาบาล"</li>
+    <li>เลือก <b>ใครดูพื้นที่นี้ได้</b> (ดูตารางด้านล่าง) ถ้าเลือก "เฉพาะหน่วยงานที่เลือก" ให้ติ๊กหน่วยงาน การติ๊กกลุ่มงานจะรวมหน่วยงานย่อยทั้งหมดด้วย</li>
+    <li>กด <span class="k">สร้างพื้นที่</span></li>
+  </ol>
+  <table>
+    <tr><th style="width:44mm">ตัวเลือก</th><th>ใครเห็น</th><th style="width:46mm">เหมาะกับ</th></tr>
+    <tr><td><b>ทุกคนดูได้</b></td><td>ทุกคนในองค์กรอ่านได้ แก้ไขได้เฉพาะคนที่เพิ่มสิทธิ์</td><td>คู่มือการใช้งาน ระเบียบทั่วไป</td></tr>
+    <tr><td><b>ทุกคนแก้ไขได้</b></td><td>ทุกคนอ่าน เพิ่มหน้า และเพิ่มไฟล์ได้</td><td>เรื่องที่อยากให้ช่วยกันเขียน</td></tr>
+    <tr><td><b>เฉพาะหน่วยงานที่เลือก</b></td><td>คนในหน่วยงานที่ติ๊ก รวมหน่วยงานย่อย</td><td>คู่มือเฉพาะงาน เช่น งานการพยาบาล</td></tr>
+    <tr><td><b>เฉพาะผู้ดูแล</b></td><td>ผู้ดูแลองค์กร ผู้สร้าง และคนที่เพิ่มสิทธิ์รายคน</td><td>คู่มือ HRD ขั้นตอนภายใน</td></tr>
+  </table>
+  <p class="note">ผู้ดูแลองค์กรเห็นและจัดการได้ทุกพื้นที่เสมอ ส่วนหน้าและไฟล์ในพื้นที่ใช้สิทธิ์เดียวกับพื้นที่</p>
+</section>
+<section class="new">
+  <figure class="wide"><img src="img/43-wiki-space-files.png" alt=""><figcaption>พื้นที่ความรู้ › ไฟล์ในพื้นที่</figcaption></figure>
+  <h3>เพิ่มคู่มือ PDF</h3>
+  <p>เปิดพื้นที่ กด <span class="k">เพิ่มไฟล์</span> แล้วเลือกไฟล์ได้หลายไฟล์พร้อมกัน คนที่ดูพื้นที่นี้ได้จะเปิดอ่านได้ทันที กดไอคอนถังขยะเพื่อลบไฟล์</p>
+  <h3>เปลี่ยนสิทธิ์ภายหลัง</h3>
+  <ol>
+    <li>เปิดพื้นที่ กด <span class="k">จัดการพื้นที่</span></li>
+    <li>เปลี่ยนตัวเลือก "ใครดูพื้นที่นี้ได้" หรือหน่วยงานที่ติ๊ก แล้วกด <span class="k">บันทึกชื่อและสิทธิ์การดู</span></li>
+    <li><b>เพิ่มสิทธิ์รายคน</b> (ด้านล่าง) ใช้ให้บางคนเพิ่มได้จากสิทธิ์ข้างบน: <b>ดูได้</b> · <b>แก้ไขได้</b> (เพิ่มหน้าและไฟล์) · <b>จัดการพื้นที่</b> (เปลี่ยนสิทธิ์และลบพื้นที่) แล้วกด <span class="k">บันทึกสิทธิ์</span></li>
+  </ol>
+  <p class="tip">ตัวอย่าง: พื้นที่ "คู่มือการใช้งาน SCP Talk" ตั้งเป็น <b>ทุกคนดูได้</b> ส่วนพื้นที่ "คู่มือสำหรับงาน HRD และผู้ดูแล" ตั้งเป็น <b>เฉพาะผู้ดูแล</b> แล้วเพิ่มสิทธิ์ "ดูได้" ให้เจ้าหน้าที่ HRD ที่ไม่ใช่ผู้ดูแลเป็นรายคน</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">8</span>อบรมออนไลน์: ภาพรวมองค์กร</h2>
+  <p>ผู้ดูแลองค์กรเห็นแท็บ <span class="k">ภาพรวมองค์กร</span> ใน <b>คลังความรู้ › อบรมออนไลน์</b> เพิ่มจากที่เจ้าหน้าที่เห็น</p>
+  <ul>
+    <li>ตัวเลขสรุป: จำนวนกลุ่มงาน บุคลากร คนที่ผ่านครบทุกหลักสูตร และเปอร์เซ็นต์ความสำเร็จเฉลี่ยทั้งองค์กร</li>
+    <li><b>ดูตามกลุ่มงาน</b>: เรียงตามเปอร์เซ็นต์หรือ ก-ฮ ค้นหาชื่อได้ กดกลุ่มงานเพื่อดูรายคน และกดชื่อหลักสูตรเพื่อเปิดไฟล์หลักฐาน</li>
+    <li><b>ดูตามหลักสูตร</b>: ติ๊กหลักสูตรที่ต้องการ (ได้หลายหลักสูตร) ดูว่าใครผ่านครบ ผ่านบางส่วน หรือยังไม่ผ่าน แล้วกด <span class="k">Export Excel</span> เพื่อได้ไฟล์ CSV เปิดใน Excel</li>
+    <li>กด <span class="k">รีเฟรช</span> เพื่อดึงข้อมูลล่าสุดจากระบบอบรม (ปกติระบบจำข้อมูลไว้ 1 นาที)</li>
+  </ul>
+  <p class="note">ข้อมูลทั้งหมดมาจากระบบอบรมเดิมของโรงพยาบาล (Google Sheets) SCP Talk ไม่ได้เก็บสำเนา ถ้าแก้หลักสูตรหรือสิทธิ์ ให้แก้ที่ระบบเดิมเหมือนเดิม</p>
+</section>
+
+
+</body>
+</html>

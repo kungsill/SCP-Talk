@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BellRing,
+  Bot,
   BookOpen,
   Building2,
   CircleCheck,
@@ -79,6 +80,8 @@ const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: Lu
 function SideNav({ superadmin, admin }: { superadmin: boolean; admin: boolean }) {
   const manage = [{ to: '/org', label: 'องค์กร', icon: Building2 }];
   if (admin) manage.push({ to: '/stats', label: 'สถิติการใช้งาน', icon: BarChart3 });
+  if (admin) manage.push({ to: '/notify/admin', label: 'SCP Notify', icon: BellRing });
+  if (admin) manage.push({ to: '/bots/admin', label: 'บอตแชต', icon: Bot });
   if (superadmin) manage.push({ to: '/admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck });
   const approvals = useApprovalsEnabled();
   return (

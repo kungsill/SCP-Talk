@@ -15,7 +15,7 @@ async function open(browser: Browser, email: string, path: string, size: object 
   const page = await (await browser.newContext(size)).newPage();
   await page.goto('/login?next=' + encodeURIComponent(path));
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**' + path);
   return page;

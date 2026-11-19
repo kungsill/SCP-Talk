@@ -18,7 +18,7 @@ async function signIn(browser: Browser, id: string, pw: string, size: object = {
   const page = await (await browser.newContext(size)).newPage();
   await page.goto('/login');
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(id);
-  await page.getByLabel('รหัสผ่าน').fill(pw);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(pw);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   return page;
 }

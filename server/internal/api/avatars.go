@@ -23,8 +23,12 @@ const maxAvatarBytes = 10 << 20
 var avatarTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) error {
+	return s.setAvatarFor(w, r, userID(r), true)
+}
+
+func (s *Server) setAvatarFor(w http.ResponseWriter, r *http.Request, target string, self bool) error {
 	ctx := r.Context()
-	me := userID(r)
+	me := target
 	if !s.limiter.allow("avatar:"+me, 20) {
 		return errf(429, "rate_limited", "เปลี่ยนรูปบ่อยเกินไป")
 	}
@@ -67,7 +71,11 @@ func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.dropAvatarFile(r, old)
-	return s.getMe(w, r)
+	if self {
+		return s.getMe(w, r)
+	}
+	writeJSON(w, 200, map[string]string{"avatarFileId": id})
+	return nil
 }
 
 func (s *Server) deleteAvatar(w http.ResponseWriter, r *http.Request) error {
@@ -102,7 +110,12 @@ func (s *Server) getAvatar(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if shared == 0 {
-			return errNotFound
+			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM chat_bots b JOIN org_members m ON m.org_id=b.org_id AND m.user_id=? AND m.status='active' WHERE b.user_id=?`, me, target).Scan(&shared); err != nil {
+				return err
+			}
+			if shared == 0 {
+				return errNotFound
+			}
 		}
 	}
 	var fid, mime, key sql.NullString

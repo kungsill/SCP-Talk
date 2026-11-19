@@ -255,7 +255,8 @@ func (s *Server) passwordLogin(r *http.Request, in loginInput) (*tokenResp, erro
 	// The identifier is an email or a 13-digit national ID. A national ID is
 	// only ever handled as its HMAC; logs and limits see a short prefix of it.
 	col, ident, shown := "email", normEmail(in.Email), normEmail(in.Email)
-	if digits, ok := auth.NormalizeNationalID(in.Email); ok {
+	digits, byID := auth.NormalizeNationalID(in.Email)
+	if byID {
 		col, ident = "login_key", auth.LoginKey(s.Cfg.NationalIDKey(), digits)
 		shown = "national-id:" + ident[:12]
 	}
@@ -288,6 +289,12 @@ func (s *Server) passwordLogin(r *http.Request, in loginInput) (*tokenResp, erro
 	}
 	if err := s.checkMFA(r, uid, in.Code); err != nil {
 		return nil, err
+	}
+	if byID {
+		// Kept sealed for the online-training records, which are keyed by it.
+		if sealed, err := auth.SealNationalID(s.Cfg.NationalIDKey(), digits); err == nil {
+			_, _ = s.DB.Exec(r.Context(), `UPDATE users SET national_id_enc = ? WHERE id = ? AND national_id_enc IS NULL`, sealed, uid)
+		}
 	}
 	resp, err := s.issueSession(r.Context(), s.DB, r, uid, in.DeviceName, in.Platform)
 	if err != nil {

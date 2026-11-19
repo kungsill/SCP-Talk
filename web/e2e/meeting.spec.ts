@@ -43,7 +43,7 @@ async function signIn(browser: Browser, a: Account, next: string): Promise<Page>
   page.on('pageerror', (e) => console.log(`[${a.name}] pageerror`, e.message));
   await page.goto('/login?next=' + encodeURIComponent(next));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**' + next);
   return page;
@@ -219,7 +219,7 @@ test('schedule through the website, invitee responds, phone-size layout', async 
   const b = await ctx.newPage();
   await b.goto('/login?next=/meetings');
   await b.getByLabel('อีเมล').fill(bob.email);
-  await b.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await b.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await b.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   // The invite waits for Bob's reply, under today's heading.
   const row = b.getByRole('link', { name: new RegExp('ทบทวนเวร ' + tag) });

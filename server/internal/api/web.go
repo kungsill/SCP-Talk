@@ -65,8 +65,13 @@ func (s *Server) webHandler() http.Handler {
 		} else if strings.HasPrefix(p, "/stickers/") && path.Ext(p) == ".webp" {
 			h.Set("Cache-Control", "public, max-age=2592000") // a sticker id never changes its picture
 		}
-		if path.Ext(file) == ".webmanifest" {
+		switch path.Ext(file) {
+		case ".webmanifest":
 			h.Set("Content-Type", "application/manifest+json") // home-screen install
+		case ".mjs":
+			// The PDF reader's worker; Windows may map .mjs to something else, and
+			// browsers refuse a module worker that is not JavaScript.
+			h.Set("Content-Type", "text/javascript; charset=utf-8")
 		}
 		http.ServeFile(w, r, file)
 	})

@@ -119,6 +119,10 @@ func Import(ctx context.Context, d *db.DB, key []byte, orgID, password string, r
 				continue
 			}
 			lk := auth.LoginKey(key, id)
+			sealed, err := auth.SealNationalID(key, id)
+			if err != nil {
+				return err
+			}
 			name := clip(strings.TrimSpace(strings.TrimSpace(r.Prefix)+first+" "+strings.TrimSpace(r.LastName)), 80)
 			title := clip(strings.TrimSpace(r.Position), 80)
 			phone := clip(strings.TrimSpace(r.Phone), 30)
@@ -139,8 +143,8 @@ func Import(ctx context.Context, d *db.DB, key []byte, orgID, password string, r
 			switch {
 			case err == nil:
 				rep.Updated++
-				q := `UPDATE users SET display_name = ?, title = ?, updated_at = ?`
-				args := []any{name, title, nowMs}
+				q := `UPDATE users SET display_name = ?, title = ?, national_id_enc = ?, updated_at = ?`
+				args := []any{name, title, sealed, nowMs}
 				if phone != "" {
 					q += `, phone = ?`
 					args = append(args, phone)
@@ -160,7 +164,7 @@ func Import(ctx context.Context, d *db.DB, key []byte, orgID, password string, r
 					}
 					if e == nil && !existingKey.Valid {
 						// Their own account: attach the ID login, keep their password.
-						if _, err := tx.Exec(ctx, `UPDATE users SET login_key = ?, updated_at = ? WHERE id = ?`, lk, nowMs, uid); err != nil {
+						if _, err := tx.Exec(ctx, `UPDATE users SET login_key = ?, national_id_enc = ?, updated_at = ? WHERE id = ?`, lk, sealed, nowMs, uid); err != nil {
 							return err
 						}
 						linked = true
@@ -174,8 +178,8 @@ func Import(ctx context.Context, d *db.DB, key []byte, orgID, password string, r
 					if email == "" {
 						email = "staff-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12] + "@scp.local"
 					}
-					if _, err := tx.Exec(ctx, `INSERT INTO users (id, email, password_hash, display_name, phone, title, login_key, must_change_password, initial_password_expires_at, managed_org_id, created_at, updated_at)
-						VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)`, uid, email, hash, name, phone, title, lk, expires, orgID, nowMs, nowMs); err != nil {
+					if _, err := tx.Exec(ctx, `INSERT INTO users (id, email, password_hash, display_name, phone, title, login_key, national_id_enc, must_change_password, initial_password_expires_at, managed_org_id, created_at, updated_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)`, uid, email, hash, name, phone, title, lk, sealed, expires, orgID, nowMs, nowMs); err != nil {
 						return err
 					}
 					rep.Created++

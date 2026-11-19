@@ -14,7 +14,7 @@ describe('workbench', () => {
   });
   it('shows the organization tile to admins only', () => {
     const admin = workbenchItems(true);
-    expect(admin.at(-1)).toMatchObject({ label: 'องค์กร', path: '/org', section: 'จัดการ' });
+    expect(admin.find((i) => i.path === '/org')).toMatchObject({ label: 'องค์กร', path: '/org', section: 'จัดการ' });
     expect(workbenchItems(false).some((i) => i.path === '/org')).toBe(false);
   });
   it('shows the system admin tile to superadmins only', () => {

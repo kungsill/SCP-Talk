@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { BookOpen, ChevronLeft, Eye, FilePlus2, FileText, Lock, Plus, Search, Settings2, Users, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Eye, FilePlus2, FileText, GraduationCap, Lock, Plus, Search, Settings2, Users, X, type LucideIcon } from 'lucide-react';
 import { avatarColor, listTime } from '../lib/chatview';
 import { api, errorMessage, type Member } from '../lib/api';
-import { docs, type DocumentInfo, type DocMember, type PageNode, type Space, type Visibility } from '../lib/docs';
+import { docs, type DocumentInfo, type DocMember, type PageNode, type Space, type SpaceFile, type SpaceVisibility, type Visibility } from '../lib/docs';
 import { useOrg } from './Layout';
+import { SpaceAudiencePicker, SpaceBadge, SpaceFiles } from './WikiAccess';
+import { useTrainingEnabled } from '../lib/features';
 
 export const visibilityNames: Record<Visibility, string> = {
   org_edit: 'สมาชิกองค์กรแก้ไขได้',
@@ -141,6 +143,8 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
   const [query, setQuery] = useState('');
   const [title, setTitle] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('private');
+  const [spaceVis, setSpaceVis] = useState<SpaceVisibility>('org_view');
+  const [spaceDepts, setSpaceDepts] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -159,10 +163,11 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
   async function create(e: FormEvent) {
     e.preventDefault();
     if (!org) return;
+    if (wiki && spaceVis === 'departments' && spaceDepts.size === 0) return setError('เลือกหน่วยงานที่ดูได้อย่างน้อย 1 หน่วย');
     setBusy(true);
     try {
       if (wiki) {
-        const r = await docs.createSpace(org.id, title, visibility);
+        const r = await docs.createSpace(org.id, title, spaceVis, spaceVis === 'departments' ? [...spaceDepts] : []);
         navigate('/wiki/' + r.space.id);
       } else {
         const r = await docs.create({ orgId: org.id, title, visibility });
@@ -175,6 +180,7 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
     }
   }
   const [creating, setCreating] = useState(false);
+  const training = useTrainingEnabled();
   const shownDocs = [...items].sort((a, b) => b.updatedAt - a.updatedAt);
   return (
     <section className="docs-page">
@@ -187,7 +193,7 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
           <Plus size={16} aria-hidden /> {wiki ? 'พื้นที่ใหม่' : 'เอกสารใหม่'}
         </button>
       </header>
-      {error && (
+      {error && !creating && (
         <p role="alert" className="error">
           {error}
         </p>
@@ -196,6 +202,18 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
         <Search size={18} aria-hidden />
         <input type="search" aria-label="ค้นหาเอกสารและ Wiki ที่ฉันมีสิทธิ์" placeholder="ค้นหาชื่อหรือเนื้อหาในเอกสารและคลังความรู้" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
+      {wiki && !query && training && (
+        <Link className="card training-entry" to="/wiki/training">
+          <span className="training-entry-icon" aria-hidden>
+            <GraduationCap size={22} />
+          </span>
+          <span className="grow">
+            <strong>อบรมออนไลน์</strong>
+            <span className="muted small">ส่งหลักฐานการอบรม (PDF) · ดูหลักสูตรที่ต้องส่ง · ติดตามความก้าวหน้า</span>
+          </span>
+          <ChevronRight size={18} aria-hidden />
+        </Link>
+      )}
       {wiki && !query && (
         <div className="space-grid">
           {spaces.map((s) => (
@@ -205,8 +223,10 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
               </span>
               <span className="space-text">
                 <strong>{s.name}</strong>
-                <span className="muted small">{s.pages} หน้า</span>
-                <VisibilityBadge v={s.visibility} />
+                <span className="muted small">
+                  {s.pages} หน้า{s.files ? ` · ${s.files} ไฟล์` : ''}
+                </span>
+                <SpaceBadge space={s} />
               </span>
             </Link>
           ))}
@@ -260,7 +280,25 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
               {wiki ? 'ชื่อพื้นที่' : 'ชื่อเอกสาร'}
               <input required autoFocus maxLength={200} value={title} placeholder={wiki ? 'เช่น คู่มืองานพยาบาล' : 'เช่น แผนงานเดือนธันวาคม'} onChange={(e) => setTitle(e.target.value)} />
             </label>
-            <VisibilityPicker value={visibility} onChange={setVisibility} />
+            {wiki && org ? (
+              <SpaceAudiencePicker
+                orgId={org.id}
+                value={spaceVis}
+                chosen={spaceDepts}
+                onChange={(v, c) => {
+                  setSpaceVis(v);
+                  setSpaceDepts(c);
+                  setError('');
+                }}
+              />
+            ) : (
+              <VisibilityPicker value={visibility} onChange={setVisibility} />
+            )}
+            {error && creating && (
+              <p className="error small" role="alert">
+                {error}
+              </p>
+            )}
             <div className="actions">
               <button type="button" className="btn ghost" onClick={() => setCreating(false)}>
                 ยกเลิก
@@ -279,7 +317,8 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
 export function WikiSpacePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState<{ space: Space; pages: PageNode[]; members: DocMember[] } | null>(null);
+  const [data, setData] = useState<{ space: Space; pages: PageNode[]; members: DocMember[]; files: SpaceFile[] } | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
   const [parent, setParent] = useState('');
@@ -288,7 +327,10 @@ export function WikiSpacePage() {
     () =>
       docs
         .space(id)
-        .then(setData)
+        .then((d) => {
+          setData(d);
+          setChosen(new Set(d.space.departments.map((x) => x.id)));
+        })
         .catch((e) => {
           setData(null);
           setError(errorMessage(e));
@@ -337,7 +379,7 @@ export function WikiSpacePage() {
           <div>
             <h1>{space.name}</h1>
             <p className="muted small page-sub">
-              {pages.length} หน้า · <VisibilityBadge v={space.visibility} />
+              {pages.length} หน้า{data.files.length ? ` · ${data.files.length} ไฟล์` : ''} · <SpaceBadge space={space} />
             </p>
           </div>
         </div>
@@ -352,8 +394,9 @@ export function WikiSpacePage() {
           {error}
         </p>
       )}
+      <SpaceFiles spaceId={id} files={data.files} canEdit={canEdit} onChange={() => void load()} />
       {pages.length > 0 && <div className="card wiki-card">{tree(roots)}</div>}
-      {!pages.length && (
+      {!pages.length && (canEdit || !data.files.length) && (
         <div className="empty-state card">
           <FileText size={34} aria-hidden />
           <p>พื้นที่นี้ยังไม่มีหน้า{canEdit ? ' เพิ่มหน้าแรกได้ด้านล่าง' : ''}</p>
@@ -401,21 +444,30 @@ export function WikiSpacePage() {
                 ชื่อพื้นที่
                 <input value={space.name} onChange={(e) => setData({ ...data, space: { ...space, name: e.target.value } })} />
               </label>
-              <VisibilitySelect
+              <SpaceAudiencePicker
+                orgId={space.orgId}
                 value={space.visibility}
-                onChange={(value) => setData({ ...data, space: { ...space, visibility: value } })}
+                chosen={chosen}
+                onChange={(value, c) => {
+                  setData({ ...data, space: { ...space, visibility: value } });
+                  setChosen(c);
+                  setError('');
+                }}
               />
               <button
-                className="btn"
-                onClick={() =>
+                className="btn primary"
+                onClick={() => {
+                  if (space.visibility === 'departments' && chosen.size === 0) return setError('เลือกหน่วยงานที่ดูได้อย่างน้อย 1 หน่วย');
+                  setError('');
                   docs
-                    .updateSpace(id, { name: space.name, visibility: space.visibility })
+                    .updateSpace(id, { name: space.name, visibility: space.visibility, ...(space.visibility === 'departments' ? { departmentIds: [...chosen] } : {}) })
                     .then(() => load())
-                    .catch((e) => setError(errorMessage(e)))
-                }
+                    .catch((e) => setError(errorMessage(e)));
+                }}
               >
-                บันทึกพื้นที่
+                บันทึกชื่อและสิทธิ์การดู
               </button>
+              <h3 className="space-settings-sub">เพิ่มสิทธิ์รายคน</h3>
               <AccessForm
                 orgId={space.orgId}
                 initial={data.members}

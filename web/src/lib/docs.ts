@@ -1,5 +1,7 @@
-import { request } from './api';
+import { request, type FileInfo } from './api';
 export type Visibility = 'org_edit' | 'org_view' | 'private';
+/** Spaces can also be opened to chosen departments (and their sub-departments). */
+export type SpaceVisibility = Visibility | 'departments';
 export interface DocumentInfo {
   id: string;
   orgId: string;
@@ -23,9 +25,15 @@ export interface Space {
   orgId: string;
   name: string;
   description: string;
-  visibility: Visibility;
+  visibility: SpaceVisibility;
   role: 'viewer' | 'editor' | 'manager';
   pages: number;
+  files: number;
+  departments: { id: string; name: string }[];
+}
+export interface SpaceFile extends FileInfo {
+  addedBy: string;
+  addedAt: number;
 }
 export interface PageNode {
   id: string;
@@ -78,10 +86,14 @@ export const docs = {
     request('PATCH', path(id) + '/comments/' + encodeURIComponent(cid), { resolved }),
   spaces: (orgId: string) => request<Space[]>('GET', '/api/v1/wiki/spaces?orgId=' + encodeURIComponent(orgId)),
   space: (id: string) =>
-    request<{ space: Space; pages: PageNode[]; members: DocMember[] }>('GET', '/api/v1/wiki/spaces/' + encodeURIComponent(id)),
-  createSpace: (orgId: string, name: string, visibility: Visibility) =>
-    request<{ space: Space }>('POST', '/api/v1/wiki/spaces', { orgId, name, visibility }),
-  updateSpace: (id: string, input: { name?: string; visibility?: Visibility; members?: { userId: string; role: string }[] }) =>
+    request<{ space: Space; pages: PageNode[]; members: DocMember[]; files: SpaceFile[] }>('GET', '/api/v1/wiki/spaces/' + encodeURIComponent(id)),
+  createSpace: (orgId: string, name: string, visibility: SpaceVisibility, departmentIds: string[] = []) =>
+    request<{ space: Space }>('POST', '/api/v1/wiki/spaces', { orgId, name, visibility, departmentIds }),
+  updateSpace: (id: string, input: { name?: string; visibility?: SpaceVisibility; departmentIds?: string[]; members?: { userId: string; role: string }[] }) =>
     request('PATCH', '/api/v1/wiki/spaces/' + encodeURIComponent(id), input),
+  addSpaceFiles: (id: string, fileIds: string[]) =>
+    request<SpaceFile[]>('POST', '/api/v1/wiki/spaces/' + encodeURIComponent(id) + '/files', { fileIds }),
+  removeSpaceFile: (id: string, fileId: string) =>
+    request<null>('DELETE', '/api/v1/wiki/spaces/' + encodeURIComponent(id) + '/files/' + encodeURIComponent(fileId)),
   removeSpace: (id: string) => request('DELETE', '/api/v1/wiki/spaces/' + encodeURIComponent(id)),
 };

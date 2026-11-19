@@ -23,6 +23,7 @@ import { presenceLabel, useChatLook, usePresence } from '../lib/chatlook';
 import type { Presence, ServerInfo } from '../lib/api';
 import { MAX_STAGED, releaseStaged, stageFiles, UploadPreview, videoThumbnail, type Staged } from './UploadPreview';
 import { EmojiPicker, ReactionBar, ReactionChips, StickerPicker, StickerView, useStickers } from './ChatPickers';
+import { BotChatFooter, BotMessageActions } from './BotChat';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
 const RECALL_WINDOW = 24 * 60 * 60_000; // server default SCP_RECALL_WINDOW
@@ -247,7 +248,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           <ChevronLeft size={22} aria-hidden />
         </Link>
         {conv &&
-          (!isGroup && conv.peerId ? (
+          (!isGroup && conv.peerId && !conv.bot ? (
             <button type="button" className="avatar-btn" aria-label={`โปรไฟล์ของ ${conv.name}`} onClick={() => setProfile({ userId: conv.peerId!, name: conv.name, fileId: conv.peerAvatarFileId })}>
               <Avatar name={conv.name} userId={conv.peerId} fileId={conv.peerAvatarFileId} />
             </button>
@@ -258,10 +259,11 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           <h2>
             {conv?.secret && <Lock size={14} aria-label="เข้ารหัส" className="inline-icon" />}
             {conv?.name ?? '…'}
+            {conv?.bot && <span className="bot-badge">BOT</span>}
           </h2>
           {conv && (
             <span className="muted small">
-              {isGroup ? (
+              {conv.bot ? (conv.bot.enabled ? 'บอตขององค์กร · ตอบด้วยเมนูและคำสั่ง' : 'บอตหยุดให้บริการ') : isGroup ? (
                 <>
                   สมาชิก {conv.memberCount} คน{onDuty > 0 && <span className="duty-count"> · 🟢 ปฏิบัติงาน {onDuty} คน</span>}
                 </>
@@ -273,7 +275,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             </span>
           )}
         </div>
-        {conv && !conv.secret && (
+        {conv && !conv.secret && !conv.bot && (
           <>
             <button className="icon-btn" onClick={() => startCall('audio')} aria-label="โทรเสียง" title="โทรเสียง">
               <Phone size={20} aria-hidden />
@@ -287,7 +289,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             </button>
           </>
         )}
-        {conv && (
+        {conv && !conv.bot && (
           <>
             <button className="icon-btn hide-phone" onClick={() => setBoard('search')} aria-label="ค้นหาในแชต" title="ค้นหาในแชต">
               <Search size={20} aria-hidden />
@@ -537,6 +539,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 onTask={() => setOverlay({ kind: 'task', msg: m })}
                 onProfile={() => m.senderId && setProfile({ userId: m.senderId, name: m.senderName, fileId: photos.get(m.senderId) })}
               />
+              {!m.recalled && !!m.botActions?.length && <BotMessageActions actions={m.botActions} />}
             </div>
           );
         })}
@@ -554,6 +557,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
         <p className="notice secret-notice">
           <Lock size={16} aria-hidden /> แชตเข้ารหัส: กุญแจอยู่ในอุปกรณ์ของสมาชิก อ่านและส่งข้อความได้ในแอป SCP Talk เท่านั้น
         </p>
+      ) : conv?.bot ? (
+        <BotChatFooter bot={conv.bot} conversationId={id} onMessages={merge} onChanged={onChanged} />
       ) : conv ? (
         <Composer
           conv={conv}

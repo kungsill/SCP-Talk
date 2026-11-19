@@ -31,7 +31,7 @@ async function open(browser: Browser, a: Account, path: string, viewport?: { wid
   const page = await (await browser.newContext(viewport ? { viewport } : {})).newPage();
   await page.goto('/login?next=' + encodeURIComponent(path));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**' + path);
   return page;

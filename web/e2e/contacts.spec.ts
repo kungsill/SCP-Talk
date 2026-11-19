@@ -21,7 +21,7 @@ test('contacts: search, profile card, chat and call from the directory', async (
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login?next=/contacts');
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(ann.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/contacts');
 

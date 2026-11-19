@@ -157,6 +157,11 @@ func (s *Server) startCall(w http.ResponseWriter, r *http.Request) error {
 	if _, _, err := convMembership(ctx, s.DB, convID, me); err != nil {
 		return err
 	}
+	if bot, err := s.conversationBot(ctx, s.DB, convID); err != nil {
+		return err
+	} else if bot != nil {
+		return badRequest("ไม่สามารถโทรหาบอตได้")
+	}
 	var secret bool
 	var org sql.NullString
 	if err := s.DB.QueryRow(ctx, `SELECT secret, org_id FROM conversations WHERE id = ?`, convID).Scan(&secret, &org); err != nil {

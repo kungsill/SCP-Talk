@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { BellRing, CheckCheck, Link2, Megaphone, Paperclip, Pin, PinOff, Plus, Trash2, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { announcements, drive, errorMessage, type Announcement, type AnnouncementLink, type AnnouncementReceipt } from '../lib/api';
@@ -10,23 +10,7 @@ import { TermsCard } from './Terms';
 import { AnnouncementFiles, AnnouncementLinks, LinkedText, normalizeLink } from './AnnouncementParts';
 import { fileKind, fileSize } from './FileCard';
 import { useSession } from '../lib/session';
-
-type Dept = { id: string; name: string; parentId?: string | null };
-
-/** Departments as an indented tree, in the order the organization keeps them. */
-function deptTree(list: Dept[]): { d: Dept; depth: number }[] {
-  const kids = new Map<string, Dept[]>();
-  for (const d of list) kids.set(d.parentId ?? '', [...(kids.get(d.parentId ?? '') ?? []), d]);
-  const out: { d: Dept; depth: number }[] = [];
-  const walk = (parent: string, depth: number) => {
-    for (const d of kids.get(parent) ?? []) {
-      out.push({ d, depth });
-      walk(d.id, depth + 1);
-    }
-  };
-  walk('', 0);
-  return out;
-}
+import { DeptPicker, type Dept } from './DeptPicker';
 
 function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: () => void; onCancel: () => void }) {
   const [title, setTitle] = useState('');
@@ -60,7 +44,6 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
       .then(setDeps)
       .catch(() => undefined);
   }, [orgId]);
-  const tree = useMemo(() => deptTree(deps), [deps]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -103,25 +86,7 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
           <input type="radio" name="aud" checked={!toAll} onChange={() => setToAll(false)} disabled={deps.length === 0} />
           เฉพาะหน่วยงาน (รวมหน่วยงานย่อย)
         </label>
-        {!toAll && (
-          <div className="dept-pick" role="group" aria-label="หน่วยงาน">
-            {tree.map(({ d, depth }) => (
-              <label key={d.id} className="check" style={{ paddingLeft: depth * 18 }}>
-                <input
-                  type="checkbox"
-                  checked={chosen.has(d.id)}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.target.checked) next.add(d.id);
-                    else next.delete(d.id);
-                    setChosen(next);
-                  }}
-                />
-                {d.name}
-              </label>
-            ))}
-          </div>
-        )}
+        {!toAll && <DeptPicker depts={deps} chosen={chosen} onChange={setChosen} />}
       </fieldset>
       <div className="ann-attach">
         <label className="btn small ann-attach-btn">

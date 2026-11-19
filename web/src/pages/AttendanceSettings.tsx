@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarOff, Camera, ChevronDown, Clock, Link2, MapPin, Plus, ScanFace, ShieldOff, Trash2, Wifi } from 'lucide-react';
-import { attendance, errorMessage, type AttendanceSettings, type BackofficeInfo } from '../lib/api';
+import { api, attendance, errorMessage, type AttendanceSettings, type BackofficeInfo, type Member } from '../lib/api';
 import { areaM2, perimeterM, selfIntersects, type LatLng } from '../lib/geo';
 import { formatDate, formatTime } from '../lib/time';
 import { AreaMap } from './AreaMap';
@@ -55,8 +55,11 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState<LatLng | null>(null);
   const [newDay, setNewDay] = useState({ date: '', name: '' });
+  const [members, setMembers] = useState<Member[]>([]);
+  const [memberQuery, setMemberQuery] = useState('');
 
   useEffect(() => {
+    api.members(orgId).then(setMembers).catch((e) => setError(errorMessage(e)));
     attendance
       .settings(orgId)
       .then((x) => {
@@ -231,7 +234,7 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
           </span>
           <div>
             <h2 id="hr-area">พื้นที่ลงเวลา</h2>
-            <p className="muted small">นอกพื้นที่ยังลงเวลาได้ แต่ต้องเลือกเหตุผลและเขียนรายละเอียด HRD เห็นในบันทึกรายวัน</p>
+            <p className="muted small">ลงเวลาได้เฉพาะในพื้นที่ ยกเว้นรายชื่อที่ผู้ดูแลอนุญาตไว้ด้านล่าง</p>
           </div>
         </header>
         <div className="choice-cards" role="radiogroup" aria-label="รูปแบบพื้นที่ลงเวลา">
@@ -324,6 +327,27 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
           </label>
           <p className="muted small">ตำแหน่งจากมือถือปลอมได้ ใช้ร่วมกับเครือข่ายของโรงพยาบาลจะแน่นอนขึ้น</p>
         </details>
+      </section>
+
+      <section className="card hr-section" aria-labelledby="hr-outside">
+        <header className="hr-head">
+          <span className="hr-icon c-green"><MapPin size={20} aria-hidden /></span>
+          <div>
+            <h2 id="hr-outside">ผู้มีสิทธิ์ลงเวลานอกพื้นที่</h2>
+            <p className="muted small">อนุญาตเฉพาะรายชื่อที่เลือก รวมถึงกรณีอยู่นอกเครือข่ายที่ทำงาน ผู้มีสิทธิ์ยังต้องระบุเหตุผลและยืนยันตัวตนตามที่ตั้งไว้</p>
+          </div>
+        </header>
+        <p className="small">เลือกแล้ว {(s.outsideUserIds ?? []).length} คน · หากไม่เลือกรายชื่อ จะไม่มีใครลงเวลานอกพื้นที่ได้</p>
+        <input type="search" aria-label="ค้นหาผู้มีสิทธิ์ลงเวลานอกพื้นที่" placeholder="ค้นหาชื่อหรือหน่วยงาน" value={memberQuery} onChange={(e) => setMemberQuery(e.target.value)} />
+        <div className="outside-members" role="group" aria-label="รายชื่อผู้มีสิทธิ์ลงเวลานอกพื้นที่">
+          {members.filter((m) => `${m.displayName} ${m.departmentName ?? ''}`.toLocaleLowerCase().includes(memberQuery.trim().toLocaleLowerCase())).map((m) => (
+            <label key={m.userId} className="outside-member">
+              <input type="checkbox" checked={(s.outsideUserIds ?? []).includes(m.userId)} onChange={(e) => setS({ ...s, outsideUserIds: e.target.checked ? [...(s.outsideUserIds ?? []), m.userId] : (s.outsideUserIds ?? []).filter((id) => id !== m.userId) })} />
+              <span>{m.displayName}{m.departmentName && <span className="muted small"> · {m.departmentName}</span>}</span>
+            </label>
+          ))}
+        </div>
+        <p className="muted small">กดบันทึกด้านล่างเพื่อใช้สิทธิ์ที่เลือก ผู้ดูแลระบบต้องอยู่ในรายชื่อด้วยหากต้องลงเวลานอกพื้นที่</p>
       </section>
 
       {/* ---------- Identity ---------- */}

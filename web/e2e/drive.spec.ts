@@ -21,7 +21,7 @@ async function open(browser: Browser, a: Account, path: string): Promise<Page> {
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(promptAnswers.shift() ?? '') : d.accept()));
   await page.goto('/login?next=' + encodeURIComponent(path));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/drive*');
   return page;

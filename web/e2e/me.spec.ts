@@ -16,7 +16,7 @@ async function signIn(browser: Browser, email: string, password: string, path = 
   page.on('dialog', (d) => d.accept());
   await page.goto('/login?next=' + path);
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(password);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**' + path);
   return page;

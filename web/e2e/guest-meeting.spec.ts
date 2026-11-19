@@ -33,7 +33,7 @@ test('a guest from outside joins through the link', async ({ browser, request })
   const host = await hctx.newPage();
   await host.goto('/login?next=' + encodeURIComponent('/meetings/' + m.id));
   await host.getByLabel('อีเมล').fill(alice.email);
-  await host.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await host.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await host.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await host.waitForURL((u) => u.pathname === '/meetings/' + m.id);
   await host.getByRole('button', { name: 'เปิดลิงก์สำหรับแขก' }).click();

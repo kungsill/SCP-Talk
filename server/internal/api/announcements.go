@@ -118,7 +118,8 @@ func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) erro
 		var n int
 		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM files f WHERE f.id = ? AND f.uploader_id = ? AND f.deleted_at IS NULL
 			AND f.conversation_id IS NULL AND f.org_id IS NULL
-			AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)`, fid, userID(r)).Scan(&n); err != nil {
+			AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)
+			AND NOT EXISTS (SELECT 1 FROM wiki_space_files sf WHERE sf.file_id = f.id)`, fid, userID(r)).Scan(&n); err != nil {
 			return err
 		}
 		if n == 0 {

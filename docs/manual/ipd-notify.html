@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือเสริม IPD Notify สำหรับแอดมิน</title>
+<style>
+@page { size: A4; margin: 14mm; }
+* { box-sizing: border-box; }
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+body { margin: 0; background: #f4f3f7; color: #262330; font: 10.5pt/1.6 'Leelawadee UI', Tahoma, sans-serif; }
+.sheet { background: white; width: 182mm; min-height: 268mm; margin: 8mm auto; padding: 8mm; position: relative; }
+.eyebrow { color: #b82173; font-size: 10pt; font-weight: bold; letter-spacing: .4px; }
+h1 { font-size: 28pt; line-height: 1.4; margin: 6mm 0; }
+h2 { font-size: 20pt; line-height: 1.4; margin: 3mm 0 5mm; }
+h3 { font-size: 12pt; margin: 4mm 0 2mm; }
+p { margin: 0 0 3mm; }
+ol, ul { padding-left: 6mm; margin: 2mm 0 4mm; }
+li { margin: 1.5mm 0; }
+a { color: #a41b65; overflow-wrap: anywhere; }
+code { font: 9.5pt/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; margin: 3mm 0; font-size: 10pt; }
+th, td { text-align: left; vertical-align: top; border: 1px solid #dedbe5; padding: 2.5mm; overflow-wrap: anywhere; }
+th { background: #f7edf4; }
+.box { padding: 4mm; background: #f9eff5; border-left: 1mm solid #bb2377; margin: 4mm 0; }
+.note { background: #edf4fc; border-color: #3778b7; }
+.planned { background: #fff6e5; border-color: #ba8125; }
+.flow { padding: 4mm; border: 1px solid #dedbe5; border-radius: 3mm; margin: 4mm 0; text-align: center; font-weight: bold; }
+.step { display: inline-block; color: white; background: #b82173; padding: .5mm 2mm; border-radius: 1mm; font-size: 9pt; }
+.small { font-size: 9.5pt; color: #625d6d; }
+.footer { border-top: 1px solid #dedbe5; margin-top: 4mm; padding-top: 2mm; font-size: 9pt; color: #716b7c; display: flex; justify-content: space-between; }
+.toolbar { text-align: center; padding: 5mm; }
+button { border: 0; background: #b82173; color: white; padding: 3mm 5mm; border-radius: 2mm; cursor: pointer; font: inherit; }
+tr, .box, .flow { break-inside: avoid; }
+@media print {
+ body { background: white; }
+ .toolbar { display: none; }
+ .sheet { margin: 0; padding: 0; min-height: 0; width: auto; break-after: page; }
+ .sheet:last-child { break-after: auto; }
+ a { color: inherit; }
+}
+</style>
+</head>
+<body><section class="sheet">
+<div class="eyebrow">คู่มือเสริมสำหรับแอดมิน · ตรวจโค้ด IPD วันที่ 19 พฤศจิกายน 2569</div>
+<h1>IPD Notify<br>สองรูปแบบที่ใช้อยู่ในโค้ด</h1>
+<p>ระบบใน C:\test\IPD เป็น Next.js / TypeScript บน Node.js ใช้ Prisma พบทางส่งแจ้งเตือนผ่าน MOPH Alert และ LINE OA การตรวจนี้อ่านซอร์สเท่านั้น ยังไม่ทดสอบส่งข้อความหรือเปลี่ยนระบบ IPD</p>
+<h3>แบบที่ 1 — MOPH Alert</h3>
+<ol>
+<li>ผู้ดูแลตั้งค่ารับรองของบริการในส่วน LINE/MOPH ของหอผู้ป่วย พร้อมลิงก์เว็บ IPD</li>
+<li>เมื่อเกิดเหตุการณ์ ระบบเลือกบัญชีพนักงานเจ้าของข้อมูล อ่านเลขบัตรจาก User.cid แล้วเรียกปลายทาง MOPH ที่ตั้งไว้</li>
+<li>โค้ดสร้าง Flex Message และมีทางส่งข้อความธรรมดาเมื่อการส่ง Flex ไม่สำเร็จตามเงื่อนไขที่ตรวจ</li>
+<li>ใช้ปุ่มทดสอบกับบัญชีทดสอบที่ได้รับอนุญาต ผลจริงขึ้นกับข้อมูลรับรอง สิทธิ์ และสถานะผู้รับในบริการปลายทาง</li>
+</ol>
+<div class="box note">เลขบัตรครบ 13 หลักไม่ได้พิสูจน์เจ้าของหรือรับประกันว่ารับข้อความได้ คู่มือนี้ไม่แนบเลขบัตรหรือกุญแจจริง และไม่มีการคัดลอกไฟล์ตั้งค่า IPD ไปแจก</div>
+<h3>แบบที่ 2 — LINE OA ผูกบัญชีด้วยรหัส 6 หลัก</h3>
+<div class="flow">พนักงานเข้าสู่ IPD → เปิด /profile → ขอรหัสผูกบัญชี<br>↓<br>เปิดแชต LINE OA → ส่งรหัส 6 หลักภายใน 15 นาที<br>↓<br>Webhook ตรวจรหัส → ผูกบัญชี → ตอบว่าผูกสำเร็จ</div>
+<p>เซิร์ฟเวอร์สร้างรหัสจาก userId ของพนักงานที่เข้าสู่ระบบ เก็บ LINE user ID แยกคน และลบรหัสหลังใช้แล้ว ชื่อใน LINE กับ IPD ต่างกันได้ การแจ้งเตือน LINE เลือกผู้ที่ optIn และยังเป็นเพื่อนตามสถานะที่ระบบเก็บไว้</p>
+<p class="small">API ที่พบ: POST /api/profile/line-link สร้างรหัส; PATCH เปิด/ปิดรับ; DELETE ยกเลิกผูก และ /api/line/webhook รับเหตุการณ์พร้อมตรวจลายเซ็น การมี API ไม่รับรองว่าหน้าจอทุกรุ่นที่ติดตั้งมีปุ่มครบ ให้ตรวจหน้าโปรไฟล์ของรุ่นใช้งานจริงก่อน</p>
+<div class="footer"><span>IPD Notify · คู่มือเสริม</span><span>1 / 2</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">แนวทางพัฒนาต่อ · เพิ่ม SCP Talk ใน IPD</div>
+<h2>เลือกผู้รับจากบัญชีพนักงาน</h2>
+<table>
+<tr><th>ช่องทาง</th><th>ข้อมูลที่ใช้เลือกผู้รับ</th></tr>
+<tr><td>MOPH Alert ใน IPD</td><td>userId ของบัญชี → User.cid → ปลายทาง MOPH</td></tr>
+<tr><td>LINE OA ใน IPD</td><td>userId → LineConnection → LINE user ID</td></tr>
+<tr><td>SCP Talk ที่เสนอเพิ่ม</td><td>userId → การเชื่อมที่พนักงานยืนยัน → recipientId</td></tr>
+</table>
+<h3>ขั้นตอนที่ต้องเพิ่มเมื่อจะใช้ SCP</h3>
+<ol>
+<li>สร้างช่องทาง IPD ใน SCP Notify ใช้ origin ของเว็บ IPD ที่เปิดจริง เก็บ token ฝั่งเซิร์ฟเวอร์</li>
+<li>เพิ่มปุ่มรับแจ้งเตือนผ่าน SCP Talk ในโปรไฟล์ สร้าง connection ด้วย user.userId จาก session ของพนักงาน</li>
+<li>พนักงานเปิด connectUrl กดยืนยัน แล้วกลับเว็บ IPD ตรวจสถานะ connected และบันทึก recipientId ของบัญชีนั้น</li>
+<li>ผูกการส่งกับจุดกลาง lib/notify.ts ให้เลือกผู้รับจาก userIds ของเหตุการณ์ ส่งแยกแต่ละคนตามสิทธิ์</li>
+<li>เก็บ outbox ใน transaction ของรายการจริง ให้ worker ส่งหลัง commit ใช้ eventId เดิมเมื่อ retry และรวมรหัสผู้รับเมื่อส่งหลายคน</li>
+</ol>
+<div class="box planned">ยังไม่ติดตั้ง SCP ใน IPD รหัส LINE 6 หลักใช้กับบอต SCP ไม่ได้ทันที SCP ปัจจุบันใช้ลิงก์ยืนยันอายุ 10 นาที หากต้องการพิมพ์รหัสในบอต SCP ต้องพัฒนาส่วนออกและตรวจรหัสเพิ่ม</div>
+<h3>สิ่งที่ผู้ดูแลควรตรวจ</h3>
+<ul>
+<li>ก/ข ได้เฉพาะข้อความของตน หัวหน้าตึกและเจ้าหน้าที่ได้รับตามหอผู้ป่วยและเหตุการณ์ที่กำหนด</li>
+<li>ผู้ยังไม่เชื่อมหรือถอนการยินยอมต้องไม่ส่งแทนไปบัญชีผู้ดูแล</li>
+<li>โค้ด IPD ส่ง MOPH และ LINE เป็นสองช่วง ผู้เข้าเงื่อนไขทั้งสองอาจได้ทั้งสองทาง ต้องกำหนดทางรับก่อนเพิ่ม SCP</li>
+<li>setTimeout 150 มิลลิวินาทีในจุดกลางเดิมไม่ใช่คิวถาวร และไม่รับประกันว่า commit แล้ว ควรใช้ outbox เมื่อเชื่อมเพิ่ม</li>
+</ul>
+<p class="small">ไฟล์อ้างอิงจาก IPD: web/src/server/line-oa.ts, web/src/lib/notify.ts, web/src/app/api/profile/line-link/route.ts, web/src/app/api/line/webhook/route.ts และ Prisma schema<br>ฉบับละเอียดใน workspace: tools/notify/ipd-notify-connection.md<br>ใช้คู่กับ “คู่มือแอดมิน SCP Notify และการเชื่อมต่อทุกวิธี” ในคลังความรู้สำหรับ HRD และผู้ดูแล</p>
+<div class="footer"><span>IPD Notify · เพิ่ม SCP และตรวจรับ</span><span>2 / 2</span></div>
+</section>
+</body></html>

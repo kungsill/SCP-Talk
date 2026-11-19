@@ -29,7 +29,7 @@ async function signIn(browser: Browser, id: string, pw: string, size: object = P
   const page = await (await browser.newContext(size)).newPage();
   await page.goto('/login');
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(id);
-  await page.getByLabel('รหัสผ่าน').fill(pw);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(pw);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   return page;
 }
@@ -64,7 +64,7 @@ test('imported staff: national-ID login, forced new password, HRD reset', async 
   const h = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   await h.goto('/login?next=/org');
   await h.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(email);
-  await h.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await h.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await h.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   const row = h.locator('ul.people li', { hasText: 'ทดสอบ0' });
   await expect(row).toContainText('งานผู้ป่วยนอก');

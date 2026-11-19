@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือการใช้งาน SCP Talk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  :root { --pink: #c4247a; --pink-soft: #fbe7f1; --ink: #1d1b22; --muted: #5f5b66; --line: #e4e1e8; --blue-soft: #e8f0fe; --amber-soft: #fff4dc; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: 'Sarabun', 'Leelawadee UI', Tahoma, sans-serif; font-size: 11.5pt; line-height: 1.75; color: var(--ink); background: #fff; }
+  h1, h2, h3 { line-height: 1.45; margin: 0; break-after: avoid; }
+  section.keep { break-inside: avoid; }
+  p { margin: 0 0 2.2mm; }
+  ol, ul { margin: 0 0 2.2mm; padding-left: 6mm; }
+  li { margin-bottom: 1.2mm; }
+  b, strong { font-weight: 700; }
+  .k { display: inline-block; padding: 0 1.8mm; border: 1px solid var(--line); border-radius: 1.6mm; background: #f6f4f8; font-weight: 600; white-space: nowrap; }
+
+  /* Cover */
+  .cover { height: 262mm; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 6mm; break-after: page; position: relative; }
+  .cover .band { position: absolute; inset: 0 0 auto 0; height: 9mm; background: linear-gradient(90deg, #e2408f, #39b6e6 55%, #6fcf5a); border-radius: 2mm; }
+  .cover .org { color: var(--pink); font-weight: 700; font-size: 15pt; margin-bottom: 4mm; }
+  .cover h1 { font-size: 34pt; margin-bottom: 3mm; }
+  .cover .sub { font-size: 14pt; color: var(--muted); margin-bottom: 10mm; }
+  .cover .meta { border-left: 1.4mm solid var(--pink); padding: 1mm 0 1mm 5mm; font-size: 11.5pt; }
+  .cover .meta div { margin-bottom: 1mm; }
+  .cover .who { margin-top: 14mm; display: flex; gap: 6mm; }
+  .cover .who div { border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 5mm; width: 78mm; }
+  .cover .who b { color: var(--pink); display: block; font-size: 12.5pt; }
+
+  /* Contents */
+  .toc { break-after: page; }
+  .toc h2 { font-size: 20pt; margin-bottom: 6mm; }
+  .toc h3 { font-size: 12.5pt; color: var(--pink); margin: 5mm 0 2mm; }
+  .toc ol { list-style: none; padding: 0; columns: 1; }
+  .toc li { display: flex; gap: 3mm; border-bottom: 1px dotted var(--line); padding: 1.2mm 0; margin: 0; }
+  .toc li span { color: var(--muted); width: 8mm; }
+  .nav-box { margin-top: 8mm; display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  .nav-box div { background: #f8f6fa; border-radius: 3mm; padding: 4mm 5mm; font-size: 10.5pt; }
+  .nav-box b { display: block; margin-bottom: 1mm; }
+
+  /* Parts and sections */
+  .part { break-before: page; background: var(--pink); color: #fff; border-radius: 3mm; padding: 6mm 7mm; margin-bottom: 7mm; }
+  .part small { display: block; opacity: .85; font-size: 10.5pt; }
+  .part h2 { font-size: 20pt; }
+  section { margin-bottom: 7mm; }
+  section.new { break-before: page; padding-top: 2.5mm; }
+  .toc, section.new > h2:first-child { padding-top: 1mm; }
+  section > h2 { font-size: 15.5pt; display: flex; align-items: baseline; gap: 3mm; padding-bottom: 2mm; border-bottom: 2px solid var(--pink-soft); margin-bottom: 4mm; }
+  section > h2 .n { color: #fff; background: var(--pink); border-radius: 50%; min-width: 9mm; height: 9mm; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5pt; }
+  h3 { font-size: 12.5pt; margin: 3mm 0 1.6mm; color: var(--ink); }
+
+  .row { display: flex; gap: 7mm; align-items: flex-start; break-inside: avoid; margin-bottom: 5mm; }
+  .row .text { flex: 1; min-width: 0; }
+  figure { margin: 0; break-inside: avoid; }
+  figure img { display: block; width: 100%; border: 1px solid #d9d5de; border-radius: 3mm; }
+  figcaption { font-size: 9.5pt; color: var(--muted); text-align: center; margin-top: 1.4mm; }
+  .phone { width: 56mm; flex: none; }
+  .phone.sm { width: 48mm; }
+  .pair { display: flex; gap: 6mm; justify-content: center; break-inside: avoid; margin-bottom: 5mm; }
+  .pair .phone { width: 52mm; }
+  .pair.sm .phone { width: 44mm; }
+  .wide.narrow img { width: 80%; margin: 0 auto; }
+  .toc + * { padding-top: 2.5mm; }
+  .wide { break-inside: avoid; margin-bottom: 5mm; }
+  .wide img { border-radius: 2mm; }
+  .tall { width: 92mm; flex: none; }
+  .crop { overflow: hidden; border: 1px solid #d9d5de; border-radius: 3mm; }
+  .crop img { border: 0; border-radius: 0; }
+
+  .tip, .warn, .note { border-radius: 2.6mm; padding: 2.6mm 4mm; margin: 2mm 0 3mm; font-size: 10.5pt; break-inside: avoid; }
+  .tip { background: var(--blue-soft); }
+  .warn { background: var(--amber-soft); }
+  .note { background: #f6f4f8; }
+  .tip::before { content: 'เคล็ดลับ  '; font-weight: 700; color: #1a56c4; }
+  .warn::before { content: 'ข้อควรระวัง  '; font-weight: 700; color: #a15c00; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; margin-bottom: 3mm; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 1.8mm 2.6mm; text-align: left; vertical-align: top; }
+  th { background: #f6f4f8; font-weight: 600; }
+  .faq dt { font-weight: 700; margin-top: 3mm; }
+  .faq dd { margin: 1mm 0 0 0; }
+  .faq div { break-inside: avoid; }
+
+  @media screen { body { max-width: 182mm; margin: 10mm auto; } .cover { height: auto; min-height: 240mm; } }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="band"></div>
+  <div class="org">โรงพยาบาลสีชมพู</div>
+  <h1>คู่มือการใช้งาน SCP Talk</h1>
+  <div class="sub">สำหรับเจ้าหน้าที่ทุกคน · แชต · ลงเวลา · ประกาศ · คลังความรู้</div>
+  <div class="meta">
+    <div><b>เข้าใช้งาน:</b> https://talk.kpsnana.com (มือถือหรือคอมพิวเตอร์)</div>
+    <div><b>ฉบับ:</b> 19 พฤศจิกายน 2569</div>
+    
+    <div><b>ติดปัญหา:</b> ติดต่องาน HRD หรือผู้ดูแลระบบของโรงพยาบาล</div>
+  </div>
+  <div class="who"><div style="width:auto"><b>คู่มือนี้ครอบคลุม</b>เข้าสู่ระบบครั้งแรก การแชต ส่งรูปและไฟล์ ข้อความเสียง ลงเวลาเข้า-ออกงาน อ่านประกาศ ตั้งค่าบัญชี และการหาคู่มือในคลังความรู้</div></div>
+</div>
+
+<div class="toc">
+  <h2>สารบัญ</h2>
+  <ol>
+    <li><span>1</span>เข้าสู่ระบบครั้งแรก และตั้งรหัสผ่านใหม่</li>
+    <li><span>2</span>ข้อกำหนดและความเป็นส่วนตัว</li>
+    <li><span>3</span>หน้าแชตและการอ่านข้อความ</li>
+    <li><span>4</span>ส่งรูป วิดีโอ และไฟล์ (ตรวจก่อนส่ง)</li>
+    <li><span>5</span>ข้อความเสียง</li>
+    <li><span>6</span>เมนูข้อความ ตอบกลับ และดูรูป</li>
+    <li><span>7</span>ประกาศในกลุ่มแชต</li>
+    <li><span>8</span>ลงเวลาเข้า-ออกงาน</li>
+    <li><span>9</span>อ่านประกาศขององค์กร</li>
+    <li><span>10</span>หน้า "ฉัน": รูปโปรไฟล์ รหัสผ่าน และความปลอดภัย</li>
+    <li><span>11</span>คลังความรู้: หาคู่มือและเอกสาร</li>
+    <li><span>12</span>อบรมออนไลน์: ส่งหลักฐานการอบรม</li>
+    <li><span>13</span>คำถามที่พบบ่อย</li>
+  </ol>
+  <div class="nav-box">
+    <div><b>บนมือถือ</b>เมนูอยู่แถบล่าง 5 ปุ่ม: <span class="k">แชต</span> <span class="k">เอกสาร</span> <span class="k">พื้นที่ทำงาน</span> <span class="k">รายชื่อ</span> <span class="k">ฉัน</span><br>ลงเวลา ประกาศ การประชุม อยู่ใน <span class="k">พื้นที่ทำงาน</span> · คลังความรู้อยู่ใน <span class="k">เอกสาร</span></div>
+    <div><b>บนคอมพิวเตอร์</b>เมนูอยู่ด้านซ้าย แบ่งเป็น สื่อสาร · งานสำนักงาน · เอกสารและความรู้ · จัดการ<br>เมนู "จัดการ" จะเห็นเฉพาะผู้ที่มีสิทธิ์</div>
+  </div>
+  <p class="note" style="margin-top:6mm">ชื่อบุคคลและข้อมูลในภาพประกอบทั้งหมดเป็นข้อมูลตัวอย่าง หน้าจอจริงอาจต่างเล็กน้อยตามขนาดจอและสิทธิ์ของแต่ละคน</p>
+</div>
+
+<section>
+  <h2><span class="n">1</span>เข้าสู่ระบบครั้งแรก และตั้งรหัสผ่านใหม่</h2>
+  <div class="pair">
+    <figure class="phone"><img src="img/01-login.jpg" alt=""><figcaption>หน้าเข้าสู่ระบบ</figcaption></figure>
+    <figure class="phone"><img src="img/02-new-password.jpg" alt=""><figcaption>ตั้งรหัสผ่านใหม่ (ครั้งแรกเท่านั้น)</figcaption></figure>
+  </div>
+  <ol>
+    <li>เปิด <b>https://talk.kpsnana.com</b> ด้วย Chrome หรือ Safari บนมือถือ หรือเบราว์เซอร์บนคอมพิวเตอร์</li>
+    <li>ช่องแรกใส่ <b>เลขบัตรประชาชน 13 หลัก</b> (หรืออีเมล ถ้าบัญชีของคุณใช้อีเมล) ช่องรหัสผ่านใส่ <b>รหัสผ่านเริ่มต้นที่งาน HRD แจ้ง</b> แล้วกด <span class="k">เข้าสู่ระบบ</span></li>
+    <li>ครั้งแรกระบบจะให้ <b>ตั้งรหัสผ่านของตัวเอง</b> ใส่รหัสเดิม รหัสใหม่ และยืนยันรหัสใหม่ เครื่องหมาย ✓ สีเขียวจะขึ้นเมื่อรหัสผ่านครบเงื่อนไข: อย่างน้อย 8 ตัวอักษร มีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก ตัวเลข และอักขระพิเศษ (เช่น . ! @ #)</li>
+    <li>กด <span class="k">บันทึกรหัสผ่าน</span> ครั้งต่อไปให้เข้าด้วยรหัสผ่านใหม่นี้</li>
+  </ol>
+  <p class="tip">กดรูปตา 👁 ท้ายช่องเพื่อดูรหัสที่พิมพ์ ตัวอย่างรหัสที่จำง่ายแต่ปลอดภัย: ชื่อเล่นภาษาอังกฤษ + จุด + ปี พ.ศ. เช่น <b>Pornthip.2569</b></p>
+  <p class="warn">อย่าบอกรหัสผ่านกับผู้อื่น และอย่าใช้รหัสผ่านเริ่มต้นต่อ ถ้าลืมรหัสผ่านให้ติดต่องาน HRD</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">2</span>ข้อกำหนดและความเป็นส่วนตัว</h2>
+  <div class="row">
+    <figure class="phone"><img src="img/03-terms.jpg" alt=""><figcaption>ขึ้นครั้งแรกที่เข้าใช้งาน</figcaption></figure>
+    <div class="text">
+      <p>ครั้งแรกที่เข้าใช้งาน ระบบจะแสดง <b>ข้อกำหนดการใช้งานและประกาศความเป็นส่วนตัว</b> บอกว่าเก็บข้อมูลอะไร ใช้ทำอะไร ใครเห็นได้ และสิทธิของคุณตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล</p>
+      <ol>
+        <li>อ่านสรุป หรือกด <span class="k">อ่านฉบับเต็ม</span></li>
+        <li>ติ๊กช่องยืนยันว่าอ่านแล้ว</li>
+        <li>กด <span class="k">ยอมรับและเริ่มใช้งาน</span></li>
+      </ol>
+      <p>ถ้ากด <span class="k">ไม่ยอมรับ และออกจากระบบ</span> จะยังใช้งานไม่ได้ เข้าสู่ระบบใหม่เมื่อพร้อมได้เสมอ</p>
+      <p class="note">ข้อกำหนดฉบับเต็มอยู่ด้านบนสุดของหน้า <span class="k">ประกาศ</span> ตลอด เปิดอ่านซ้ำได้ทุกเมื่อ และจะเห็นวันที่ที่คุณยอมรับ</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">3</span>หน้าแชตและการอ่านข้อความ</h2>
+  <div class="row">
+    <figure class="phone"><img src="img/04-chat-list.jpg" alt=""><figcaption>รายการแชต</figcaption></figure>
+    <div class="text">
+      <h3>รายการแชต</h3>
+      <ul>
+        <li>แชตที่มีข้อความใหม่อยู่บนสุด ตัวเลขสีแดงคือจำนวนข้อความที่ยังไม่อ่าน</li>
+        <li>ช่อง <b>ค้นหา</b> ด้านบน ค้นได้ทั้งชื่อคนและชื่อกลุ่ม</li>
+        <li>ปุ่มดินสอ ✎ มุมขวาบน ใช้เริ่มแชตใหม่ หรือสร้างกลุ่ม</li>
+        <li>กลุ่มของหน่วยงานถูกสร้างและเพิ่มสมาชิกให้อัตโนมัติตามหน่วยงานของคุณ</li>
+      </ul>
+      <h3>ภายในห้องแชต</h3>
+      <ul>
+        <li>เส้น <b>"ข้อความที่ยังไม่อ่าน"</b> บอกว่าอ่านค้างไว้ถึงตรงไหน</li>
+        <li>ไฟล์ Excel, PDF, Word แสดงเป็นการ์ด แตะเพื่อเปิด หรือกดลูกศร ⤓ เพื่อดาวน์โหลด</li>
+        <li>รูปที่ส่งพร้อมกันจะเรียงเป็นชุด แตะเพื่อดูภาพใหญ่</li>
+        <li>ใต้ข้อความของเราจะขึ้น <b>"อ่านแล้ว"</b> เมื่อมีคนเปิดอ่าน (ในกลุ่มบอกจำนวนคน แตะเพื่อดูว่าใครอ่านแล้ว)</li>
+        <li>ปุ่มโทรศัพท์ด้านบน ใช้โทรเสียงหรือวิดีโอ ปุ่ม ⋮ ดูสมาชิก ไฟล์ และตั้งค่ากลุ่ม</li>
+      </ul>
+    </div>
+  </div>
+  <div class="row">
+    <figure class="phone"><img src="img/05-chat.jpg" alt=""><figcaption>ห้องแชตกลุ่ม</figcaption></figure>
+    <div class="text">
+      <h3>แถบพิมพ์ข้อความ (ด้านล่าง)</h3>
+      <table>
+        <tr><th style="width:24mm">ปุ่ม</th><th>ใช้ทำอะไร</th></tr>
+        <tr><td><b>＋</b></td><td>เปิดเมนูเพิ่มเติม: ไฟล์ รูป/วิดีโอ กล้อง อิโมจิ DING ประกาศ โหวต</td></tr>
+        <tr><td>📷 กล้อง</td><td>ถ่ายรูปแล้วส่งทันที</td></tr>
+        <tr><td>🖼 รูปภาพ</td><td>เลือกรูปหรือวิดีโอจากเครื่อง</td></tr>
+        <tr><td>☺ ในช่องพิมพ์</td><td>สติกเกอร์</td></tr>
+        <tr><td>🎤 ไมค์</td><td>อัดข้อความเสียง เมื่อพิมพ์ข้อความ ปุ่มนี้จะเปลี่ยนเป็นปุ่ม <b>ส่ง</b></td></tr>
+      </table>
+      <p class="tip">กด Enter เพื่อส่งบนคอมพิวเตอร์ ถ้าต้องการขึ้นบรรทัดใหม่ให้กด Shift + Enter</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">4</span>ส่งรูป วิดีโอ และไฟล์ (ตรวจก่อนส่ง)</h2>
+  <div class="pair">
+    <figure class="phone"><img src="img/06-plus.jpg" alt=""><figcaption>เมนู ＋</figcaption></figure>
+    <figure class="phone"><img src="img/07-check-before-send.jpg" alt=""><figcaption>ตรวจก่อนส่ง</figcaption></figure>
+  </div>
+  <ol>
+    <li>กด <span class="k">＋</span> แล้วเลือก <span class="k">ไฟล์</span> (เอกสารทุกชนิด) หรือ <span class="k">รูป/วิดีโอ</span> หรือ <span class="k">กล้อง</span></li>
+    <li>เลือกได้ <b>ครั้งละไม่เกิน 10 รายการ</b> ระบบจะแสดงกล่อง <b>"ตรวจก่อนส่ง"</b> พร้อมภาพตัวอย่างของรูปและวิดีโอ ชื่อไฟล์ และขนาด</li>
+    <li>ถ้าเลือกผิด กด ✕ ที่มุมรูปเพื่อเอาออก หรือกด <span class="k">ยกเลิก</span></li>
+    <li>กด <span class="k">ส่ง … รายการ</span> ระหว่างอัปโหลดจะเห็นแถบความคืบหน้า</li>
+  </ol>
+  <p>เมนูอื่นใน ＋: <b>DING</b> แจ้งเตือนด่วนให้สมาชิก · <b>ประกาศ</b> ปักข้อความไว้หัวกลุ่ม (ดูข้อ 7) · <b>โหวต</b> สร้างแบบสอบถามสั้น ๆ ในกลุ่ม</p>
+  <p class="tip">วิดีโอและข้อความเสียงเล่นในแชตได้เลย ไม่ต้องดาวน์โหลด</p>
+</section>
+
+<section class="keep">
+  <h2><span class="n">5</span>ข้อความเสียง</h2>
+  <div class="row">
+    <figure class="phone sm"><img src="img/08-voice.jpg" alt=""><figcaption>กำลังอัดเสียง</figcaption></figure>
+    <div class="text">
+      <ol>
+        <li>กดปุ่ม <b>ไมค์ 🎤</b> ที่มุมขวาล่าง (ครั้งแรกเบราว์เซอร์จะถามสิทธิ์ใช้ไมโครโฟน ให้กด <b>อนุญาต</b>)</li>
+        <li>พูดได้เลย แถบจะแสดงเวลาที่อัด</li>
+        <li>กดปุ่ม <b>ส่ง</b> สีชมพูด้านขวาเพื่อส่ง หรือกด <b>ถังขยะ</b> ด้านซ้ายเพื่อยกเลิก</li>
+      </ol>
+      <p>ผู้รับกด ▶ เพื่อฟังในแชตได้ทันที</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">6</span>เมนูข้อความ ตอบกลับ และดูรูป</h2>
+  <div class="pair">
+    <figure class="phone"><img src="img/09-message-menu.jpg" alt=""><figcaption>กดค้างที่ข้อความ</figcaption></figure>
+    <figure class="phone"><img src="img/10-photo-viewer.jpg" alt=""><figcaption>ดูรูปเต็มจอ</figcaption></figure>
+  </div>
+  <h3>กดค้างที่ข้อความ (บนคอมพิวเตอร์: คลิกขวา)</h3>
+  <ul>
+    <li>แถวบนสุด: กดอีโมจิเพื่อแสดงความรู้สึก 👍 ❤️ 😂 😮 😥 🙏 ✅</li>
+    <li><b>ตอบกลับ</b> ยกข้อความนั้นขึ้นมาตอบ · <b>ส่งต่อ</b> ไปยังแชตอื่น · <b>สร้างงาน</b> เปลี่ยนข้อความเป็นงานที่ต้องทำ · <b>คัดลอก</b> · <b>ตั้งเป็นประกาศ</b> ปักไว้หัวกลุ่ม</li>
+    <li>ข้อความของเราเองมีเมนู <b>แก้ไข</b> และ <b>ยกเลิกข้อความ</b> (ลบให้หายจากแชตของทุกคน) เพิ่มด้วย</li>
+  </ul>
+  <p class="tip">ตอบกลับเร็ว ๆ: <b>ปัดข้อความไปทางขวา</b> แล้วปล่อย</p>
+  <h3>ดูรูป</h3>
+  <p>แตะรูปเพื่อเปิดเต็มจอ ปัดซ้าย-ขวา (หรือกดลูกศร) เพื่อดูรูปอื่นในชุดเดียวกัน มีปุ่ม <b>บันทึกรูป</b> และ <b>ส่งต่อรูปนี้</b> กด ✕ เพื่อปิด</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">7</span>ประกาศในกลุ่มแชต</h2>
+  <div class="row">
+    <figure class="phone"><img src="img/11-chat-announcements.jpg" alt=""><figcaption>แถบประกาศที่หัวกลุ่ม</figcaption></figure>
+    <div class="text">
+      <p>ข้อความสำคัญของกลุ่มจะถูกปักไว้ที่ <b>แถบประกาศ</b> ด้านบนของห้องแชต (ไอคอนโทรโข่ง) ทุกคนเห็นแม้ข้อความจะเลื่อนหายไปแล้ว</p>
+      <ul>
+        <li>แตะแถบเพื่อขยายดูทั้งหมด</li>
+        <li><span class="k">ไปที่ข้อความ</span> พาไปยังข้อความต้นฉบับในแชต</li>
+        <li><span class="k">ยกเลิกประกาศ</span> เอาออกจากหัวกลุ่ม (ตัวข้อความยังอยู่)</li>
+      </ul>
+      <h3>วิธีตั้งประกาศ</h3>
+      <ul>
+        <li>กดค้างที่ข้อความ แล้วเลือก <span class="k">ตั้งเป็นประกาศ</span> หรือ</li>
+        <li>กด <span class="k">＋</span> แล้วเลือก <span class="k">ประกาศ</span> เพื่อพิมพ์ประกาศใหม่</li>
+      </ul>
+      <p class="note">ประกาศในกลุ่มแชตใช้สื่อสารภายในกลุ่ม ส่วนประกาศขององค์กร (ข้อ 9) เป็นประกาศที่งาน HRD ส่งถึงทุกคน</p>
+    </div>
+  </div>
+</section>
+
+<section class="new">
+  <h2><span class="n">8</span>ลงเวลาเข้า-ออกงาน</h2>
+  <p>ไปที่ <span class="k">พื้นที่ทำงาน</span> แล้วเลือก <span class="k">ลงเวลา</span> (บนคอมพิวเตอร์: เมนู <b>ลงเวลา</b> ด้านซ้าย)</p>
+  <div class="row">
+    <figure class="phone"><img src="img/12-attendance.jpg" alt=""><figcaption>หน้าลงเวลา</figcaption></figure>
+    <div class="text">
+      <h3>หน้าลงเวลาบอกอะไรบ้าง</h3>
+      <ul>
+        <li>เวลาปัจจุบัน วันที่ และเวลาทำงานที่ HRD ตั้งไว้ (เช่น 08:00–17:00 น. ผ่อนผัน 5 นาที)</li>
+        <li>เงื่อนไขการลงเวลา เช่น ต้องอยู่ในรัศมี 300 ม. และต้องถ่ายรูป</li>
+        <li>แผนที่: <b>จุดสีน้ำเงิน</b> คือตำแหน่งของคุณ <b>จุดสีเขียว</b> คือพื้นที่ลงเวลา</li>
+        <li>เมื่ออยู่ในพื้นที่ลงเวลา จะขึ้นข้อความสีเขียว</li>
+      </ul>
+      <h3>ขั้นตอน</h3>
+      <ol>
+        <li>เปิด <b>ตำแหน่ง (GPS)</b> ของมือถือ และอนุญาตให้เบราว์เซอร์ใช้ตำแหน่ง</li>
+        <li>กดปุ่มวงกลม <span class="k">เข้างาน</span></li>
+        <li>ถ้าระบบให้ถ่ายรูป ให้ถ่ายรูปตัวเองด้วยกล้องหน้า แล้วกด <span class="k">ถ่ายรูป</span></li>
+        <li>เลิกงาน กดปุ่ม <span class="k">ออกงาน</span> ด้วยวิธีเดียวกัน</li>
+      </ol>
+    </div>
+  </div>
+  <div class="row">
+    <figure class="phone sm"><img src="img/14-clock-camera.jpg" alt=""><figcaption>ถ่ายรูปยืนยัน (ภาพตัวอย่าง)</figcaption></figure>
+    <figure class="phone sm crop" style="aspect-ratio: 786 / 1130">
+      <img src="img/15-attendance-done.jpg" alt="" style="margin-top: -216%">
+    </figure>
+    <div class="text">
+      <h3>ถ่ายรูปยืนยันตัวตน</h3>
+      <p>ถ้า HRD ตั้งให้ถ่ายรูป จะต้องถ่ายสดจากกล้องหน้า เลือกรูปจากคลังภาพไม่ได้ รูปนี้เห็นเฉพาะผู้ดูแลองค์กรและเจ้าตัว และลบเองเมื่อครบ 90 วัน</p>
+      <h3>หลังลงเวลา</h3>
+      <p>จะเห็นสถานะของวันนี้ (ตรงเวลา / สาย และสายกี่นาที) เวลาเข้า และเวลาออก</p>
+      <p><b>ประวัติรายเดือน</b> ด้านล่าง เลือกเดือนและปีเพื่อดูจำนวนวันมาทำงาน มาสาย ขาด ลา และรายการแต่ละวัน</p>
+    </div>
+  </div>
+  <p class="warn">ลงเวลาที่โรงพยาบาลไม่ได้เพราะ GPS ไม่ขึ้น: เปิดตำแหน่งในการตั้งค่ามือถือ ปิด-เปิดหน้าเว็บใหม่ แล้วรอจุดสีน้ำเงินขึ้นบนแผนที่ก่อนกดปุ่ม ถ้ายังไม่ได้ ให้แจ้งงาน HRD</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">9</span>อ่านประกาศขององค์กร</h2>
+  <div class="pair">
+    <figure class="phone"><img src="img/16-announcement.jpg" alt=""><figcaption>ประกาศใหม่เด้งขึ้นมา</figcaption></figure>
+    <figure class="phone"><img src="img/17-announcements.jpg" alt=""><figcaption>หน้าประกาศ</figcaption></figure>
+  </div>
+  <ul>
+    <li>เมื่อ HRD ส่งประกาศใหม่ จะ <b>เด้งขึ้นมาบนหน้าจอ</b> และมีตัวเลขแจ้งเตือนที่กระดิ่ง 🔔</li>
+    <li>ประกาศอาจมี <b>ไฟล์แนบ</b> (แตะการ์ดเพื่อเปิด หรือกด ⤓ เพื่อดาวน์โหลด) และ <b>ลิงก์</b> เช่น แบบฟอร์มออนไลน์ (แตะเพื่อเปิด)</li>
+    <li>ถ้ามีปุ่ม <span class="k">รับทราบ</span> ให้กดหลังอ่านแล้ว HRD จะเห็นว่าใครรับทราบแล้วบ้าง</li>
+    <li>ประกาศทั้งหมดอยู่ที่ <span class="k">พื้นที่ทำงาน</span> › <span class="k">ประกาศ</span> ข้อกำหนดและความเป็นส่วนตัวปักไว้บนสุด</li>
+  </ul>
+</section>
+
+<section class="new">
+  <h2><span class="n">10</span>หน้า "ฉัน": รูปโปรไฟล์ รหัสผ่าน และความปลอดภัย</h2>
+  <div class="row">
+    <figure class="phone"><img src="img/18-me.jpg" alt=""><figcaption>หน้า ฉัน</figcaption></figure>
+    <div class="text">
+      <h3>เปลี่ยนรูปโปรไฟล์</h3>
+      <ol>
+        <li>แตะรูปวงกลม (มีไอคอนกล้อง) แล้วเลือกรูปจากเครื่อง ขนาดไม่เกิน 10 MB</li>
+        <li>เลื่อนรูปให้อยู่ในวงกลม ใช้แถบด้านล่างเพื่อซูม</li>
+        <li>กด <span class="k">ใช้รูปนี้</span></li>
+      </ol>
+      <p><span class="k">แก้ไขโปรไฟล์</span> ใช้แก้ไขข้อมูลส่วนตัวที่แสดงให้เพื่อนร่วมงานเห็น</p>
+      <h3>เปลี่ยนรหัสผ่าน</h3>
+      <p>กด <span class="k">เปลี่ยนรหัสผ่าน</span> ในกล่อง "รหัสผ่าน"</p>
+      <h3>อุปกรณ์ที่เข้าสู่ระบบ</h3>
+      <p>แสดงทุกเครื่องที่เข้าบัญชีของคุณอยู่ ถ้าเห็นเครื่องที่ไม่ใช่ของคุณ ให้กด <b>ตัดการเข้าใช้</b> แล้วเปลี่ยนรหัสผ่านทันที</p>
+    </div>
+  </div>
+  <div class="pair">
+    <figure class="phone"><img src="img/19-avatar-crop.jpg" alt=""><figcaption>จัดรูปโปรไฟล์</figcaption></figure>
+    <figure class="phone"><img src="img/20-security.jpg" alt=""><figcaption>เปลี่ยนรูปแล้ว</figcaption></figure>
+  </div>
+  <h3>ยืนยันตัวตน 2 ขั้นตอน (แนะนำ)</h3>
+  <p>ถึงรหัสผ่านหลุด คนอื่นก็เข้าบัญชีไม่ได้ถ้าไม่มีมือถือของคุณ ต้องมีแอป <b>Google Authenticator</b> หรือ <b>Microsoft Authenticator</b></p>
+  <ol>
+    <li>กด <span class="k">เปิดการยืนยัน 2 ขั้นตอน</span> แล้วใส่รหัสผ่านปัจจุบัน</li>
+    <li>เปิดแอป Authenticator สแกนคิวอาร์โค้ดที่ขึ้นบนจอ (ถ้าใช้มือถือเครื่องเดียวกัน กด "เปิดในแอปบนมือถือเครื่องนี้")</li>
+    <li>ใส่รหัส 6 หลักที่แอปแสดง แล้วกด <span class="k">เปิดใช้งาน</span></li>
+    <li><b>เก็บรหัสสำรอง</b> ที่ระบบแสดงไว้ในที่ปลอดภัย (คัดลอกหรือบันทึกเป็นไฟล์) ใช้แทนได้ถ้ามือถือหาย รหัสละ 1 ครั้ง</li>
+  </ol>
+  <p class="warn">ผู้ดูแลที่แก้ไขข้อมูลบุคลากรได้ (งาน HRD) ควรเปิดการยืนยัน 2 ขั้นตอนทุกคน</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">11</span>คลังความรู้: หาคู่มือและเอกสาร</h2>
+  <div class="pair">
+    <figure class="phone"><img src="img/40-wiki-list.png" alt=""><figcaption>คลังความรู้</figcaption></figure>
+    <figure class="phone"><img src="img/41-wiki-space.png" alt=""><figcaption>ไฟล์ในพื้นที่</figcaption></figure>
+  </div>
+  <ol>
+    <li>บนมือถือ กดแถบล่าง <span class="k">เอกสาร</span> แล้วเลือก <span class="k">คลังความรู้</span> (บนคอมพิวเตอร์: เมนู <b>คลังความรู้</b> ด้านซ้าย)</li>
+    <li>แต่ละการ์ดคือ <b>พื้นที่</b> หนึ่งเรื่อง เช่น คู่มือการใช้งาน ระเบียบงาน คู่มือของหน่วยงาน การ์ดบอกจำนวนหน้า จำนวนไฟล์ และใครดูได้</li>
+    <li>แตะการ์ดเพื่อเปิด ในกล่อง <b>ไฟล์ในพื้นที่</b> แตะชื่อไฟล์เพื่ออ่าน PDF บนจอ หรือกด ⤓ เพื่อดาวน์โหลดเก็บไว้</li>
+  </ol>
+  <p class="note">คุณจะเห็นเฉพาะพื้นที่ที่คุณมีสิทธิ์ดู บางพื้นที่เปิดให้เฉพาะบางหน่วยงานหรือเฉพาะผู้ดูแล ถ้าหาคู่มือที่ต้องใช้ไม่เจอ ให้ติดต่องาน HRD</p>
+  <p class="tip">ช่องค้นหาด้านบน ค้นได้ทั้งชื่อหน้าและเนื้อหาในคลังความรู้</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">12</span>อบรมออนไลน์: ส่งหลักฐานการอบรม</h2>
+  <div class="pair sm">
+    <figure class="phone"><img src="img/44-training-due.png" alt=""><figcaption>หลักสูตรที่ต้องส่ง</figcaption></figure>
+    <figure class="phone"><img src="img/46-training-detail.png" alt=""><figcaption>ความคืบหน้า › ดูรายละเอียด</figcaption></figure>
+  </div>
+  <p>อยู่ใน <span class="k">คลังความรู้</span> › การ์ด <b>อบรมออนไลน์</b> ไม่ต้องเข้าสู่ระบบแยกอีก เพราะใช้บัญชี SCP Talk ที่เข้าอยู่แล้ว</p>
+  <ol>
+    <li><b>ครั้งแรกเท่านั้น</b> ระบบอาจให้ยืนยันเลขบัตรประชาชน 13 หลัก เพื่อเชื่อมกับข้อมูลการอบรมของโรงพยาบาล ถ้าเข้า SCP Talk ด้วยเลขบัตรประชาชนอยู่แล้ว จะข้ามขั้นนี้</li>
+    <li>กล่องสีส้ม <b>ต้องส่งอีก … หลักสูตร</b> บอกหลักสูตรที่ยังไม่ได้ส่ง กด <span class="k">คลิกเข้าอบรม</span> เพื่อไปเรียน ถ้ามีป้าย "ต้องเข้าสู่ระบบ SCB Academy ก่อนเข้าอบรม" ให้กด <span class="k">เข้าสู่ระบบ SCB Academy</span> ก่อน</li>
+    <li>เรียนจบแล้ว ที่กล่อง <b>ส่งหลักฐานการอบรม</b> เลือกหลักสูตร แตะเพื่อเลือกไฟล์ใบประกาศ (PDF ไม่เกิน 5MB) แล้วกด <span class="k">ยืนยันการอัปโหลดไฟล์</span></li>
+    <li>แท็บ <span class="k">ความคืบหน้า</span> ดูเปอร์เซ็นต์ที่ทำแล้ว กด <span class="k">ดูรายละเอียด</span> เพื่อดูหลักสูตรที่ค้างและเปิดดูไฟล์หลักฐานที่ส่งไปแล้ว</li>
+  </ol>
+  <p class="note">หัวหน้างานจะเห็นความคืบหน้าของคนในกลุ่มงานตามสิทธิ์ที่ระบบอบรมกำหนด เลขบัตรประชาชนเก็บแบบเข้ารหัสและใช้กับระบบอบรมเท่านั้น</p>
+</section>
+
+<section class="new">
+  <h2><span class="n">13</span>คำถามที่พบบ่อย</h2>
+  <dl class="faq">
+    <div><dt>ลืมรหัสผ่าน ทำอย่างไร</dt><dd>ติดต่องาน HRD ผู้ดูแลจะรีเซ็ตกลับเป็นรหัสผ่านเริ่มต้น แล้วเข้าสู่ระบบและตั้งรหัสผ่านใหม่เหมือนครั้งแรก (ต้องตั้งภายใน 14 วัน)</dd></div>
+    <div><dt>ใช้บนมือถือ ต้องลงแอปไหม</dt><dd>ไม่ต้อง เปิด https://talk.kpsnana.com ในเบราว์เซอร์ได้เลย ถ้าต้องการไอคอนบนหน้าจอ: Android (Chrome) กด ⋮ › "เพิ่มลงในหน้าจอหลัก" · iPhone (Safari) กดปุ่มแชร์ › "เพิ่มไปยังหน้าจอโฮม"</dd></div>
+    <div><dt>ลงเวลาไม่ได้ ทั้งที่อยู่ในโรงพยาบาล</dt><dd>GPS ในอาคารอาจคลาดเคลื่อน ลองออกไปใกล้หน้าต่างหรือที่โล่ง รอสักครู่ให้จุดสีน้ำเงินนิ่ง ถ้ายังไม่ได้ ให้แจ้งงาน HRD</dd></div>
+    <div><dt>กล้องหรือไมโครโฟนใช้ไม่ได้</dt><dd>ตอนเบราว์เซอร์ถามสิทธิ์ต้องกด "อนุญาต" ถ้าเคยกดปฏิเสธ ให้แตะรูปแม่กุญแจหน้าที่อยู่เว็บ แล้วเปิดสิทธิ์กล้อง/ไมโครโฟน/ตำแหน่ง</dd></div>
+    <div><dt>ส่งรูปได้ครั้งละกี่รูป</dt><dd>ครั้งละไม่เกิน 10 รายการ (รูป วิดีโอ หรือไฟล์) ส่งเพิ่มได้อีกหลายครั้ง</dd></div>
+    <div><dt>แชตเป็นความลับไหม</dt><dd>ข้อมูลเก็บบนเครื่องแม่ข่ายของโรงพยาบาลเอง ส่งผ่านการเชื่อมต่อแบบเข้ารหัส (HTTPS) ผู้ดูแลระบบเข้าถึงได้เมื่อจำเป็นตามข้อกำหนด (ไม่ได้เข้ารหัสแบบ end-to-end) อย่าส่งรหัสผ่านหรือข้อมูลที่ไม่จำเป็นในแชต</dd></div>
+    <div><dt>ไม่ได้รับการแจ้งเตือน</dt><dd>เปิดสิทธิ์การแจ้งเตือนให้เบราว์เซอร์ และตรวจว่าไม่ได้ติ๊ก "ปิดเสียงแจ้งเตือนแชตนี้" ไว้ (ปุ่ม ⋮ ในห้องแชต)</dd></div>
+  </dl>
+  <p class="note" style="margin-top:8mm">มีคำถามหรือพบปัญหาที่ไม่อยู่ในคู่มือ แจ้งงาน HRD หรือผู้ดูแลระบบของโรงพยาบาล</p>
+</section>
+
+
+</body>
+</html>

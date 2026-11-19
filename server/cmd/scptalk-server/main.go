@@ -10,6 +10,9 @@
 //	scptalk-server import-staff ORG [-days 14] [-dry-run] < staff.json
 //	                                            create/update staff from HR (JSON on stdin,
 //	                                            temporary password in SCP_STAFF_INITIAL_PASSWORD)
+//	scptalk-server link-national-ids [-dry-run] < staff.json
+//	                                            keep each account's national ID sealed (for the
+//	                                            online-training records); nothing else changes
 //	scptalk-server backup FILE                  copy the SQLite database to FILE while it runs
 //	scptalk-server version
 package main
@@ -137,6 +140,22 @@ func main() {
 		fmt.Println("backup written to", args[0])
 	case "import-staff":
 		importStaff(ctx, cfg, d, args)
+	case "link-national-ids":
+		fs := flag.NewFlagSet("link-national-ids", flag.ExitOnError)
+		dry := fs.Bool("dry-run", false, "count matches, write nothing")
+		if err := fs.Parse(args); err != nil {
+			fatal("usage", err)
+		}
+		var in []staff.Row
+		if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+			fatal("read staff json", err)
+		}
+		rep, err := staff.LinkNationalIDs(ctx, d, cfg.NationalIDKey(), in, *dry)
+		if err != nil {
+			fatal("link", err)
+		}
+		out, _ := json.Marshal(map[string]any{"rows": len(in), "dryRun": *dry, "report": rep})
+		fmt.Println(string(out))
 	default:
 		fatal("usage", fmt.Errorf("unknown command %q", cmd))
 	}

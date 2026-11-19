@@ -7,7 +7,8 @@ const NOW = at(2026, 11, 17, 15, 30); // Tuesday
 describe('listTime', () => {
   it('shows the time for today', () => expect(listTime(at(2026, 11, 17, 9, 5), NOW)).toBe('09:05'));
   it('says yesterday', () => expect(listTime(at(2026, 11, 16, 23, 59), NOW)).toBe('เมื่อวาน'));
-  it('shows the weekday within a week', () => expect(listTime(at(2026, 11, 13), NOW)).toMatch(/ศ\./));
+  // ICU versions use either the abbreviated or full Thai weekday name.
+  it('shows the weekday within a week', () => expect(listTime(at(2026, 11, 13), NOW)).toMatch(/^(ศ\.|ศุกร์)$/));
   it('shows the date for older ones', () => expect(listTime(at(2026, 10, 1), NOW)).toMatch(/1 ต\.ค\./));
 });
 

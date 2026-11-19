@@ -1,6 +1,9 @@
 import { chat, type AnnouncementLink, type FileInfo } from '../lib/api';
 import { LinkPreview } from './LinkPreview';
+import { useState } from 'react';
 import { FileCard } from './FileCard';
+import { PdfViewer, isPdf } from './PdfViewer';
+import { saveBlob } from '../lib/download';
 
 /** Announcement text with web links that open (never rendered as HTML). */
 export function LinkedText({ text, className }: { text: string; className?: string }) {
@@ -22,12 +25,21 @@ export function LinkedText({ text, className }: { text: string; className?: stri
 
 /** The files attached to an announcement. */
 export function AnnouncementFiles({ files }: { files?: FileInfo[] }) {
+  const [reading, setReading] = useState<FileInfo | null>(null);
   if (!files?.length) return null;
   return (
     <div className="ann-files" aria-label="ไฟล์แนบ">
       {files.map((f) => (
-        <FileCard key={f.id} name={f.name} size={f.size} mime={f.mime} load={() => chat.fileBlob(f.id)} />
+        <FileCard key={f.id} name={f.name} size={f.size} mime={f.mime} load={() => chat.fileBlob(f.id)} onOpen={isPdf(f.name, f.mime) ? () => setReading(f) : undefined} />
       ))}
+      {reading && (
+        <PdfViewer
+          name={reading.name}
+          load={() => chat.fileBlob(reading.id)}
+          onClose={() => setReading(null)}
+          onDownload={() => void chat.fileBlob(reading.id).then((b) => saveBlob(b, reading.name))}
+        />
+      )}
     </div>
   );
 }

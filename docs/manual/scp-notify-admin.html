@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือแอดมิน SCP Notify และการเชื่อมต่อทุกวิธี</title>
+<style>
+@page { size: A4; margin: 14mm; }
+* { box-sizing: border-box; }
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+body { margin: 0; background: #f4f3f7; color: #262330; font: 10.5pt/1.6 'Leelawadee UI', Tahoma, sans-serif; }
+.sheet { background: white; width: 182mm; min-height: 268mm; margin: 8mm auto; padding: 8mm; position: relative; }
+.eyebrow { color: #b82173; font-size: 10pt; font-weight: bold; letter-spacing: .4px; }
+h1 { font-size: 28pt; line-height: 1.4; margin: 6mm 0; }
+h2 { font-size: 20pt; line-height: 1.4; margin: 3mm 0 5mm; }
+h3 { font-size: 12pt; margin: 4mm 0 2mm; }
+p { margin: 0 0 3mm; }
+ol, ul { padding-left: 6mm; margin: 2mm 0 4mm; }
+li { margin: 1.5mm 0; }
+a { color: #a41b65; overflow-wrap: anywhere; }
+code { font: 9.5pt/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; margin: 3mm 0; font-size: 10pt; }
+th, td { text-align: left; vertical-align: top; border: 1px solid #dedbe5; padding: 2.5mm; overflow-wrap: anywhere; }
+th { background: #f7edf4; }
+.box { padding: 4mm; background: #f9eff5; border-left: 1mm solid #bb2377; margin: 4mm 0; }
+.note { background: #edf4fc; border-color: #3778b7; }
+.planned { background: #fff6e5; border-color: #ba8125; }
+.flow { padding: 4mm; border: 1px solid #dedbe5; border-radius: 3mm; margin: 4mm 0; text-align: center; font-weight: bold; }
+.step { display: inline-block; color: white; background: #b82173; padding: .5mm 2mm; border-radius: 1mm; font-size: 9pt; }
+.small { font-size: 9.5pt; color: #625d6d; }
+.footer { border-top: 1px solid #dedbe5; margin-top: 4mm; padding-top: 2mm; font-size: 9pt; color: #716b7c; display: flex; justify-content: space-between; }
+.toolbar { text-align: center; padding: 5mm; }
+button { border: 0; background: #b82173; color: white; padding: 3mm 5mm; border-radius: 2mm; cursor: pointer; font: inherit; }
+tr, .box, .flow { break-inside: avoid; }
+@media print {
+ body { background: white; }
+ .toolbar { display: none; }
+ .sheet { margin: 0; padding: 0; min-height: 0; width: auto; break-after: page; }
+ .sheet:last-child { break-after: auto; }
+ a { color: inherit; }
+}
+</style>
+</head>
+<body>
+<div class="toolbar"><button onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>
+
+<section class="sheet">
+<div class="eyebrow">SCP TALK · คู่มือผู้ดูแลและผู้พัฒนา · 19 พฤศจิกายน 2569</div>
+<h1>คู่มือแอดมิน SCP Notify<br>การเชื่อมต่อทุกวิธี</h1>
+<p>สอนเชื่อมบัญชี 2 วิธี และส่งแจ้งเตือนแยกพนักงาน<br>สำหรับ Google Forms · จองเวร Refer · วันหยุด / วัน off</p>
+<div class="box"><strong>ใช้ช่องทางเดียว ส่งแยกคนได้</strong><br>พนักงานแต่ละคนเชื่อมบัญชีของตนเองครั้งแรก จากนั้นระบบต้นทางเลือกผู้รับตามเจ้าของรายการ ไม่ต้องสร้างกุญแจใหม่ให้พนักงานทุกคน</div>
+<table>
+<tr><th>วิธี</th><th>ใครทำอะไร</th><th>สถานะ</th></tr>
+<tr><td><strong>1. แอดมินช่วยเชื่อม</strong></td><td>แอดมินสร้างลิงก์ → พนักงานยืนยัน → แอดมินบันทึกผู้รับ</td><td>ใช้ได้แล้วกับตัวอย่าง Google Forms</td></tr>
+<tr><td><strong>2. พนักงานเชื่อมเอง</strong></td><td>พนักงานเข้าบัญชีเว็บ → กดปุ่มเชื่อม → ยืนยัน → กลับมาตรวจสถานะ</td><td>API รองรับ แต่ต้องเพิ่มหน้าและระบบผูกบัญชีในเว็บต้นทาง</td></tr>
+</table>
+<h3>ในคู่มือนี้</h3>
+<ol>
+<li>เตรียมช่องทางและโปรเจกต์ Apps Script — หน้า 2</li>
+<li>วิธีที่ 1: แอดมินช่วยเชื่อมและเพิ่มพนักงาน — หน้า 3</li>
+<li>วิธีที่ 2: ออกแบบให้พนักงานเชื่อมเอง — หน้า 4</li>
+<li>Refer ส่งข้อความแยกคนอย่างไร — หน้า 5</li>
+<li>ตรวจรับงานและแก้ปัญหา — หน้า 6</li><li>เว็บ Apps Script / PHP / Node.js — หน้า 7–8</li><li>Refer–LINE / ช่องทางอื่น / บอตแชต — หน้า 9–10</li>
+</ol>
+<p class="small">ขอบเขต: วิธีแรกอ้างอิง GoogleFormsExample.gs ผู้ใช้ยืนยันว่าทดสอบรับข้อความแล้ว วิธีที่สองเป็นขั้นตอนสำหรับพัฒนาต่อ ตรวจโค้ด Refer ในโฟลเดอร์ที่ผู้ใช้ให้แล้ว พบว่าเป็น PHP ใช้ LINE Login และ Messaging API ยังไม่ได้เพิ่มปุ่ม SCP Talk หรือเปลี่ยนเว็บ Refer จริง</p>
+<div class="footer"><span>SCP Notify · ภาพรวม</span><span>1 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">เตรียมครั้งแรก · ผู้ดูแลระบบ</div>
+<h2>สร้างช่องทางและตั้ง Apps Script</h2>
+<h3><span class="step">1</span> เพิ่มเว็บไซต์ใน SCP Talk</h3>
+<ol>
+<li>เปิด <a href="https://talk.kpsnana.com/notify/admin">talk.kpsnana.com/notify/admin</a> ด้วยบัญชีผู้ดูแล</li>
+<li>กรอกชื่อ เช่น <strong>Notification Test Form</strong> หรือ <strong>จองเวร Refer</strong></li>
+<li>ใส่ลิงก์เต็มของระบบ เลือก <strong>Google Apps Script</strong> แล้วกด <strong>สร้างช่องทางแจ้งเตือน</strong></li>
+<li>คัดลอกกุญแจ <code>scpn_...</code> ไปเก็บใน Script Properties ของโปรเจกต์ต้นทาง กุญแจแสดงครั้งเดียว</li>
+</ol>
+<p>Google Forms ใช้ลิงก์บน <code>https://docs.google.com</code> ส่วน Refer ใช้ <code>https://refer.kpsnana.com</code> ควรแยกเป็นคนละช่องทาง ลิงก์รายละเอียดในข้อความต้องอยู่บน origin ที่ลงทะเบียนไว้</p>
+<h3><span class="step">2</span> เตรียม Google Forms สำหรับวิธีที่ 1</h3>
+<ol>
+<li>ฟอร์ม → การตั้งค่า → การตอบกลับ → รวบรวมอีเมล → <strong>ยืนยันแล้ว (Verified)</strong></li>
+<li>เปิด Apps Script แล้วคัดลอกไฟล์ <a href="../../tools/notify/GoogleFormsExample.gs">GoogleFormsExample.gs</a> ทั้งหมดไปแทน <code>myFunction()</code></li>
+<li>แก้ <code>SCP_FORM_ID</code> ให้ตรงฟอร์ม หากนำไปใช้กับฟอร์มอื่น ตัวอย่างเดิมตั้งไว้สำหรับ Notification Test Form</li>
+<li>รูปเฟือง → การตั้งค่าโปรเจกต์ → พร็อพเพอร์ตี้ของสคริปต์ เพิ่มค่าตามตาราง แล้วบันทึก</li>
+</ol>
+<table>
+<tr><th>ชื่อพร็อพเพอร์ตี้</th><th>ค่าที่ใส่</th></tr>
+<tr><td><code>SCP_NOTIFY_URL</code></td><td><code>https://talk.kpsnana.com</code></td></tr>
+<tr><td><code>SCP_NOTIFY_TOKEN</code></td><td>กุญแจ <code>scpn_...</code> ของช่องทางฟอร์มนี้</td></tr>
+<tr><td><code>SCP_LINK_EMAIL</code></td><td>อีเมล Google ของพนักงานที่กำลังจะเชื่อม</td></tr>
+</table>
+<div class="box note">ตัวอย่าง Google Forms นี้ใช้ Trigger <strong>ไม่ต้อง Deploy เป็น Web App</strong> และไม่ต้องให้พนักงานเข้า Apps Script หรือรับกุญแจของระบบ</div>
+<p class="small">ชื่อคำถามในตัวอย่าง: <code>Enter your test message</code> และ <code>Select the notification channel</code> ตัวเลือก <code>Scp notify</code> ถ้าเปลี่ยนชื่อคำถามให้แก้ค่าคงที่ในโค้ดให้ตรง</p>
+<div class="footer"><span>SCP Notify · เตรียมระบบ</span><span>2 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 1 · ใช้งานได้แล้ว</div>
+<h2>แอดมินช่วยเชื่อมให้แต่ละคน</h2>
+<table>
+<tr><th>ลำดับ</th><th>ผู้ทำ</th><th>สิ่งที่ทำ</th></tr>
+<tr><td>1</td><td>แอดมิน</td><td>ตั้ง <code>SCP_LINK_EMAIL</code> เป็นอีเมล Google ของพนักงานคนที่จะเชื่อม แล้วบันทึก</td></tr>
+<tr><td>2</td><td>แอดมิน</td><td>เลือกฟังก์ชัน <code>createConnection</code> → เรียกใช้ → คัดลอกลิงก์เต็มจากบันทึกการดำเนินการ</td></tr>
+<tr><td>3</td><td>พนักงานคนนั้น</td><td>เปิดลิงก์ <code>/notify/connect/...</code> เข้าบัญชี SCP Talk ของตนเอง ตรวจบัญชีต้นทาง แล้วกด <strong>ยืนยันรับแจ้งเตือน</strong> ภายใน 10 นาที</td></tr>
+<tr><td>4</td><td>แอดมิน</td><td>กลับ Apps Script เลือก <code>confirmConnection</code> → เรียกใช้ โดยยังตั้งอีเมลคนเดิมอยู่</td></tr>
+<tr><td>5</td><td>แอดมิน</td><td>เลือก <code>testLinkedAccount</code> → เรียกใช้ ให้พนักงานตรวจข้อความใน SCP Talk</td></tr>
+</table>
+<div class="box">ปุ่ม <strong>ยืนยันรับแจ้งเตือน</strong> อยู่บนหน้าเว็บจากลิงก์ที่สร้างในข้อ 2 ไม่อยู่ใน Apps Script และไม่อยู่ในหน้าสร้างช่องทางของผู้ดูแล</div>
+<h3>เปิดให้ส่งฟอร์มแล้วแจ้งเตือนอัตโนมัติ</h3>
+<ol>
+<li>แอดมินรัน <code>installTriggers</code> ครั้งเดียวต่อโปรเจกต์/ฟอร์ม และอนุญาตสิทธิ์ตามที่ Google ขอ ไม่ต้องรันใหม่เมื่อเพิ่มพนักงาน</li>
+<li>พนักงานเปิดฟอร์มด้วยอีเมล Google ที่เชื่อมไว้ เลือก <strong>Scp notify</strong> ถ้ามีคำถามช่องทาง แล้วกดส่งคำตอบ</li>
+<li>เปิด SCP Talk → SCP Notify ตรวจข้อความยืนยัน หากช่องทางมีบอตที่เปิดใช้งาน ข้อความจะเข้าห้องบอตส่วนตัวด้วย</li>
+</ol>
+<h3>เพิ่มพนักงานคนต่อไป</h3>
+<p>เปลี่ยน <code>SCP_LINK_EMAIL</code> เป็นอีเมลคนถัดไป แล้วทำข้อ 2–5 ซ้ำ แต่ละอีเมลมีผู้รับแยกกัน การเปลี่ยนอีเมลนี้ไม่ย้ายข้อความของคนเดิมมาคนใหม่ และไม่ต้องสร้างช่องทางหรือกุญแจใหม่</p>
+<p>เก็บข้อมูลผู้รับไว้ใน Script Properties ของโปรเจกต์เดิม โค้ดใช้คีย์แยกตามอีเมล ไม่ควรล้าง Properties หลังเชื่อมสำเร็จ</p>
+<p class="small">พนักงานที่ยังไม่เชื่อม: ตัวอย่างเก็บข้อความรอไว้ เมื่อเชื่อมสำเร็จจึงลองส่ง ไม่ส่งแทนไปยังเจ้าของฟอร์ม ห้ามกด Run <code>onFormSubmit</code> เอง ให้ทดลองด้วยการส่งฟอร์มจริง</p>
+<div class="footer"><span>SCP Notify · แอดมินช่วยเชื่อม</span><span>3 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 2 · คู่มือสำหรับพัฒนาต่อ</div>
+<h2>พนักงานกดเชื่อมบัญชีเอง</h2>
+<div class="box planned"><strong>ยังไม่มีปุ่มพร้อมใช้ในตัวอย่าง Google Forms ปัจจุบัน</strong><br>ขั้นตอนด้านล่างคือสิ่งที่ต้องเพิ่มในเว็บต้นทาง API ของ SCP Notify รองรับแล้ว การ Deploy Apps Script เพียงอย่างเดียวยังไม่ทำให้เชื่อมรายบุคคลได้</div>
+<h3>พนักงานจะใช้งานเพียงเท่านี้</h3>
+<div class="flow">เข้าบัญชีเว็บ Refer → กด “รับแจ้งเตือนผ่าน SCP Talk”<br>↓<br>เข้าบัญชี SCP Talk → กด “ยืนยันรับแจ้งเตือน”<br>↓<br>กลับเว็บ Refer → กด “ตรวจการเชื่อมต่อ” → พร้อมรับข้อความ</div>
+<p>ครั้งถัดไปใช้เว็บตามปกติ ไม่ต้องเข้า Apps Script พนักงานเปลี่ยนชื่อได้ เพราะการเชื่อมผูกกับรหัสบัญชีที่คงที่</p>
+<h3>ผู้พัฒนาต้องเพิ่มอะไร</h3>
+<table>
+<tr><th>ส่วนที่เพิ่มในต้นทาง</th><th>การทำงานฝั่งเซิร์ฟเวอร์</th></tr>
+<tr><td>ปุ่มเริ่มเชื่อม</td><td>ตรวจบัญชีผู้ใช้จาก session แล้วส่ง <code>POST /api/v1/notify/connections</code> ด้วย <code>externalId</code> ของคนนั้น เก็บ connection ID กับเจ้าของบัญชี และส่ง connectUrl ให้เปิด</td></tr>
+<tr><td>ปุ่มตรวจการเชื่อมต่อ</td><td>อ่าน connection ID ของบัญชีเดิม เรียก <code>GET /api/v1/notify/connections/{id}</code> เมื่อได้ <code>connected</code> ตรวจ externalId แล้วเก็บ recipientId</td></tr>
+<tr><td>จุดส่งแจ้งเตือน</td><td>หลังบันทึกรายการสำเร็จ เลือก recipientId จากเจ้าของรายการ เรียก <code>POST /api/v1/notify/send</code> พร้อม eventId ที่คงเดิมเมื่อส่งซ้ำ</td></tr>
+</table>
+<p>ทุกคำขอ API ใช้ Bearer token ของช่องทางจากฝั่งเซิร์ฟเวอร์ ปุ่มตรวจสถานะช่วยยืนยันได้โดยไม่ต้องมี callback อัตโนมัติจาก SCP Talk</p>
+<h3>ถ้าเว็บต้นทางเป็น Apps Script</h3>
+<p>เพิ่มปุ่มในหน้า HTML และฟังก์ชันฝั่งเซิร์ฟเวอร์ผ่าน <code>google.script.run</code> ใช้ระบบยืนยันตัวตนของเว็บเดิม เก็บ token ใน Script Properties และบันทึกการผูกบัญชีแยกรหัสผู้ใช้ การ Deploy ต้องกำหนดสิทธิ์ผู้เข้าใช้ให้ตรงรูปแบบการยืนยันตัวตน</p>
+<p class="small">อย่าเปิดฟังก์ชันให้รับรหัสพนักงานใดก็ได้จากหน้าเว็บแล้วเชื่อมทันที และอย่าใช้ Session.getEffectiveUser() ระบุตัวพนักงาน ใน Web App ที่รันเป็นเจ้าของสคริปต์ ค่านี้อาจเป็นเจ้าของโปรเจกต์ ส่วนอีเมลจาก getActiveUser() อาจว่างได้ ต้องออกแบบการเข้าสู่ระบบให้ชัดก่อน</p>
+<div class="footer"><span>SCP Notify · พนักงานเชื่อมเอง</span><span>4 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ตัวอย่าง Refer · ส่งให้เจ้าของรายการ</div>
+<h2>ชื่อไม่เหมือนกัน ส่งคนละคนได้ไหม?</h2>
+<p><strong>ได้ครับ</strong> ใช้ช่องทาง <strong>จองเวร Refer</strong> ช่องทางเดียว แต่เก็บการเชื่อมแยกพนักงาน ชื่อใน Refer และชื่อใน SCP Talk ไม่จำเป็นต้องสะกดเหมือนกัน ใช้รหัสบัญชีหรืออีเมลที่ตรวจสอบแล้วเป็นตัวเชื่อม</p>
+<table>
+<tr><th>รหัสใน Refer</th><th>ชื่อแสดงใน Refer</th><th>ผู้รับ SCP Talk</th></tr>
+<tr><td><code>EMP001</code></td><td>พนักงาน ก</td><td><code>recipient-A</code> → บัญชีของ ก</td></tr>
+<tr><td><code>EMP002</code></td><td>พนักงาน ข</td><td><code>recipient-B</code> → บัญชีของ ข</td></tr>
+<tr><td><code>EMP003</code></td><td>พนักงาน ค</td><td>ยังไม่เชื่อม → รอเชื่อมก่อนส่ง</td></tr>
+</table>
+<p class="small">รหัสและชื่อในตารางเป็นตัวอย่าง ไม่ใช่ข้อมูลพนักงานจริง recipient ID เป็นค่าที่ API คืนหลังยืนยัน ไม่ได้ตั้งเองตามตัวอย่างในตาราง</p>
+<h3>เมื่อเกิดเหตุการณ์จองเวร</h3>
+<div class="flow">รายการจอง B100 ของ EMP001<br>↓ อ่านเจ้าของรายการจากฐานข้อมูล<br>EMP001 → recipient-A<br>↓<br>“จองเวรสำเร็จ” เข้าบัญชีของ ก เท่านั้น</div>
+<table>
+<tr><th>เหตุการณ์</th><th>ผู้รับที่ต้นทางเลือก</th><th>ตัวอย่าง eventId</th></tr>
+<tr><td>ก จองเวร / ยกเลิกเวร</td><td>ผู้รับของ ก</td><td><code>booking:B100:created</code><br><code>booking:B100:cancelled</code></td></tr>
+<tr><td>อนุมัติวัน off ของ ข</td><td>ผู้รับของ ข</td><td><code>off:O200:approved</code></td></tr>
+<tr><td>เปิดจองรอบใหม่ ให้ทุกคนที่สมัครรับ</td><td>ต้นทางส่งแยกแต่ละผู้รับที่มีสิทธิ์และยังเชื่อมอยู่</td><td><code>round:R10:open:EMP001</code><br><code>round:R10:open:EMP002</code></td></tr>
+</table>
+<div class="box note">โค้ด Refer ที่ตรวจใช้ LINE Login แล้วบันทึก users.line_uid ตามชื่อพนักงานที่เลือก การส่งใช้ users.id ของเจ้าของการจอง ก่อนเพิ่ม SCP ต้องตรวจว่าเป็นเจ้าของรหัสที่เลือกจริง ดู <a href="../../tools/notify/refer-line-connection.md">รายละเอียดจากโค้ด Refer</a></div>
+<p>บันทึกอย่างน้อย: ช่องทาง/เว็บไซต์, รหัสพนักงานต้นทาง, connection ID ที่รอยืนยัน และ recipient ID หลังเชื่อมสำเร็จ ผู้รับเป็นของช่องทางนั้น ห้ามนำ mapping ของฟอร์มทดสอบไปใช้กับช่องทาง Refer โดยตรง</p>
+<p class="small">API ปัจจุบันส่งครั้งละหนึ่ง recipientId ไม่มีปุ่มประกาศถึงทุกคนอัตโนมัติ การเลือกกลุ่ม เช่น พยาบาล / ทีม Refer / สมาชิกที่สนใจ ต้องทำในระบบต้นทาง แยกการยืนยันสิทธิ์บุคคลออกจากการเลือกกลุ่มข่าวสาร</p>
+<div class="footer"><span>SCP Notify · ส่งแยกพนักงาน</span><span>5 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ตรวจรับและแก้ปัญหา</div>
+<h2>ตรวจให้แน่ใจว่าไม่ส่งผิดคน</h2>
+<ol>
+<li>เชื่อมบัญชีทดสอบ ก และ ข คนละอีเมล/รหัสพนักงาน ด้วยบัญชี SCP Talk ของแต่ละคน</li>
+<li>ให้ ก ส่งฟอร์มหรือจองเวร ตรวจว่า ก ได้ข้อความของตน และ ข ไม่ได้ข้อความของ ก</li>
+<li>ให้ ข ทำรายการ แล้วตรวจสลับกันอีกครั้ง รวมถึงผู้ใช้ชื่อซ้ำถ้ามี</li>
+<li>ทดลองผู้ที่ยังไม่เชื่อม ต้องไม่ส่งข้อความแทนไปหาเจ้าของสคริปต์หรือผู้ดูแล</li>
+<li>ทดลองยกเลิกรับแจ้งเตือนที่ SCP Notify แล้วส่งรายการใหม่ ต้องจัดการว่าเลิกเชื่อมแล้ว และให้ยืนยันใหม่ก่อนกลับมารับ</li>
+</ol>
+<table>
+<tr><th>อาการ</th><th>ตรวจ / วิธีแก้</th></tr>
+<tr><td>หาปุ่มยืนยันไม่เจอ</td><td>เปิดลิงก์เต็ม <code>/notify/connect/...</code> จาก log ไม่ใช่หน้าจัดการช่องทาง</td></tr>
+<tr><td>ลิงก์หมดอายุ / ถูกใช้แล้ว</td><td>ถ้ายังไม่เชื่อม ให้สร้างลิงก์ใหม่และยืนยันภายใน 10 นาที ถ้าเชื่อมแล้วให้ตรวจเว็บไซต์ที่รับแจ้งเตือนก่อน</td></tr>
+<tr><td>confirmConnection ยัง pending</td><td>ยังไม่ได้กดยืนยัน หรือ SCP_LINK_EMAIL ไม่ตรงคนที่กำลังเชื่อม ตรวจอีเมลและลิงก์ล่าสุด</td></tr>
+<tr><td>ทดสอบได้ แต่ส่งฟอร์มไม่เข้า</td><td>ติดตั้ง installTriggers, เปิดเก็บอีเมล Verified, ใช้อีเมลที่เชื่อม และเลือก Scp notify ตามคำถาม ตรวจ Executions ใน Apps Script</td></tr>
+<tr><td>มีคิวค้างของผู้ยังไม่เชื่อม</td><td>เชื่อมอีเมลนั้นให้สำเร็จ แล้วรัน retryPending หรือรอ Trigger ลองใหม่ทุก 5 นาที</td></tr>
+<tr><td>HTTP 401 / 404 / 400</td><td>401: ตรวจ token; 404: ผู้รับเลิกเชื่อมหรือไม่มีสิทธิ์ ต้องตรวจแล้วเชื่อมใหม่; 400: ตรวจข้อมูลและ origin ของลิงก์</td></tr>
+</table>
+<p><strong>HTTP 202 / accepted</strong> หมายถึง SCP Talk รับข้อความแล้ว การแสดงแจ้งเตือนบนหน้าจอโทรศัพท์ยังขึ้นกับสิทธิ์แจ้งเตือนและการตั้งค่าอุปกรณ์ ตรวจข้อความใน SCP Talk ประกอบด้วย</p>
+<p class="small">ตัวอย่าง Forms เก็บคิวใน Script Properties เหมาะกับงานปริมาณไม่มาก หากขยายพนักงานและข้อความจำนวนมาก ควรย้าย mapping/คิวลง Sheets หรือฐานข้อมูล พร้อมบันทึกสถานะส่งและลองใหม่ด้วย eventId เดิม</p>
+<h3>ไฟล์และเอกสารอ้างอิง</h3>
+<p class="small">โค้ด Forms: <a href="../../tools/notify/GoogleFormsExample.gs">tools/notify/GoogleFormsExample.gs</a><br>ขั้นตอน Forms โดยละเอียด: <a href="../../tools/notify/google-forms-example.md">google-forms-example.md</a><br>API และตัวอย่าง PHP/Node.js: <a href="../../tools/notify/README.md">tools/notify/README.md</a><br>Google: <a href="https://developers.google.com/apps-script/guides/web">Web Apps / การ Deploy</a> · <a href="https://developers.google.com/apps-script/reference/base/session">ข้อจำกัด Session และอีเมลผู้ใช้</a> · <a href="https://developers.google.com/apps-script/reference/forms/form-response">FormResponse / อีเมลผู้กรอก</a></p>
+<div class="footer"><span>SCP Notify · ตรวจรับและเอกสารอ้างอิง</span><span>6 / 10</span></div>
+</section>
+<!-- Appended by tools/notify/build-manual.mjs --admin. Uses the main manual's styles. -->
+<section class="sheet">
+<div class="eyebrow">ผู้ดูแล · เว็บไซต์ Google Apps Script ที่ไม่ใช่ Google Forms</div>
+<h2>เชื่อมเว็บ Apps Script ของคุณ</h2>
+<p>ใช้กับเว็บจองเวรหรือเว็บวัน off ที่มีหน้า HTML และ Apps Script ฝั่งเซิร์ฟเวอร์ วิธีนี้ต่างจาก Forms ซึ่งใช้ Trigger หลังส่งคำตอบ ต้องเพิ่มปุ่มและอ่านตัวตนจากระบบเข้าสู่ระบบของเว็บเดิม</p>
+<ol>
+<li>สร้างช่องทางใน SCP Notify โดยใส่ URL ที่ผู้ใช้เปิดจริง เช่น Apps Script <code>/exec</code> หรือโดเมนเว็บของคุณ</li>
+<li>ตั้ง <code>SCP_NOTIFY_URL</code> และ <code>SCP_NOTIFY_TOKEN</code> ใน Script Properties ไม่ใส่ token ใน HTML/JavaScript ที่ส่งให้เบราว์เซอร์</li>
+<li>เพิ่มปุ่มเชื่อมและปุ่มตรวจสถานะในหน้า HTML เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ด้วย <code>google.script.run</code></li>
+<li>ฟังก์ชันเริ่มเชื่อมตรวจเจ้าของบัญชี แล้วส่ง externalId ของผู้ใช้คนนั้น เก็บ connection ID แยกคนในฐานข้อมูลหรือ Sheets ฝั่งเซิร์ฟเวอร์</li>
+<li>หลังผู้ใช้ยืนยันที่ SCP Talk ฟังก์ชันตรวจสถานะอ่าน connection ID ของผู้ใช้เดิมและเก็บ recipientId เมื่อสถานะ connected</li>
+<li>เมื่อบันทึกรายการจอง/อนุมัติสำเร็จ อ่าน recipientId ของเจ้าของรายการ แล้วส่งแจ้งเตือน ไม่ใช้ชื่อที่กรอกเพื่อเดาผู้รับ</li>
+</ol>
+<table>
+<tr><th>API ฝั่งต้นทาง</th><th>ข้อมูลเข้า / ผลลัพธ์สำคัญ</th></tr>
+<tr><td><code>POST /api/v1/notify/connections</code></td><td>ส่ง <code>{externalId: "EMP001"}</code><br>ได้ <code>id, connectUrl, expiresAt</code></td></tr>
+<tr><td><code>GET /api/v1/notify/connections/{id}</code></td><td>ได้ <code>status, externalId, recipientId</code><br>บันทึกผู้รับเมื่อ <code>status = connected</code> และรหัสตรงคน</td></tr>
+<tr><td><code>POST /api/v1/notify/send</code></td><td>ส่ง <code>recipientId, eventId, title, body, url</code><br>ได้รับ 202 เมื่อระบบรับข้อความแล้ว</td></tr>
+</table>
+<p>เรียก API ด้วย <code>UrlFetchApp.fetch()</code> ตั้ง <code>Authorization: Bearer ...</code> และส่ง JSON กุญแจเป็นของเว็บไซต์ ส่วน recipientId เป็นของผู้รับที่เชื่อมเว็บไซต์นั้น</p>
+<div class="box note">Deploy เป็น Web App เฉพาะเมื่อทำหน้าเว็บ Apps Script นี้เพิ่มเติม ตั้งสิทธิ์ผู้เข้าใช้ให้ตรงกับระบบยืนยันตัวตน อย่าเปลี่ยนตัวอย่าง Forms ให้เป็น Web App โดยคาดว่าจะได้หน้าเชื่อมบัญชีอัตโนมัติ</div>
+<p class="small">แบบฟอร์มเดิม: ใช้โค้ด GoogleFormsExample.gs ได้เลยตามหน้า 2–3<br>เว็บ Apps Script เดิม: ต้องนำ API ในตารางไปผูกกับ session และฐานข้อมูลของเว็บนั้น ไม่มีตัวอย่างสำเร็จรูปที่พิสูจน์ตัวตนแทนเว็บทุกแบบได้</p>
+<div class="footer"><span>SCP Notify · เว็บ Apps Script</span><span>7 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ผู้ดูแลและผู้พัฒนา · PHP / Node.js</div>
+<h2>ใช้กับเว็บหลายเทคโนโลยี</h2>
+<p>ทุกภาษาใช้ขั้นตอนเชื่อมบัญชีและ API เดียวกัน แยกช่องทางตามเว็บไซต์ เช่น Refer / วัน off / แจ้งซ่อม เก็บกุญแจของแต่ละช่องทางใน environment ของเซิร์ฟเวอร์ต้นทาง</p>
+<div class="box"><code>SCP_NOTIFY_URL=https://talk.kpsnana.com<br>SCP_NOTIFY_TOKEN=scpn_...</code><br><span class="small">ใช้กุญแจจริงจากหน้าสร้างช่องทาง ไม่คัดลอกข้อความตัวอย่างนี้เป็นกุญแจ</span></div>
+<h3>PHP 8+ เปิด cURL — ไฟล์ SCPNotify.php</h3>
+<pre style="font-size:9pt;line-height:1.5;white-space:pre-wrap;background:#f5f3f8;padding:3mm;">require_once 'SCPNotify.php';
+$notify = new SCPNotify(
+    getenv('SCP_NOTIFY_URL'), getenv('SCP_NOTIFY_TOKEN')
+);
+$connection = $notify-&gt;connect((string) $_SESSION['user_id']);
+// บันทึก connection['id'] กับบัญชีนี้ เปิด connection['connectUrl']
+$state = $notify-&gt;status($savedConnectionId);
+// เมื่อ connected และ externalId ตรงบัญชี: บันทึก recipientId
+$notify-&gt;send($savedRecipientId, 'booking:B100:created',
+    'จองเวรสำเร็จ', 'ตรวจสอบรายการของคุณที่ระบบ Refer',
+    'https://refer.kpsnana.com/my.php');</pre>
+<h3>Node.js 22+ — ไฟล์ client.mjs</h3>
+<pre style="font-size:9pt;line-height:1.5;white-space:pre-wrap;background:#f5f3f8;padding:3mm;">import { SCPNotify } from './client.mjs';
+const notify = new SCPNotify(
+  process.env.SCP_NOTIFY_URL, process.env.SCP_NOTIFY_TOKEN
+);
+const connection = await notify.connect(String(session.userId));
+// บันทึก connection.id ของบัญชีนี้ เปิด connection.connectUrl
+const state = await notify.status(savedConnectionId);
+// เมื่อ connected และ externalId ตรงบัญชี: บันทึก recipientId
+await notify.send({
+  recipientId: savedRecipientId, eventId: 'booking:B100:created',
+  title: 'จองเวรสำเร็จ', body: 'ตรวจสอบรายการของคุณที่ระบบ Refer',
+  url: 'https://refer.kpsnana.com/my.php'
+});</pre>
+<p class="small">ตัวอย่างนี้เป็นส่วนเชื่อม API ต้องใช้ใน route ที่ตรวจ session/CSRF แล้ว ตัวแปร savedConnectionId และ savedRecipientId ต้องอ่านจากฐานข้อมูลของเจ้าของบัญชี ไม่ใช่รับผู้รับจากบุคคลทั่วไป ทดสอบ PHP จริงในเครื่องปลายทางก่อนใช้ เพราะเครื่องพัฒนารอบนี้ไม่มี PHP runtime</p>
+<p><strong>การส่งซ้ำ:</strong> ใช้ eventId เดิมและเนื้อหาเดิมเมื่อ retry ถ้าเปลี่ยนเนื้อหาด้วย ID เดิมจะได้ 409 เก็บงานรอส่งเมื่อ timeout/429/5xx และค่อยลองใหม่ ไม่สร้าง ID ใหม่ทุกครั้ง</p>
+<div class="footer"><span>SCP Notify · PHP และ Node.js</span><span>8 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ตัวอย่างจากโค้ดจริง · Refer / LINE</div>
+<h2>จาก LINE เดิม สู่ SCP Talk</h2>
+<p>ตรวจไฟล์ PHP ของ Refer ที่ผู้ใช้ให้แล้ว พบขั้นตอน LINE Login และ Messaging API แยกจาก Apps Script โดยไม่ได้แก้ไฟล์หรือเชื่อมเว็บไซต์จริงในรอบจัดทำคู่มือ</p>
+<table>
+<tr><th>ไฟล์ใน Refer</th><th>บทบาทในวิธีเดิม</th></tr>
+<tr><td><code>line-login.php</code></td><td>สร้าง state ใน session แล้วพาไป LINE Login</td></tr>
+<tr><td><code>line-callback.php</code></td><td>ตรวจ state อ่าน LINE userId ให้เลือกพนักงาน แล้วบันทึก <code>users.line_uid</code></td></tr>
+<tr><td><code>api/book.php</code></td><td>เมื่อจองสำเร็จ อ่าน line_uid ของ users.id เจ้าของการจอง แล้วส่งข้อความ</td></tr>
+<tr><td><code>includes/line_messaging.php</code><br><code>api/line-webhook.php</code></td><td>ส่วนเรียก push/reply/Flex และส่วนรับเหตุการณ์จาก LINE เพื่อโต้ตอบ</td></tr>
+</table>
+<h3>สิ่งที่จะเพิ่มเมื่อเชื่อม SCP</h3>
+<ol>
+<li>ใช้รหัสพนักงาน <code>users.id</code> ที่ตรวจสอบเจ้าของแล้วเป็น externalId</li>
+<li>เพิ่มปุ่มรับแจ้งเตือนผ่าน SCP Talk และจุดตรวจสถานะตามหน้า 4</li>
+<li>เก็บ connection ID / recipient ID ของ SCP แยกจาก <code>line_uid</code> ใช้ค่า LINE แทน recipient ID ของ SCP ไม่ได้</li>
+<li>หลังบันทึกการจอง ให้ส่งข้อความตามผู้รับของเจ้าของรายการ จะใช้ LINE เดิมร่วมกับ SCP ก็ได้ถ้าออกแบบให้ผู้ใช้เลือกและยินยอมแต่ละช่องทาง</li>
+</ol>
+<div class="box planned">จุดที่ต้องแก้ก่อนเปิดให้เชื่อมเอง: การเข้าสู่ LINE ยืนยันเจ้าของบัญชี LINE แต่ยังไม่ยืนยันว่าเป็นเจ้าของชื่อพนักงานที่เลือก ต้องตรวจบัญชีพนักงานหรือให้แอดมินอนุมัติ ห้ามเขียนทับการผูกของชื่ออื่นโดยไม่มีการตรวจสอบ</div>
+<h3>หากต้องการ Telegram หรือช่องทางภายนอกอื่น</h3>
+<p>เป็นแนวทางพัฒนาตัวเชื่อมเพิ่ม ระบบ SCP Notify ปัจจุบันรับข้อความเข้า SCP Talk ไม่ได้ส่งต่อเข้า Telegram หรือ LINE อัตโนมัติ ต้องเพิ่มการสมัครรับของแต่ละช่องทาง การผูกผู้รับ คิวส่ง และจัดการการยกเลิกแยกกัน</p>
+<p class="small">อย่านำ token ของ SCP ไปใส่ในช่องตั้งค่า LINE/Telegram เพราะเป็นคนละ API การเพิ่มช่องทางภายนอกต้องใช้ข้อมูลตั้งค่าจากบริการนั้นและทดสอบก่อนใช้งาน ไม่รวมอยู่ในขั้นตอนที่เปิดใช้แล้วของคู่มือนี้</p>
+<div class="footer"><span>SCP Notify · Refer และช่องทางภายนอก</span><span>9 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ผู้ดูแล · บอตแชตและการดูแลหลังติดตั้ง</div>
+<h2>ทำบอตเมนูคล้าย LINE</h2>
+<ol>
+<li>สร้างเว็บไซต์ใน <strong>จัดการ → SCP Notify</strong> ก่อน</li>
+<li>เปิด <strong>จัดการ → บอตแชต</strong> หรือ <code>/bots/admin</code> เลือกเว็บไซต์ หนึ่งเว็บไซต์มีบอตได้หนึ่งตัว</li>
+<li>ตั้งชื่อ รูป คำอธิบาย และข้อความต้อนรับ เพิ่มเมนูได้สูงสุด 6 ปุ่ม</li>
+<li>เลือกปุ่ม <strong>ตอบข้อความ</strong> หรือ <strong>เปิดเว็บไซต์</strong> ใส่คำสั่งเช่น help เปิดให้เจ้าหน้าที่ใช้ แล้วบันทึก</li>
+<li>เจ้าหน้าที่เข้า <strong>แชต → บอต</strong> เปิดคุย ทดสอบเมนูและข้อความ</li>
+</ol>
+<table>
+<tr><th>ปุ่มตัวอย่าง</th><th>ประเภท / ผลลัพธ์</th></tr>
+<tr><td>จองเวร</td><td>เปิดเว็บไซต์ Refer ให้ทำรายการและยืนยันที่ต้นทาง</td></tr>
+<tr><td>เวรของฉัน</td><td>เปิดหน้ารายการที่ตรวจบัญชีผู้เข้าสู่ระบบใน Refer</td></tr>
+<tr><td>ช่วยเหลือ</td><td>ตอบข้อความที่แอดมินตั้งไว้ เช่น วิธีติดต่อผู้ดูแลเวร</td></tr>
+</table>
+<div class="box note">เปิดห้องบอตไม่ได้เชื่อมผู้รับให้เอง พนักงานยังต้องยืนยัน SCP Notify ครั้งแรก เมื่อช่องทางมีบอตเปิดใช้ ข้อความจาก API ส่งเข้าห้องส่วนตัวของผู้รับด้วย กุญแจและ recipient ID ใช้ชุดเดิมได้</div>
+<p>บอตปัจจุบันเป็นเมนูและกฎตอบข้อความ ยังไม่มี AI หรือ API อ่านเวรจากเว็บโดยอัตโนมัติ ถ้าต้องการพิมพ์ถามเวรแล้วได้ข้อมูลเฉพาะคน ต้องเพิ่ม API ที่ต้นทางตรวจสิทธิ์ก่อน</p>
+<h3>เช็กลิสต์สำหรับผู้ดูแล</h3>
+<ul>
+<li><strong>ส่งทดสอบให้ฉัน:</strong> ตรวจทางรับของผู้ดูแล ไม่ได้พิสูจน์ว่าเว็บต้นทางติดตั้งตัวเชื่อมแล้ว ให้ทดสอบเหตุการณ์จริงอีกครั้ง</li>
+<li><strong>สร้างกุญแจใหม่:</strong> นำกุญแจใหม่ไปอัปเดตต้นทาง กุญแจเดิมใช้ไม่ได้ การเชื่อมผู้รับเดิมยังอยู่</li>
+<li><strong>ปิดการเชื่อมต่อเว็บไซต์:</strong> เว็บไซต์นั้นส่งแจ้งเตือนไม่ได้อีก ส่วนพนักงานยกเลิกรับเฉพาะตนได้ที่ SCP Notify</li>
+<li><strong>รับหลายคน:</strong> ทดสอบ ก/ข แยกบัญชี ใช้ eventId แยกเหตุการณ์และผู้รับสำหรับการประกาศหลายคน</li>
+</ul>
+<h3>ชุดไฟล์ประกอบในคู่มือแอดมิน</h3>
+<p class="small">ไฟล์ ZIP “SCP-Notify-Admin-Examples.zip” มีโค้ด Google Forms, ตัวเชื่อม PHP/Node.js, README วิธี API, เอกสาร Refer, คู่มือบอต และคู่มือฉบับ HTML สำหรับเปิดอ่านออฟไลน์ ตัวอย่างไม่มีกุญแจจริง ผู้ดูแลต้องตั้งกุญแจของแต่ละเว็บไซต์เองตามหน้า 2 และ 8</p>
+<div class="footer"><span>SCP Notify · บอตและดูแลระบบ</span><span>10 / 10</span></div>
+</section>
+
+</body>
+</html>

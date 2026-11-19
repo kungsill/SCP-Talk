@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="th"><head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:16px/1.7 Tahoma,sans-serif;background:#f7f3f6;color:#29212a;margin:0;padding:24px}main{max-width:520px;margin:30px auto;background:white;padding:28px;border-radius:16px}button,a{display:inline-block;padding:12px;margin:6px 0}button{background:#b92377;color:white;border:0;border-radius:8px}#status{white-space:pre-wrap}</style></head>
+<body><main><h1>รับแจ้งเตือนผ่าน SCP Talk</h1><p id="identity">กำลังตรวจบัญชี Google…</p>
+<button id="begin" disabled onclick="begin()">1. สร้างลิงก์เชื่อมบัญชีของฉัน</button>
+<p><a id="open" hidden target="_blank" rel="noopener">2. เปิด SCP Talk และกดยืนยันรับแจ้งเตือน</a></p>
+<button id="confirm" disabled onclick="confirmLink()">3. ตรวจการเชื่อมต่อหลังยืนยัน</button>
+<p id="status" role="status"></p></main><script>
+const el = id => document.getElementById(id);
+let permitted = false;
+function busy(value) { el('begin').disabled = value || !permitted; el('confirm').disabled = value || !permitted; }
+function failure(error) { el('status').textContent = error.message || 'ทำรายการไม่สำเร็จ'; busy(false); }
+google.script.run.withSuccessHandler(info => {
+  permitted = true; busy(false);
+  el('identity').textContent = 'บัญชี Google: ' + info.email;
+  el('status').textContent = info.connected ? 'มีการเชื่อมที่บันทึกไว้ หากเลิกรับแล้วให้เชื่อมใหม่' : 'เริ่มเชื่อมบัญชีด้านล่างได้เลย';
+}).withFailureHandler(failure).scpPortalInfo();
+function begin() {
+  busy(true); el('open').hidden = true;
+  google.script.run.withSuccessHandler(result => {
+    const u = new URL(result.connectUrl);
+    if (u.protocol !== 'https:') return failure({message:'ลิงก์ไม่ถูกต้อง'});
+    el('open').href = u.href; el('open').hidden = false;
+    el('status').textContent = 'กดลิงก์ในข้อ 2 แล้วกลับมากดข้อ 3 ภายใน 10 นาที'; busy(false);
+  }).withFailureHandler(failure).scpPortalBegin();
+}
+function confirmLink() {
+  busy(true);
+  google.script.run.withSuccessHandler(() => {
+    el('status').textContent = 'เชื่อมสำเร็จแล้ว ใช้อีเมล Google นี้กรอกฟอร์มเพื่อรับข้อความส่วนตัว'; busy(false);
+  }).withFailureHandler(failure).scpPortalConfirm();
+}
+</script></body></html>

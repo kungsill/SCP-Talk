@@ -42,3 +42,16 @@ export function useTermsVersion(): string {
   }, []);
   return v;
 }
+
+/** Whether the online-training system is connected (shown in the knowledge base). */
+export function useTrainingEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void serverInfoOnce().then((i) => live && setOn(!!i?.training));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return on;
+}

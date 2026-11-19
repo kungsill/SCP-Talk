@@ -26,13 +26,14 @@ export function fileKind(name: string, mime = ''): FileKind {
 
 export const fileSize = (b: number) => (b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
-export function FileCard({ name, size, mime, load, className }: { name: string; size: number; mime?: string; load: () => Promise<Blob>; className?: string }) {
+export function FileCard({ name, size, mime, load, className, onOpen }: { name: string; size: number; mime?: string; load: () => Promise<Blob>; className?: string; onOpen?: () => void }) {
   const kind = fileKind(name, mime);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { Icon } = kind;
 
   async function open() {
+    if (onOpen) return onOpen(); // shown inside the app (PDF reader)
     setBusy(true);
     setError('');
     // Open the tab now (inside the tap) so the browser does not block it.

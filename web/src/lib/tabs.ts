@@ -1,10 +1,10 @@
 /** Bottom tabs on phones, in the Android app's order. */
 export const TABS = [
-  { label: 'แชต', path: '/chats', owns: ['/chats'] },
+  { label: 'แชต', path: '/chats', owns: ['/chats', '/bots'] },
   { label: 'เอกสาร', path: '/docs', owns: ['/docs', '/drive', '/wiki'] },
-  { label: 'พื้นที่ทำงาน', path: '/work', owns: ['/work', '/announcements', '/approvals', '/attendance', '/tasks', '/forms', '/meetings', '/org', '/stats', '/admin'] },
+  { label: 'พื้นที่ทำงาน', path: '/work', owns: ['/work', '/announcements', '/approvals', '/attendance', '/tasks', '/forms', '/meetings', '/org', '/stats', '/admin', '/notify/admin'] },
   { label: 'รายชื่อ', path: '/contacts', owns: ['/contacts'] },
-  { label: 'ฉัน', path: '/me', owns: ['/me'] },
+  { label: 'ฉัน', path: '/me', owns: ['/me', '/notify'] },
 ] as const;
 
 export function activeTab(pathname: string): string | null {

@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือชุดฝึกติดตั้ง SCP Notify</title>
+<style>
+@page { size: A4; margin: 14mm; }
+* { box-sizing: border-box; }
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+body { margin: 0; background: #f4f3f7; color: #262330; font: 10.5pt/1.6 'Leelawadee UI', Tahoma, sans-serif; }
+.sheet { background: white; width: 182mm; min-height: 268mm; margin: 8mm auto; padding: 8mm; position: relative; }
+.eyebrow { color: #b82173; font-size: 10pt; font-weight: bold; letter-spacing: .4px; }
+h1 { font-size: 28pt; line-height: 1.4; margin: 6mm 0; }
+h2 { font-size: 20pt; line-height: 1.4; margin: 3mm 0 5mm; }
+h3 { font-size: 12pt; margin: 4mm 0 2mm; }
+p { margin: 0 0 3mm; }
+ol, ul { padding-left: 6mm; margin: 2mm 0 4mm; }
+li { margin: 1.5mm 0; }
+a { color: #a41b65; overflow-wrap: anywhere; }
+code { font: 9.5pt/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; margin: 3mm 0; font-size: 10pt; }
+th, td { text-align: left; vertical-align: top; border: 1px solid #dedbe5; padding: 2.5mm; overflow-wrap: anywhere; }
+th { background: #f7edf4; }
+.box { padding: 4mm; background: #f9eff5; border-left: 1mm solid #bb2377; margin: 4mm 0; }
+.note { background: #edf4fc; border-color: #3778b7; }
+.planned { background: #fff6e5; border-color: #ba8125; }
+.flow { padding: 4mm; border: 1px solid #dedbe5; border-radius: 3mm; margin: 4mm 0; text-align: center; font-weight: bold; }
+.step { display: inline-block; color: white; background: #b82173; padding: .5mm 2mm; border-radius: 1mm; font-size: 9pt; }
+.small { font-size: 9.5pt; color: #625d6d; }
+.footer { border-top: 1px solid #dedbe5; margin-top: 4mm; padding-top: 2mm; font-size: 9pt; color: #716b7c; display: flex; justify-content: space-between; }
+.toolbar { text-align: center; padding: 5mm; }
+button { border: 0; background: #b82173; color: white; padding: 3mm 5mm; border-radius: 2mm; cursor: pointer; font: inherit; }
+tr, .box, .flow { break-inside: avoid; }
+@media print {
+ body { background: white; }
+ .toolbar { display: none; }
+ .sheet { margin: 0; padding: 0; min-height: 0; width: auto; break-after: page; }
+ .sheet:last-child { break-after: auto; }
+ a { color: inherit; }
+}
+</style>
+<style>
+.code-name { font: bold 8.5pt Consolas, monospace; color: #8b1a57; margin: 3mm 0 1mm; }
+pre.code { font: 7.6pt/1.42 Consolas, monospace; background: #f7f6fa; border: 1px solid #e3e0ea; border-radius: 2mm; padding: 2mm 2.5mm; margin: 0 0 3mm; white-space: pre-wrap; break-inside: avoid; }
+pre.code .l { display: grid; grid-template-columns: 7mm 1fr; }
+pre.code .ln { color: #9a94a6; text-align: right; padding-right: 2mm; user-select: none; }
+pre.code .l > span:last-child { overflow-wrap: anywhere; }
+pre.tree { font: 8.3pt/1.5 Consolas, monospace; background: #fbf9fc; border: 1px solid #e3e0ea; border-radius: 2mm; padding: 3mm; margin: 2mm 0 3mm; white-space: pre; overflow: hidden; }
+pre.phone { font: 10pt/1.6 'Leelawadee UI', Tahoma, sans-serif; background: #fff; border: 1px solid #e3e0ea; border-left: 1.2mm solid #b82173; border-radius: 2mm; padding: 3mm 4mm; margin: 2mm 0 3mm; white-space: pre-wrap; max-width: 110mm; }
+.sheet { font-size: 9.3pt; line-height: 1.5; }
+.sheet h1 { font-size: 22pt; margin: 3mm 0 4mm; }
+.sheet h2 { font-size: 15pt; margin: 1mm 0 2.5mm; }
+.sheet h3 { font-size: 10.5pt; margin: 2.5mm 0 1.2mm; }
+.sheet p { margin: 0 0 2mm; }
+.sheet ol, .sheet ul { margin: 1mm 0 2.5mm; }
+.sheet li { margin: 0.8mm 0; }
+.sheet table { font-size: 8.5pt; margin: 2mm 0; }
+.sheet th, .sheet td { padding: 1.2mm 2mm; line-height: 1.4; }
+.sheet .box { padding: 2.5mm 3mm; margin: 2.5mm 0; }
+pre.code { font-size: 6.9pt; line-height: 1.3; padding: 1.5mm 2.2mm; }
+pre.tree { font-size: 7.8pt; line-height: 1.4; padding: 2mm 3mm; }
+</style></head>
+<body><section class="sheet">
+<div class="eyebrow">คู่มือแอดมิน · ชุดฝึกติดตั้ง SCP Notify · 19 พฤศจิกายน 2569</div>
+<h1>ติดตั้งแจ้งเตือนทีละวิธี<br>พร้อมโค้ดและคำอธิบายรายบรรทัด</h1>
+<p>ชุดนี้สอนติดตั้งการส่งแจ้งเตือนจากระบบอื่นเข้า SCP Talk แบบส่ง<strong>ถึงแต่ละคน</strong> ข้อความขึ้นหลายบรรทัด เช่น “สวัสดีครับ คุณ…” ตามด้วยรายละเอียด โค้ดทุกชิ้นอยู่ในโฟลเดอร์ <code>tools/notify/workshop/</code> และในไฟล์ ZIP ที่แนบคู่กับคู่มือนี้ ตัวเลขหน้าบรรทัดในคู่มือตรงกับไฟล์จริง</p>
+<h3>เลือกวิธีให้ตรงกับระบบต้นทาง</h3>
+<table>
+<tr><th style="width:30%">วิธี</th><th>เหมาะกับ</th><th style="width:22%">ไฟล์ที่ใช้</th></tr>
+<tr><td><b>1. Google Forms — แอดมินช่วยเชื่อม</b></td><td>เริ่มเร็วที่สุด คนรับไม่กี่คน แอดมินสร้างลิงก์ให้ทีละคน</td><td>GoogleFormsExample.gs</td></tr>
+<tr><td><b>2. Google Forms — พนักงานเชื่อมเอง</b></td><td>คนรับเยอะ ให้พนักงานเปิดหน้าเว็บ Apps Script แล้วเชื่อมบัญชีตัวเอง</td><td>+ gas/SelfService.gs, gas/Connect.html</td></tr>
+<tr><td><b>3. เว็บ PHP + MySQL</b> (เช่น Refer)</td><td>เว็บเดิมที่มีระบบเข้าสู่ระบบ ส่งเมื่อจอง/อนุมัติสำเร็จ มีคิวส่งซ้ำ</td><td>php/schema.sql, integration.php, routes.example.php</td></tr>
+<tr><td><b>4. เว็บ Node.js</b> (เช่น IPD)</td><td>เว็บ Next.js/Express ที่รันบนเซิร์ฟเวอร์</td><td>node/service.mjs, admin-demo.mjs</td></tr>
+<tr><td><b>5. ห้องบอตแชต 1:1</b></td><td>อยากให้ข้อความเข้าห้องแชตส่วนตัว มีเมนูกด ไม่ต้องแก้โค้ดต้นทาง</td><td>ตั้งค่าในหน้า จัดการ › บอตแชต</td></tr>
+<tr><td><b>6. ช่องทางภายนอก</b></td><td>ระบบที่ยังส่ง LINE OA / Telegram / MOPH Alert อยู่ ส่งคู่กันได้</td><td>external/channels.mjs</td></tr>
+</table>
+<h3>โครงไฟล์ในชุดฝึก</h3>
+<pre class="tree">tools/notify/
+├─ client.mjs, SCPNotify.php      ตัวเชื่อม API (Node / PHP) ใช้ร่วมทุกวิธี
+├─ GoogleFormsExample.gs          วิธี 1 (และใช้ร่วมกับวิธี 2)
+└─ workshop/
+   ├─ common/message.mjs          จัดข้อความหลายบรรทัด
+   ├─ gas/SelfService.gs, Connect.html     วิธี 2
+   ├─ php/schema.sql, integration.php, routes.example.php   วิธี 3
+   ├─ node/service.mjs, admin-demo.mjs     วิธี 4
+   ├─ external/channels.mjs       วิธี 6
+   └─ workshop.test.mjs           ชุดทดสอบ: node --test …</pre>
+<div class="box note"><b>หลักเดียวกันทุกวิธี:</b> ผู้รับต้อง<b>กดยืนยันใน SCP Talk เอง</b>ก่อน ระบบต้นทางจึงได้ <code>recipientId</code> ของคนนั้น · ชื่อในข้อความใช้แสดงผลเท่านั้น ห้ามใช้ชื่อเลือกผู้รับ · กุญแจ <code>scpn_…</code> อยู่ฝั่งเซิร์ฟเวอร์เท่านั้น · ส่งซ้ำด้วย <code>eventId</code> เดิมเสมอ</div>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>1 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">พื้นฐาน · ใช้กับทุกวิธี</div>
+<h2>ข้อความหลายบรรทัด: “สวัสดีครับ คุณ…”</h2>
+<p>ไฟล์ <code>workshop/common/message.mjs</code> แสดงรูปแบบที่ใช้ทุกภาษา: เก็บแต่ละบรรทัดใน array แล้ว<strong>ต่อด้วยตัวขึ้นบรรทัดจริง</strong> (<code>\n</code>) วิธี Google Forms และ PHP ในชุดนี้ใช้รูปแบบเดียวกัน</p>
+<div class="code-name">workshop/common/message.mjs</div><pre class="code"><span class="l"><span class="ln">1</span><span>// 01: แปลงชื่อ/ข้อมูลสั้นให้เป็นบรรทัดเดียว ป้องกันชื่อทำให้รูปแบบข้อความเพี้ยน</span></span><span class="l"><span class="ln">2</span><span>export const oneLine = value =&gt; String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim();</span></span><span class="l"><span class="ln">3</span><span> </span></span><span class="l"><span class="ln">4</span><span>// 04: ฟังก์ชันนี้จัดข้อความอย่างเดียว ไม่ค้นหาหรือเปลี่ยนผู้รับ</span></span><span class="l"><span class="ln">5</span><span>export function buildMessage({ name, subject, date, detail = '', footer = 'ขอบคุณครับ' }) {</span></span><span class="l"><span class="ln">6</span><span>  const lines = [</span></span><span class="l"><span class="ln">7</span><span>    `สวัสดีครับ คุณ${oneLine(name) || 'ผู้ใช้งาน'}`, // 07: บรรทัดทักทาย</span></span><span class="l"><span class="ln">8</span><span>    oneLine(subject),                                 // 08: เรื่องที่แจ้ง</span></span><span class="l"><span class="ln">9</span><span>    date ? `วันและเวลา: ${oneLine(date)}` : '',        // 09: วันและเวลา</span></span><span class="l"><span class="ln">10</span><span>    '',                                              // 10: เว้นหนึ่งบรรทัด</span></span><span class="l"><span class="ln">11</span><span>    String(detail).replace(/\r\n/g, '\n'),           // 11: รายละเอียดยาวขึ้นหลายบรรทัดได้</span></span><span class="l"><span class="ln">12</span><span>    footer,                                          // 12: ข้อความท้าย</span></span><span class="l"><span class="ln">13</span><span>  ];</span></span><span class="l"><span class="ln">14</span><span>  const body = lines.join('\n');                      // 14: ใช้ newline จริง ไม่ใช่ตัวอักษร \\n</span></span><span class="l"><span class="ln">15</span><span>  if (body.length &gt; 4000) throw new Error('ข้อความเกิน 4000 ตัวอักษร แยกเหตุการณ์หรือใส่ลิงก์รายละเอียด');</span></span><span class="l"><span class="ln">16</span><span>  return body;</span></span><span class="l"><span class="ln">17</span><span>}</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร / ปรับตรงไหน</th></tr>
+<tr><td>2</td><td><code>oneLine</code> ลบ Enter/Tab ในชื่อหรือหัวข้อ ป้องกันชื่อที่พิมพ์มาสองบรรทัดทำให้ข้อความเพี้ยน</td></tr>
+<tr><td>5</td><td>รับค่าที่ต้องการ: <code>name</code> ชื่อ, <code>subject</code> เรื่อง, <code>date</code> วันเวลา, <code>detail</code> รายละเอียด, <code>footer</code> คำลงท้าย (ไม่ใส่ = “ขอบคุณครับ”)</td></tr>
+<tr><td>7</td><td>บรรทัดแรก “สวัสดีครับ คุณ” + ชื่อ ถ้าไม่มีชื่อใช้ “ผู้ใช้งาน” เปลี่ยนเป็น “เรียน คุณ” หรือ “สวัสดีค่ะ” ได้ที่นี่</td></tr>
+<tr><td>8–9</td><td>บรรทัดเรื่องและวันเวลา ถ้าไม่ส่ง <code>date</code> บรรทัดนั้นจะว่าง</td></tr>
+<tr><td>10</td><td><code>''</code> คือบรรทัดว่าง ใช้แบ่งหัวกับรายละเอียด อยากได้หลายบรรทัดว่างให้ใส่หลายตัว</td></tr>
+<tr><td>11</td><td>รายละเอียดหลายบรรทัดได้ ส่งมาเป็นข้อความที่มี <code>\n</code> เช่น <code>['หน่วยงาน: OPD','เวร: เช้า'].join('\n')</code></td></tr>
+<tr><td>14</td><td><code>join('\n')</code> ต่อทุกบรรทัด ต้องเป็นตัวขึ้นบรรทัดจริง ถ้าพิมพ์ <code>'\\n'</code> (สองตัวอักษร) ผู้รับจะเห็นเครื่องหมายแทนการขึ้นบรรทัด</td></tr>
+<tr><td>15</td><td>SCP Talk รับข้อความยาวไม่เกิน 4,000 ตัวอักษร ยาวกว่านี้ให้ใส่ลิงก์ (<code>url</code>) ไปดูรายละเอียดที่เว็บต้นทาง</td></tr>
+</table>
+<h3>ผลที่ผู้รับเห็นใน SCP Talk</h3>
+<pre class="phone">สวัสดีครับ คุณสมศรี ใจดี
+จองเวรสำเร็จ
+วันและเวลา: 25 พฤศจิกายน 2569 เวลา 08:00–16:00
+
+หน่วยงาน: หอผู้ป่วยใน
+สถานะ: บันทึกแล้ว
+ขอบคุณครับ</pre>
+<div class="box"><b>หัวข้อ (title)</b> แสดงตัวหนาในกระดิ่งและการแจ้งเตือนบนมือถือ ควรสั้น เช่น “จองเวรสำเร็จ” ส่วน <b>body</b> คือข้อความหลายบรรทัดข้างบน และ <b>url</b> คือปุ่มเปิดเว็บต้นทาง (ต้องเป็นโดเมนที่ลงทะเบียนไว้)</div>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>2 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 1 · Google Forms · แอดมินช่วยเชื่อม</div>
+<h2>ส่งยืนยันถึงผู้กรอกฟอร์มแต่ละคน</h2>
+<h3>ติดตั้ง (ทำครั้งเดียว)</h3>
+<ol>
+<li>ใน SCP Talk: <b>จัดการ › SCP Notify</b> ใส่ชื่อ “Google Forms” และลิงก์ <code>https://docs.google.com</code> กด <b>สร้างช่องทางแจ้งเตือน</b> คัดลอกกุญแจ <code>scpn_…</code> (แสดงครั้งเดียว)</li>
+<li>ใน Google Forms: <b>การตั้งค่า › การตอบกลับ › รวบรวมอีเมล › ยืนยันแล้ว (Verified)</b> และเพิ่มคำถามชื่อ <code>ชื่อ-นามสกุล</code> (ไว้ทักทาย)</li>
+<li>เมนู ⋮ › <b>ตัวแก้ไขสคริปต์ (Apps Script)</b> ลบโค้ดเดิม วางทั้งไฟล์ <code>GoogleFormsExample.gs</code> แก้บรรทัด <code>SCP_FORM_ID</code> เป็น ID ของฟอร์ม (ตัวอักษรระหว่าง <code>/d/</code> กับ <code>/edit</code> ในลิงก์แก้ไขฟอร์ม)</li>
+<li><b>Project Settings › Script Properties</b> เพิ่ม <code>SCP_NOTIFY_URL</code> = <code>https://talk.kpsnana.com</code>, <code>SCP_NOTIFY_TOKEN</code> = กุญแจ, <code>SCP_LINK_EMAIL</code> = อีเมล Google ของคนที่จะเชื่อม</li>
+<li>เลือกฟังก์ชัน <code>createConnection</code> กด <b>Run</b> (ครั้งแรกกดอนุญาตสิทธิ์) คัดลอกลิงก์ใน Execution log ส่งให้เจ้าของอีเมลเปิดและกด <b>ยืนยันรับแจ้งเตือน</b> ภายใน 10 นาที</li>
+<li>Run <code>confirmConnection</code> → ขึ้น “เชื่อมบัญชีเรียบร้อย” · Run <code>testLinkedAccount</code> → ผู้รับเห็นข้อความทดสอบ</li>
+<li>Run <code>installTriggers</code> ครั้งเดียว: ติดตั้งการทำงานเมื่อส่งฟอร์ม และลองส่งซ้ำทุก 5 นาที</li>
+<li>เพิ่มคนถัดไป: เปลี่ยน <code>SCP_LINK_EMAIL</code> แล้วทำข้อ 5–6 ซ้ำ (ไม่ต้องรัน installTriggers อีก)</li>
+</ol>
+<h3>ส่วนที่สร้างข้อความ (ใน onFormSubmit)</h3>
+<div class="code-name">GoogleFormsExample.gs · บรรทัด 70–94</div><pre class="code"><span class="l"><span class="ln">70</span><span>  const email = String(e.response.getRespondentEmail() || '').trim().toLowerCase();</span></span><span class="l"><span class="ln">71</span><span>  if (!email) throw new Error('คำตอบนี้ไม่มีอีเมลผู้กรอก ตรวจการรวบรวมอีเมลแบบ Verified');</span></span><span class="l"><span class="ln">72</span><span>  const responseId = e.response.getId();</span></span><span class="l"><span class="ln">73</span><span>  if (!responseId) throw new Error('ไม่พบรหัสคำตอบ Google Forms');</span></span><span class="l"><span class="ln">74</span><span>  const eventId = 'form:' + scpHash_(SCP_FORM_ID + ':' + responseId);</span></span><span class="l"><span class="ln">75</span><span>  const answer = answers.find(item =&gt; item.getItem().getTitle().trim() === SCP_TEST_QUESTION);</span></span><span class="l"><span class="ln">76</span><span>  const message = answer ? String(answer.getResponse() || '').slice(0, 1000) : '';</span></span><span class="l"><span class="ln">77</span><span>  const nameAnswer = answers.find(item =&gt; item.getItem().getTitle().trim() === SCP_NAME_QUESTION);</span></span><span class="l"><span class="ln">78</span><span>  const displayName = nameAnswer ? String(nameAnswer.getResponse() || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80) : '';</span></span><span class="l"><span class="ln">79</span><span>  const time = Utilities.formatDate(e.response.getTimestamp(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm');</span></span><span class="l"><span class="ln">80</span><span>  const job = {</span></span><span class="l"><span class="ln">81</span><span>    email: email,</span></span><span class="l"><span class="ln">82</span><span>    eventId: eventId,</span></span><span class="l"><span class="ln">83</span><span>    title: 'ส่งแบบฟอร์มสำเร็จ',</span></span><span class="l"><span class="ln">84</span><span>    // แต่ละสมาชิกใน array คือหนึ่งบรรทัด; '' คือเว้นบรรทัด; join('\n') ขึ้นบรรทัดจริง</span></span><span class="l"><span class="ln">85</span><span>    body: [</span></span><span class="l"><span class="ln">86</span><span>      'สวัสดีครับ คุณ' + (displayName || 'ผู้ใช้งาน'),</span></span><span class="l"><span class="ln">87</span><span>      'ได้รับคำตอบของคุณในฟอร์ม "' + e.source.getTitle() + '" แล้ว',</span></span><span class="l"><span class="ln">88</span><span>      'เวลา: ' + time,</span></span><span class="l"><span class="ln">89</span><span>      '',</span></span><span class="l"><span class="ln">90</span><span>      message ? 'รายละเอียด: ' + message : 'บันทึกข้อมูลเรียบร้อยแล้ว',</span></span><span class="l"><span class="ln">91</span><span>      'ขอบคุณครับ',</span></span><span class="l"><span class="ln">92</span><span>    ].join('\n'),</span></span><span class="l"><span class="ln">93</span><span>    url: e.source.getPublishedUrl(),</span></span><span class="l"><span class="ln">94</span><span>  };</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร</th></tr>
+<tr><td>70</td><td>อ่านอีเมล Verified ของผู้กรอก นี่คือ<b>ตัวเลือกผู้รับ</b> ไม่ใช่ชื่อที่พิมพ์</td></tr>
+<tr><td>74</td><td><code>eventId</code> สร้างจากรหัสคำตอบ ส่งซ้ำกี่ครั้งก็ได้ข้อความเดียว</td></tr>
+<tr><td>75–78</td><td>อ่านคำตอบข้อความทดสอบและชื่อ ตัด Enter ออกจากชื่อ จำกัด 80 ตัวอักษร</td></tr>
+<tr><td>85–92</td><td>ข้อความหลายบรรทัด แก้ถ้อยคำได้ตรงนี้ เพิ่มบรรทัดใหม่ให้ใส่ <code>'…',</code> อีกหนึ่งตัวใน array</td></tr>
+<tr><td>95–104</td><td>(ถัดจากที่แสดง) ล็อกและเก็บงานรอส่งไว้ก่อน ถ้าผู้กรอกยังไม่เชื่อม ข้อความจะรอจนเชื่อมแล้วส่งรอบถัดไป</td></tr>
+</table>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>3 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 2 · Google Forms · พนักงานเชื่อมเอง</div>
+<h2>หน้าเว็บ Apps Script ให้พนักงานกดเชื่อมบัญชีตัวเอง</h2>
+<p>ใช้ร่วมกับวิธีที่ 1 ในโปรเจกต์เดียวกัน แอดมินไม่ต้องสร้างลิงก์ทีละคน พนักงานเปิดหน้าเว็บ ระบบอ่านอีเมลจาก Google ที่เข้าสู่ระบบอยู่ (พิมพ์อีเมลคนอื่นไม่ได้) แล้วผูกกับบัญชี SCP Talk</p>
+<ol>
+<li>ใน Apps Script เดิม กด <b>＋ › Script</b> ตั้งชื่อ <code>SelfService</code> วางโค้ด <code>gas/SelfService.gs</code></li>
+<li>กด <b>＋ › HTML</b> ตั้งชื่อ <code>Connect</code> (ต้องตรงกับบรรทัด 4) วางโค้ด <code>gas/Connect.html</code></li>
+<li>Script Properties เพิ่ม <code>SCP_ALLOWED_EMAILS</code> = อีเมลที่อนุญาต คั่นด้วยจุลภาค เช่น <code>a@gmail.com,b@gmail.com</code></li>
+<li><b>Deploy › New deployment › Web app</b> · Execute as: <b>User accessing the web app</b> · Who has access: <b>Anyone with Google account</b> (หรือเฉพาะโดเมนองค์กร) แล้วคัดลอกลิงก์ <code>/exec</code> แจกพนักงาน</li>
+<li>พนักงาน: เปิดลิงก์ → กด 1 สร้างลิงก์ → กด 2 เปิด SCP Talk และยืนยัน → กลับมากด 3 ตรวจการเชื่อมต่อ</li>
+</ol>
+<div class="code-name">workshop/gas/SelfService.gs · บรรทัด 11–38</div><pre class="code"><span class="l"><span class="ln">11</span><span>function scpPortalBegin() {</span></span><span class="l"><span class="ln">12</span><span>  const email = portalEmail_(); // อ่านเจ้าของบัญชีจาก Google ไม่รับ email จากหน้า HTML</span></span><span class="l"><span class="ln">13</span><span>  const result = portalRequest_('post', '/connections', { externalId: email });</span></span><span class="l"><span class="ln">14</span><span>  PropertiesService.getScriptProperties().setProperty(portalKey_('pending', email), result.id);</span></span><span class="l"><span class="ln">15</span><span>  return { connectUrl: result.connectUrl };</span></span><span class="l"><span class="ln">16</span><span>}</span></span><span class="l"><span class="ln">17</span><span>function scpPortalConfirm() {</span></span><span class="l"><span class="ln">18</span><span>  const email = portalEmail_();</span></span><span class="l"><span class="ln">19</span><span>  const p = PropertiesService.getScriptProperties();</span></span><span class="l"><span class="ln">20</span><span>  const id = p.getProperty(portalKey_('pending', email));</span></span><span class="l"><span class="ln">21</span><span>  if (!id) throw new Error('กดสร้างลิงก์ของคุณก่อน');</span></span><span class="l"><span class="ln">22</span><span>  const result = portalRequest_('get', '/connections/' + encodeURIComponent(id));</span></span><span class="l"><span class="ln">23</span><span>  if (result.status !== 'connected' || result.externalId !== email || !result.recipientId) throw new Error('ยังไม่ยืนยัน หรือหมดอายุ กรุณาตรวจลิงก์ของคุณ');</span></span><span class="l"><span class="ln">24</span><span>  // ใช้คีย์แบบเดียวกับ Forms: เมื่อเชื่อมสำเร็จ trigger ของฟอร์มอ่านผู้รับได้</span></span><span class="l"><span class="ln">25</span><span>  p.setProperty(portalKey_('recipient', email), result.recipientId);</span></span><span class="l"><span class="ln">26</span><span>  p.deleteProperty(portalKey_('pending', email));</span></span><span class="l"><span class="ln">27</span><span>  return { connected: true }; // เจ้าของ trigger จะลองส่งคิวที่รอในรอบถัดไป</span></span><span class="l"><span class="ln">28</span><span>}</span></span><span class="l"><span class="ln">29</span><span> </span></span><span class="l"><span class="ln">30</span><span>function portalEmail_() {</span></span><span class="l"><span class="ln">31</span><span>  // Deploy แบบ Execute as: User accessing the web app</span></span><span class="l"><span class="ln">32</span><span>  const email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();</span></span><span class="l"><span class="ln">33</span><span>  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Google ไม่ส่งอีเมลที่ยืนยันแล้ว กรุณาตรวจการ Deploy/บัญชี ไม่ใช้ช่องกรอกอีเมลแทน');</span></span><span class="l"><span class="ln">34</span><span>  const p = PropertiesService.getScriptProperties();</span></span><span class="l"><span class="ln">35</span><span>  // แอดมินต้องกำหนดอีเมลที่อนุญาตก่อนเปิดใช้ คั่นด้วย comma</span></span><span class="l"><span class="ln">36</span><span>  const allowed = String(p.getProperty('SCP_ALLOWED_EMAILS') || '').toLowerCase().split(',').map(s =&gt; s.trim()).filter(Boolean);</span></span><span class="l"><span class="ln">37</span><span>  if (!allowed.includes(email)) throw new Error('บัญชีนี้ยังไม่ได้รับอนุญาต กรุณาติดต่อแอดมิน');</span></span><span class="l"><span class="ln">38</span><span>  return email;</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร</th></tr>
+<tr><td>12–15</td><td>สร้างลิงก์เชื่อมของ “อีเมลตัวเอง” เก็บรหัสรอยืนยัน ส่งกลับเฉพาะลิงก์ให้หน้าเว็บ (กุญแจไม่ออกจากเซิร์ฟเวอร์ Google)</td></tr>
+<tr><td>20–23</td><td>ตรวจว่ากดยืนยันแล้ว และอีเมลของลิงก์ตรงกับคนที่เปิดหน้าอยู่ ถ้าไม่ตรงไม่บันทึก</td></tr>
+<tr><td>25</td><td>บันทึกผู้รับด้วย<b>คีย์รูปแบบเดียวกับวิธีที่ 1</b> ฟอร์มจึงส่งถึงคนที่เชื่อมผ่านหน้านี้ได้ทันที (ทดสอบแล้วในชุดทดสอบ)</td></tr>
+<tr><td>32–33</td><td>อีเมลมาจาก Google เท่านั้น ถ้า Deploy ผิดแบบจะไม่ได้อีเมลและหยุดทำงาน แทนที่จะให้กรอกเอง</td></tr>
+<tr><td>36–37</td><td>อนุญาตเฉพาะอีเมลในรายชื่อของแอดมิน คนอื่นเปิดลิงก์ได้แต่เชื่อมไม่ได้</td></tr>
+</table>
+<div class="box planned"><b>ข้อจำกัดที่ควรรู้:</b> แบบ “User accessing” พนักงานแต่ละคนต้องกดอนุญาตสิทธิ์สคริปต์ครั้งแรก (เชื่อมต่อบริการภายนอก) ถ้าไม่อยากให้พนักงานเห็นหน้าขออนุญาต ใช้วิธีที่ 1 หรือทำปุ่มเชื่อมในเว็บต้นทางแบบวิธีที่ 3–4 แทน</div>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>4 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 3 · เว็บ PHP + MySQL (เช่น Refer) · ตอนที่ 1</div>
+<h2>วางไฟล์ เตรียมตาราง และปุ่มเชื่อมบัญชี</h2>
+<h3>วางไฟล์ตรงไหน</h3>
+<pre class="tree">เว็บไซต์ของคุณ/
+├─ includes/scp/            ← นอก public หรือปิด direct access (.htaccess: Deny from all)
+│  ├─ SCPNotify.php         ← คัดลอกจาก tools/notify/
+│  └─ integration.php       ← คัดลอกจาก workshop/php/
+├─ api/scp-connect.php      ← route ใหม่ (POST) เรียก begin()
+├─ api/scp-confirm.php      ← route ใหม่ (POST) เรียก confirm()
+├─ api/book.php             ← ไฟล์เดิม: เพิ่ม enqueue() ก่อน commit
+└─ cron/scp-flush.php       ← ไฟล์ใหม่ รันทุก 1 นาที เรียก flush()</pre>
+<ol>
+<li>รัน <code>php/schema.sql</code> ใน phpMyAdmin: ได้ตาราง <code>scp_notify_links</code> (ผูกผู้ใช้กับผู้รับ) และ <code>scp_notify_outbox</code> (คิวรอส่ง) ไม่แตะตารางผู้ใช้เดิม</li>
+<li>ตั้งค่าเซิร์ฟเวอร์ (ไม่ใช่ในโค้ด): <code>SCP_NOTIFY_URL=https://talk.kpsnana.com</code> และ <code>SCP_NOTIFY_TOKEN=scpn_…</code> เช่นใน <code>.env</code> หรือ Apache <code>SetEnv</code> ต้องเปิด extension <b>cURL</b></li>
+<li>หน้าโปรไฟล์: ปุ่ม “รับแจ้งเตือนผ่าน SCP Talk” → <code>scp-connect.php</code> แล้วเปิดลิงก์ · ปุ่ม “ตรวจการเชื่อมต่อ” → <code>scp-confirm.php</code></li>
+</ol>
+<div class="code-name">workshop/php/integration.php · บรรทัด 9–38</div><pre class="code"><span class="l"><span class="ln">9</span><span>    public function begin(string $authenticatedUserId): string</span></span><span class="l"><span class="ln">10</span><span>    {</span></span><span class="l"><span class="ln">11</span><span>        // รหัสมาจาก session ที่ตรวจเจ้าของแล้ว ไม่อ่าน $_POST['user_id'] ตรง ๆ</span></span><span class="l"><span class="ln">12</span><span>        $result = $this-&gt;client-&gt;connect($authenticatedUserId);</span></span><span class="l"><span class="ln">13</span><span>        $find = $this-&gt;db-&gt;prepare('SELECT user_id FROM scp_notify_links WHERE user_id=?');</span></span><span class="l"><span class="ln">14</span><span>        $find-&gt;execute([$authenticatedUserId]);</span></span><span class="l"><span class="ln">15</span><span>        if ($find-&gt;fetchColumn() !== false) {</span></span><span class="l"><span class="ln">16</span><span>            $stmt = $this-&gt;db-&gt;prepare('UPDATE scp_notify_links SET connection_id=? WHERE user_id=?');</span></span><span class="l"><span class="ln">17</span><span>            $stmt-&gt;execute([$result['id'], $authenticatedUserId]);</span></span><span class="l"><span class="ln">18</span><span>        } else {</span></span><span class="l"><span class="ln">19</span><span>            $stmt = $this-&gt;db-&gt;prepare('INSERT INTO scp_notify_links(user_id,connection_id) VALUES(?,?)');</span></span><span class="l"><span class="ln">20</span><span>            $stmt-&gt;execute([$authenticatedUserId, $result['id']]);</span></span><span class="l"><span class="ln">21</span><span>        }</span></span><span class="l"><span class="ln">22</span><span>        return $result['connectUrl']; // ส่งลิงก์ให้เจ้าของบัญชีเปิด</span></span><span class="l"><span class="ln">23</span><span>    }</span></span><span class="l"><span class="ln">24</span><span> </span></span><span class="l"><span class="ln">25</span><span>    public function confirm(string $authenticatedUserId): void</span></span><span class="l"><span class="ln">26</span><span>    {</span></span><span class="l"><span class="ln">27</span><span>        $stmt = $this-&gt;db-&gt;prepare('SELECT connection_id FROM scp_notify_links WHERE user_id=?');</span></span><span class="l"><span class="ln">28</span><span>        $stmt-&gt;execute([$authenticatedUserId]);</span></span><span class="l"><span class="ln">29</span><span>        $id = $stmt-&gt;fetchColumn();</span></span><span class="l"><span class="ln">30</span><span>        if (!$id) throw new RuntimeException('สร้างลิงก์ก่อน');</span></span><span class="l"><span class="ln">31</span><span>        $state = $this-&gt;client-&gt;status($id);</span></span><span class="l"><span class="ln">32</span><span>        if ($state['status'] !== 'connected' || $state['externalId'] !== $authenticatedUserId || empty($state['recipientId'])) {</span></span><span class="l"><span class="ln">33</span><span>            throw new RuntimeException('ยังไม่ยืนยัน/ลิงก์หมดอายุ/รหัสบัญชีไม่ตรง');</span></span><span class="l"><span class="ln">34</span><span>        }</span></span><span class="l"><span class="ln">35</span><span>        $stmt = $this-&gt;db-&gt;prepare('UPDATE scp_notify_links SET recipient_id=?,connection_id=NULL WHERE user_id=? AND connection_id=?');</span></span><span class="l"><span class="ln">36</span><span>        $stmt-&gt;execute([$state['recipientId'], $authenticatedUserId, $id]);</span></span><span class="l"><span class="ln">37</span><span>        if ($stmt-&gt;rowCount() !== 1) throw new RuntimeException('มีการสร้างลิงก์ใหม่ กรุณาตรวจลิงก์ล่าสุด');</span></span><span class="l"><span class="ln">38</span><span>    }</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร</th></tr>
+<tr><td>9–12</td><td><code>begin()</code> รับรหัสผู้ใช้จาก <b>session ที่เข้าสู่ระบบแล้ว</b> (เช่น <code>$_SESSION['user_id']</code>) ห้ามรับจากช่องกรอก ขอลิงก์เชื่อมจาก SCP Talk</td></tr>
+<tr><td>13–22</td><td>เก็บรหัสรอยืนยันของผู้ใช้คนนี้ แล้วส่งคืนเฉพาะลิงก์ <code>connectUrl</code> ให้หน้าเว็บเปิด</td></tr>
+<tr><td>31–33</td><td><code>confirm()</code> ถามสถานะ ต้อง <code>connected</code> และรหัสบัญชีต้องตรงกับคนที่กด</td></tr>
+<tr><td>35–37</td><td>บันทึก <code>recipient_id</code> เฉพาะเมื่อยังเป็นลิงก์ล่าสุด ป้องกันกดสร้างลิงก์ซ้อนกันแล้วผูกผิด</td></tr>
+</table>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>5 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 3 · เว็บ PHP + MySQL · ตอนที่ 2</div>
+<h2>ส่งเมื่อจองสำเร็จ: เข้าคิวก่อน commit แล้ว cron ส่ง</h2>
+<p>อย่าเรียก SCP Talk ตรง ๆ ระหว่างบันทึกการจอง ถ้าเน็ตช้า การจองจะช้าตาม และถ้าจองไม่สำเร็จแต่ส่งแจ้งไปแล้วจะผิด ให้<b>บันทึกงานลงคิวใน transaction เดียวกับการจอง</b> แล้วให้ cron ส่งทีหลัง</p>
+<div class="code-name">workshop/php/routes.example.php · บรรทัด 20–27</div><pre class="code"><span class="l"><span class="ln">20</span><span>// ใน transaction เดิมของ api/book.php หลัง INSERT การจองและได้ $bookingId:</span></span><span class="l"><span class="ln">21</span><span>// $notify-&gt;enqueue((string)$userId, 'booking:' . $bookingId . ':created:' . $userId,</span></span><span class="l"><span class="ln">22</span><span>//     $user['display_name'], implode("\n", ['วันที่: 25 พฤศจิกายน', 'เวร: เช้า']),</span></span><span class="l"><span class="ln">23</span><span>//     'https://refer.kpsnana.com/my.php');</span></span><span class="l"><span class="ln">24</span><span>// $pdo-&gt;commit(); // commit ของรายการจริง แล้วให้ cron ส่งภายหลัง</span></span><span class="l"><span class="ln">25</span><span> </span></span><span class="l"><span class="ln">26</span><span>// ในไฟล์ cron แยก ซึ่ง require config + สร้าง PDO/client/integration แล้ว:</span></span><span class="l"><span class="ln">27</span><span>// $notify-&gt;flush();</span></span></pre>
+<div class="code-name">workshop/php/integration.php · บรรทัด 41–56</div><pre class="code"><span class="l"><span class="ln">41</span><span>    public function enqueue(string $ownerId, string $eventId, string $name, string $detail, string $url = ''): bool</span></span><span class="l"><span class="ln">42</span><span>    {</span></span><span class="l"><span class="ln">43</span><span>        if (!$this-&gt;db-&gt;inTransaction()) throw new RuntimeException('บันทึก outbox ใน transaction ของรายการจริง');</span></span><span class="l"><span class="ln">44</span><span>        if ($eventId === '' || strlen($eventId) &gt; 190) throw new RuntimeException('eventId ไม่ถูกต้อง');</span></span><span class="l"><span class="ln">45</span><span>        $stmt = $this-&gt;db-&gt;prepare('SELECT recipient_id FROM scp_notify_links WHERE user_id=?');</span></span><span class="l"><span class="ln">46</span><span>        $stmt-&gt;execute([$ownerId]);</span></span><span class="l"><span class="ln">47</span><span>        $recipient = $stmt-&gt;fetchColumn();</span></span><span class="l"><span class="ln">48</span><span>        if (!$recipient) return false; // ผู้ยังไม่เชื่อม: ไม่ส่งแทนไปผู้ดูแล</span></span><span class="l"><span class="ln">49</span><span>        $name = trim(str_replace(["\r", "\n"], ' ', $name));</span></span><span class="l"><span class="ln">50</span><span>        $body = implode("\n", [</span></span><span class="l"><span class="ln">51</span><span>            'สวัสดีครับ คุณ' . ($name ?: 'ผู้ใช้งาน'), // บรรทัด 1</span></span><span class="l"><span class="ln">52</span><span>            'บันทึกการจองเวรของคุณแล้ว',              // บรรทัด 2</span></span><span class="l"><span class="ln">53</span><span>            '',                                      // เว้นบรรทัด</span></span><span class="l"><span class="ln">54</span><span>            $detail,                                 // หลายบรรทัดจากต้นทางได้</span></span><span class="l"><span class="ln">55</span><span>            'ขอบคุณครับ',                             // บรรทัดท้าย</span></span><span class="l"><span class="ln">56</span><span>        ]);</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร</th></tr>
+<tr><td>43</td><td>บังคับเรียกภายใน transaction (หลัง <code>beginTransaction()</code> ก่อน <code>commit()</code>) การจองกับคิวจึงสำเร็จหรือยกเลิกพร้อมกัน</td></tr>
+<tr><td>45–48</td><td>หา recipient ของ<b>เจ้าของรายการ</b> ถ้ายังไม่เชื่อมจะคืน false และไม่ส่งแทนให้ใคร</td></tr>
+<tr><td>49–56</td><td>ข้อความหลายบรรทัด แก้บรรทัด 52 ให้ตรงเหตุการณ์ เช่น “คำขอวัน off ได้รับอนุมัติแล้ว”</td></tr>
+</table>
+<h3>ตั้ง cron ส่งทุก 1 นาที</h3>
+<p><code>cron/scp-flush.php</code>: require config + สร้าง <code>$pdo</code>, <code>$client</code>, <code>$notify</code> เหมือน routes.example.php แล้วเรียก <code>$notify-&gt;flush();</code></p>
+<p>Linux: <code>* * * * * php /var/www/site/cron/scp-flush.php</code> · Windows: Task Scheduler ทุก 1 นาที สั่ง <code>php.exe C:\site\cron\scp-flush.php</code></p>
+<table>
+<tr><th style="width:22%">สถานะในคิว</th><th>ความหมาย / ต้องทำอะไร</th></tr>
+<tr><td>waiting</td><td>รอส่ง หรือส่งไม่สำเร็จชั่วคราว (เน็ต/429/5xx) ระบบลองใหม่เองโดยรอนานขึ้นเรื่อย ๆ สูงสุด 5 นาที</td></tr>
+<tr><td>sending</td><td>กำลังส่ง ถ้าค้างเกิน 90 วินาที (cron ดับ) จะกลับเป็น waiting และส่งด้วย eventId เดิม ไม่ซ้ำ</td></tr>
+<tr><td>sent</td><td>SCP Talk รับแล้ว (202) ข้อความอยู่ในกระดิ่งของผู้รับ</td></tr>
+<tr><td>needs-link</td><td>ผู้รับยกเลิกการเชื่อมแล้ว (404) ระบบลบผู้รับเดิม ให้เจ้าของบัญชีกดเชื่อมใหม่</td></tr>
+<tr><td>needs-review</td><td>กุญแจผิด/ข้อมูลผิด/eventId ซ้ำแต่เนื้อหาต่าง (400/401/403/409) ให้แอดมินตรวจ</td></tr>
+</table>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>6 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 4 · เว็บ Node.js (เช่น IPD, Next.js, Express)</div>
+<h2>บริการส่งแจ้งเตือนฝั่งเซิร์ฟเวอร์</h2>
+<ol>
+<li>คัดลอก <code>client.mjs</code>, <code>workshop/common/message.mjs</code>, <code>workshop/node/service.mjs</code> ไปไว้ในโฟลเดอร์ฝั่งเซิร์ฟเวอร์ (เช่น <code>src/server/scp/</code>) ห้ามอยู่ในโค้ดที่ส่งไปเบราว์เซอร์ ใช้ Node 22+ ไม่ต้องลง package เพิ่ม</li>
+<li>ตั้ง environment <code>SCP_NOTIFY_URL</code>, <code>SCP_NOTIFY_TOKEN</code> และ <code>SCP_DATA_FILE</code> (ไฟล์คิว นอกโฟลเดอร์ public)</li>
+<li>ลองจากเครื่องแอดมิน: <code>node admin-demo.mjs connect nurse01</code> → ยืนยันใน SCP Talk → <code>… confirm nurse01</code> → <code>… send nurse01 "สมศรี ใจดี" B-001</code> · เว็บจริง: route ที่ตรวจ session เรียก <code>connect()</code>/<code>confirm()</code>, หลังบันทึกการจองเรียก <code>enqueue()</code>, งานทุก 1 นาทีเรียก <code>flush()</code></li>
+</ol>
+<div class="code-name">workshop/node/service.mjs · บรรทัด 50–88</div><pre class="code"><span class="l"><span class="ln">50</span><span>  enqueue({ userId, recordId, type, name, subject, date, detail, url = '' }) {</span></span><span class="l"><span class="ln">51</span><span>    const id = identity(userId);</span></span><span class="l"><span class="ln">52</span><span>    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(recordId) || !/^[A-Za-z0-9._-]{1,40}$/.test(type)) throw new Error('รหัสเหตุการณ์ไม่ถูกต้อง');</span></span><span class="l"><span class="ln">53</span><span>    const eventId = `${type}:${recordId}:${id}`; // คนละผู้รับต้องมี event ID แยกกัน</span></span><span class="l"><span class="ln">54</span><span>    const input = { userId: id, payload: { eventId, title: subject, body: buildMessage({ name, subject, date, detail }), url } };</span></span><span class="l"><span class="ln">55</span><span>    const existing = this.store.value.jobs[eventId];</span></span><span class="l"><span class="ln">56</span><span>    if (existing) {</span></span><span class="l"><span class="ln">57</span><span>      if (existing.input !== JSON.stringify(input)) throw new Error('เหตุการณ์เดิมมีเนื้อหาต่างกัน');</span></span><span class="l"><span class="ln">58</span><span>      return eventId; // ใช้รายการเก่า ไม่ส่งซ้ำด้วย event ID ใหม่</span></span><span class="l"><span class="ln">59</span><span>    }</span></span><span class="l"><span class="ln">60</span><span>    this.store.value.jobs[eventId] = { ...input, input: JSON.stringify(input), state: 'waiting', attempts: 0 };</span></span><span class="l"><span class="ln">61</span><span>    this.store.save(); // ระบบจริง: ควรบันทึก outbox ใน transaction เดียวกับการจอง</span></span><span class="l"><span class="ln">62</span><span>    return eventId;</span></span><span class="l"><span class="ln">63</span><span>  }</span></span><span class="l"><span class="ln">64</span><span>  async flush() {</span></span><span class="l"><span class="ln">65</span><span>    let attempted = 0;</span></span><span class="l"><span class="ln">66</span><span>    for (const job of Object.values(this.store.value.jobs)) {</span></span><span class="l"><span class="ln">67</span><span>      if (attempted &gt;= 10) break;</span></span><span class="l"><span class="ln">68</span><span>      if (job.state !== 'waiting' || (job.nextTry || 0) &gt; Date.now()) continue;</span></span><span class="l"><span class="ln">69</span><span>      const account = this.store.value.accounts[job.userId];</span></span><span class="l"><span class="ln">70</span><span>      if (!account?.recipient) continue; // ไม่ส่งแทนไปยังแอดมิน</span></span><span class="l"><span class="ln">71</span><span>      job.payload.recipientId ??= account.recipient; // ตรึง payload ก่อนส่งครั้งแรก</span></span><span class="l"><span class="ln">72</span><span>      job.attempts++; attempted++;</span></span><span class="l"><span class="ln">73</span><span>      this.store.save();</span></span><span class="l"><span class="ln">74</span><span>      try {</span></span><span class="l"><span class="ln">75</span><span>        await this.client.send(job.payload);</span></span><span class="l"><span class="ln">76</span><span>        job.state = 'sent'; // 202 หมายถึงรับเข้าระบบแล้ว ไม่รับประกันว่าผู้ใช้เปิดอ่าน</span></span><span class="l"><span class="ln">77</span><span>      } catch (error) {</span></span><span class="l"><span class="ln">78</span><span>        job.lastStatus = error.status || 'network'; // ไม่เก็บ token/รายละเอียดตอบกลับลง log</span></span><span class="l"><span class="ln">79</span><span>        if (error.status === 404) {</span></span><span class="l"><span class="ln">80</span><span>          job.state = 'needs-link';</span></span><span class="l"><span class="ln">81</span><span>          if (account.recipient === job.payload.recipientId) delete account.recipient;</span></span><span class="l"><span class="ln">82</span><span>        } else if ([400, 401, 403, 409].includes(error.status)) job.state = 'needs-review';</span></span><span class="l"><span class="ln">83</span><span>        else job.nextTry = Date.now() + Math.min(300000, 5000 * 2 ** Math.min(job.attempts, 6));</span></span><span class="l"><span class="ln">84</span><span>      }</span></span><span class="l"><span class="ln">85</span><span>      this.store.save();</span></span><span class="l"><span class="ln">86</span><span>    }</span></span><span class="l"><span class="ln">87</span><span>    return { attempted };</span></span><span class="l"><span class="ln">88</span><span>  }</span></span></pre>
+<table>
+<tr><th style="width:14%">บรรทัด</th><th>ทำอะไร</th></tr>
+<tr><td>53–54</td><td><code>eventId</code> = ชนิด + รหัสรายการ + ผู้รับ เช่น <code>booking.created:B-77:nurse01</code> คงที่ทุกครั้งที่ลองส่ง · ข้อความสร้างด้วย <code>buildMessage</code> (หน้า 2)</td></tr>
+<tr><td>56–58</td><td>เรียกซ้ำด้วยเหตุการณ์เดิม → ใช้งานเดิม ไม่เพิ่มคิว · เนื้อหาต่างแต่ ID เดิม → แจ้ง error ให้ตรวจ</td></tr>
+<tr><td>67–71</td><td>ส่งครั้งละไม่เกิน 10 งาน ข้ามงานที่ยังไม่ถึงเวลาหรือคนที่ยังไม่เชื่อม และตรึงผู้รับไว้กับงาน การลองซ้ำจึงส่ง payload เดิม</td></tr>
+<tr><td>79–83</td><td>404 → needs-link และลืมผู้รับเดิม · 400/401/403/409 → needs-review · อื่น ๆ → รอนานขึ้นทีละเท่าแล้วลองใหม่</td></tr>
+</table>
+<div class="box planned"><b>ก่อนใช้งานจริง:</b> <code>FileStore</code> เป็นคิวบนไฟล์ ใช้ได้กับ process เดียว เว็บหลาย process ให้เก็บคิวในฐานข้อมูล (เช่น Prisma) แบบตาราง outbox ของวิธี PHP</div>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>7 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">วิธีที่ 5 และ 6</div>
+<h2>ห้องบอตแชต 1:1 และช่องทางภายนอก</h2>
+<h3>วิธีที่ 5 — ให้ข้อความเข้าห้องบอตส่วนตัว (ไม่ต้องแก้โค้ดต้นทาง)</h3>
+<ol>
+<li><b>จัดการ › บอตแชต › สร้างบอต</b> เลือกเว็บไซต์เดียวกับที่สร้างใน SCP Notify ตั้งชื่อ รูป ข้อความต้อนรับ</li>
+<li>เพิ่มเมนูได้ 6 ปุ่ม: <b>เปิดเว็บไซต์</b> (เช่น “ดูเวรของฉัน” → <code>https://refer.kpsnana.com/my.php</code>) หรือ <b>ตอบข้อความ</b> (เช่น “วิธีจองเวร” → ข้อความอธิบาย) พร้อมคำสั่งที่พิมพ์ได้</li>
+<li>เปิดใช้งานบอต ตั้งแต่นั้นข้อความที่ส่งผ่าน API เดิม (วิธี 1–4) จะเข้า<b>ห้องแชตของบอตกับผู้รับคนนั้น</b>ด้วย และกระดิ่งจะพาเข้าห้อง ใช้กุญแจ/recipientId/eventId เดิมทั้งหมด</li>
+</ol>
+<div class="box note">ห้องบอตเป็นห้องส่วนตัวระหว่างบอตกับผู้รับเท่านั้น คนอื่นอ่านไม่ได้ บอตโทรไม่ได้ และปุ่มเปิดเว็บใช้ได้เฉพาะโดเมนที่แอดมินเชื่อมไว้ การจอง/ยกเลิกจริงยังทำในเว็บต้นทาง</div>
+<h3>วิธีที่ 6 — ส่งคู่กับ LINE OA / Telegram / MOPH Alert เดิม</h3>
+<p>ถ้าระบบยังส่ง LINE อยู่ ส่ง SCP Talk เพิ่มได้โดยใช้ข้อความเดียวกัน ตัวอย่างฟังก์ชันอยู่ใน <code>workshop/external/channels.mjs</code> (ฝั่งเซิร์ฟเวอร์เท่านั้น)</p>
+<table>
+<tr><th style="width:22%">ช่องทาง</th><th>ต้องมีอะไร</th><th style="width:30%">ระวัง</th></tr>
+<tr><td>LINE OA</td><td>Channel access token และ LINE user ID (U…) ที่ได้จากการผูกบัญชี เช่น รหัส 6 หลักแบบ IPD</td><td>มีโควตาข้อความต่อเดือน ผู้รับต้องเป็นเพื่อน OA</td></tr>
+<tr><td>Telegram</td><td>Bot token และ chat ID ส่วนตัวหลังผู้รับกด Start</td><td>อย่าส่งข้อมูลผู้ป่วย</td></tr>
+<tr><td>MOPH Alert</td><td>client/secret key ที่ได้รับอนุญาต และ cid ของผู้รับ</td><td>เลขบัตรไม่ได้พิสูจน์ว่าเป็นเจ้าของ</td></tr>
+</table>
+<p class="small">แนะนำ: ให้ SCP Talk เป็นช่องทางหลักสำหรับเรื่องงานภายใน (ข้อมูลอยู่ในเครื่องแม่ข่ายของโรงพยาบาล ไม่มีโควตา) และคง LINE ไว้ช่วงเปลี่ยนผ่านสำหรับคนที่ยังไม่เชื่อม แต่ละช่องทางใช้ eventId ของตัวเอง เช่น <code>…:scp</code> และ <code>…:line</code></p>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>8 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ตรวจรับงาน</div>
+<h2>ทดสอบและแก้ปัญหา</h2>
+<h3>ลำดับทดสอบ (ทุกวิธี)</h3>
+<ol>
+<li>ใน SCP Notify กด <b>ส่งทดสอบให้ฉัน</b> → กระดิ่งของแอดมินต้องมีข้อความ (ตรวจว่า SCP Talk รับได้)</li>
+<li>เชื่อมบัญชีทดสอบ 1 คน → สถานะ <code>connected</code> → ส่งข้อความทดสอบ → คนนั้นเห็นในกระดิ่ง (และห้องบอตถ้าเปิด)</li>
+<li>ทำเหตุการณ์จริง 1 ครั้ง (ส่งฟอร์ม/จองเวร) → ข้อความขึ้นหลายบรรทัด ชื่อถูก ลิงก์เปิดได้</li>
+<li>ทำเหตุการณ์เดิมซ้ำ (รีเฟรชหน้า/รัน cron ซ้ำ) → ต้องไม่มีข้อความซ้ำ</li>
+<li>ให้ผู้รับยกเลิกการเชื่อมที่ <b>SCP Notify</b> → ส่งอีกครั้ง → ต้องไม่ได้รับ และงานเป็น needs-link</li>
+<li>หน้า SCP Notify ของแอดมิน → จำนวนผู้เชื่อมและข้อความต้นทางเพิ่มขึ้นถูกต้อง</li>
+</ol>
+<h3>ข้อความผิดพลาดที่พบบ่อย</h3>
+<table>
+<tr><th style="width:26%">อาการ / รหัส</th><th>สาเหตุ</th><th style="width:32%">แก้ไข</th></tr>
+<tr><td>401</td><td>กุญแจผิด ถูกสร้างใหม่ หรือเว็บไซต์ถูกปิด</td><td>คัดลอกกุญแจล่าสุดไปตั้งที่ต้นทาง</td></tr>
+<tr><td>404 ตอนส่ง</td><td>ผู้รับยกเลิกการเชื่อม หรือออกจากองค์กร</td><td>ให้เจ้าของบัญชีเชื่อมใหม่</td></tr>
+<tr><td>400 ลิงก์ไม่ถูกต้อง</td><td><code>url</code> ไม่ใช่โดเมนที่ลงทะเบียน (โดเมนย่อยไม่รวมอัตโนมัติ)</td><td>แก้ลิงก์ หรือสร้างเว็บไซต์ของโดเมนนั้นเพิ่ม</td></tr>
+<tr><td>409</td><td>ใช้ eventId เดิมแต่เนื้อหาต่างกัน</td><td>เหตุการณ์ใหม่ต้องมี eventId ใหม่ ลองส่งซ้ำต้องใช้เนื้อหาเดิม</td></tr>
+<tr><td>429</td><td>ส่งเกิน 120 คำขอ/นาที/เว็บไซต์</td><td>ส่งผ่านคิว ไม่วนตรวจสถานะจากทุกเบราว์เซอร์</td></tr>
+<tr><td>ข้อความขึ้น \n</td><td>ใช้ <code>'\\n'</code> แทนตัวขึ้นบรรทัดจริง</td><td>ใช้ <code>join('\n')</code> / <code>implode("\n", …)</code></td></tr>
+<tr><td>ลิงก์เชื่อมใช้ไม่ได้</td><td>เกิน 10 นาที หรือใช้ไปแล้ว</td><td>สร้างลิงก์ใหม่</td></tr>
+<tr><td>Apps Script: ไม่ได้อีเมล</td><td>Deploy ไม่ใช่ “User accessing the web app”</td><td>Deploy ใหม่ตามหน้า 4</td></tr>
+<tr><td>ฟอร์มไม่ส่ง</td><td>ไม่ได้เปิดรวบรวมอีเมลแบบ Verified หรือยังไม่รัน installTriggers</td><td>ตรวจตามหน้า 3</td></tr>
+</table>
+<p class="small">โค้ดในชุดนี้ผ่านชุดทดสอบ <code>node --test tools/notify/workshop/workshop.test.mjs</code> (ข้อความหลายบรรทัด คิวส่งซ้ำ ผู้รับยกเลิก และหน้าเชื่อมเองร่วมกับฟอร์ม) ส่วน PHP ต้องทดสอบบนเครื่องต้นทางที่มี PHP 8 + cURL</p>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>9 / 10</span></div>
+</section>
+
+<section class="sheet">
+<div class="eyebrow">ก่อนเปิดใช้จริง</div>
+<h2>ตรวจความปลอดภัยและสรุป</h2>
+<table>
+<tr><th style="width:6%">✓</th><th>รายการ</th></tr>
+<tr><td>☐</td><td>กุญแจ <code>scpn_…</code> อยู่ใน environment / Script Properties เท่านั้น ไม่อยู่ใน Git, HTML, JavaScript ฝั่งเบราว์เซอร์ หรือข้อความแชต</td></tr>
+<tr><td>☐</td><td>route เชื่อมบัญชีอ่านผู้ใช้จาก session ที่ตรวจแล้ว ป้องกัน CSRF ตามระบบเดิม และไม่มีช่องให้กรอกรหัสบัญชีคนอื่น</td></tr>
+<tr><td>☐</td><td>เลือกผู้รับจาก <code>recipientId</code> ของเจ้าของรายการ ไม่เลือกจากชื่อที่พิมพ์ (ชื่อซ้ำ/สะกดต่างกันได้)</td></tr>
+<tr><td>☐</td><td>ทุกเหตุการณ์มี eventId คงที่ หนึ่งเหตุการณ์ต่อหนึ่งผู้รับ ลองส่งซ้ำด้วย ID และเนื้อหาเดิม</td></tr>
+<tr><td>☐</td><td>ข้อความไม่มีข้อมูลผู้ป่วย เลขบัตร หรือรหัสผ่าน ใส่ลิงก์ให้ไปดูรายละเอียดในเว็บต้นทางที่ต้องเข้าสู่ระบบ</td></tr>
+<tr><td>☐</td><td>ไฟล์คิว/ตาราง outbox ไม่อยู่ใน public และสำรองพร้อมฐานข้อมูลเว็บ</td></tr>
+<tr><td>☐</td><td>ถ้ากุญแจหลุด: กด <b>สร้างกุญแจใหม่</b> ในหน้า SCP Notify แล้วอัปเดตต้นทาง ผู้รับเดิมยังเชื่อมอยู่</td></tr>
+</table>
+<h3>สรุปว่าอะไรวางตรงไหน</h3>
+<table>
+<tr><th style="width:24%">ที่</th><th>สิ่งที่อยู่</th></tr>
+<tr><td>SCP Talk</td><td>เว็บไซต์ + กุญแจ (จัดการ › SCP Notify), บอตและเมนู (จัดการ › บอตแชต), การยืนยันของผู้รับ, กล่องข้อความ</td></tr>
+<tr><td>Google Apps Script</td><td>GoogleFormsExample.gs (+ SelfService.gs, Connect.html), Script Properties, Trigger</td></tr>
+<tr><td>เซิร์ฟเวอร์เว็บต้นทาง</td><td>ตัวเชื่อม + integration/service, ตารางผูกบัญชี, คิว outbox, cron, environment</td></tr>
+<tr><td>เบราว์เซอร์ผู้ใช้</td><td>ปุ่ม “รับแจ้งเตือนผ่าน SCP Talk” และหน้ายืนยัน เท่านั้น ไม่มีกุญแจ</td></tr>
+</table>
+<h3>แนะนำลำดับการเริ่ม</h3>
+<ol>
+<li>เริ่มจาก <b>วิธีที่ 1</b> กับฟอร์มทดสอบและคนในทีม 2–3 คน ให้เห็นภาพการเชื่อมและข้อความหลายบรรทัด</li>
+<li>เมื่อพร้อมใช้กับ Refer ให้ทำ <b>วิธีที่ 3</b> พร้อมเปิด<b>ห้องบอต</b> (วิธีที่ 5) ที่มีเมนู “ดูเวรของฉัน”</li>
+<li>ช่วงเปลี่ยนผ่าน ส่ง LINE คู่กันสำหรับคนที่ยังไม่เชื่อม แล้วค่อยลด LINE เมื่อทุกคนเชื่อม SCP Talk</li>
+</ol>
+<div class="footer"><span>ชุดฝึกติดตั้ง SCP Notify</span><span>10 / 10</span></div>
+</section>
+</body></html>

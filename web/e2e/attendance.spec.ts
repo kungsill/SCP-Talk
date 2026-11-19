@@ -24,7 +24,7 @@ async function open(browser: Browser, a: Account, path: string, geo?: { latitude
   page.on('dialog', (d) => d.accept());
   await page.goto('/login?next=' + encodeURIComponent(path));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/attendance*');
   return page;
@@ -50,14 +50,11 @@ test('clock in/out inside the office area, correction through approval, monthly 
   const cur = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
   expect((await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head), data: { ...cur, workStart: '00:00', graceMinutes: 0, workdays: [1, 2, 3, 4, 5, 6, 7] } })).status()).toBe(200);
 
-  // Far away: allowed only with a reason (the server refuses without one: see Go tests). In the office: accepted.
+  // Unlisted members cannot clock outside, even with a reason. In the office: accepted.
   const away = await open(browser, nurse, '/attendance', { latitude: 13.9, longitude: 100.6 });
   await expect(away.getByTestId('area-status')).toContainText('ยังไม่ถึงพื้นที่ลงเวลา');
-  await away.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
-  const why = away.getByRole('dialog', { name: 'ลงเวลาเข้างานนอกพื้นที่' });
-  await expect(why).toBeVisible();
-  await why.locator('..').click({ position: { x: 5, y: 5 } }); // tap outside the dialog
-  await expect(why).toHaveCount(0); // closed without clocking in
+  await expect(away.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toBeDisabled();
+  await expect(away.getByRole('dialog', { name: 'ลงเวลาเข้างานนอกพื้นที่' })).toHaveCount(0);
   const n = await open(browser, nurse, '/attendance', { latitude: 13.7591, longitude: 100.4851 });
   await n.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');

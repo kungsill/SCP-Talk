@@ -15,7 +15,7 @@ test('HRD sets work hours and holidays', async ({ browser, request }) => {
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent('/attendance?tab=settings'));
   await page.getByLabel('อีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL((u) => u.pathname.startsWith('/attendance'));
 

@@ -204,8 +204,12 @@ export interface AutoGroup {
 export interface ServerInfo {
   name: string;
   version: string;
+  /** Canonical public address, including when the app is opened over the LAN. */
+  webUrl?: string;
   /** false when the approvals feature is switched off on the server. */
   approvals?: boolean;
+  /** The online-training system is connected (knowledge base). */
+  training?: boolean;
   meetingConfigured: boolean;
   registrationMode: string;
   /** SCP Office apps the server has (word, grid, deck, pdf). */
@@ -495,6 +499,7 @@ export interface Message {
   /** A poll shown by this message. */
   pollId?: string;
   reactions?: { emoji: string; userIds: string[] }[];
+  botActions?: import('./bots').BotAction[];
 }
 
 export interface ConversationMember {
@@ -524,6 +529,7 @@ export interface Conversation {
   members?: ConversationMember[];
   secret: boolean;
   retentionSeconds: number;
+  bot?: import('./bots').ChatBot;
 }
 
 /** Duty (from clocking in) or app presence of a person. */
@@ -714,7 +720,7 @@ export interface AppNotification {
 }
 
 export const notifications = {
-  list: () => request<{ items: AppNotification[]; unread: number }>('GET', '/api/v1/notifications?limit=30'),
+  list: (type?: string) => request<{ items: AppNotification[]; unread: number }>('GET', '/api/v1/notifications?limit=30' + (type ? '&type=' + encodeURIComponent(type) : '')),
   read: (id: string) => request<null>('POST', `/api/v1/notifications/${encodeURIComponent(id)}/read`),
   readAll: () => request<null>('POST', '/api/v1/notifications/read-all'),
 };
@@ -848,6 +854,8 @@ export interface AttendanceSettings {
   faceThreshold: number;
   /** Days off for everyone: not absent, not late. */
   holidays?: { date: string; name: string }[];
+  /** Only these explicitly selected members may clock outside the area/network. */
+  outsideUserIds?: string[];
 }
 
 export interface FaceMe {
@@ -1280,3 +1288,50 @@ export function errorMessage(e: unknown): string {
   if (e instanceof TypeError) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบเครือข่ายแล้วลองใหม่';
   return e instanceof Error ? e.message : String(e);
 }
+
+// ---------- online training (the hospital's evidence system, through this server) ----------
+
+export interface TrainingCourse {
+  name: string;
+  link?: string;
+  needsLogin?: boolean;
+  lamdub?: number;
+}
+export interface TrainingMe {
+  user: { name: string; role: string; group: string };
+  requirements: { options: TrainingCourse[] }[];
+  courses: TrainingCourse[];
+  uploadedCourses: string[];
+  academyUrl: string;
+  /** May see every department (organization admins). */
+  overview: boolean;
+}
+export interface TrainingSummaryRow {
+  name: string;
+  role?: string;
+  group?: string;
+  percent: number;
+  doneCount: number;
+  total: number;
+  pendingList: TrainingCourse[];
+  doneList: { course: string; url: string }[];
+}
+export interface TrainingDept {
+  name: string;
+  members: { name: string; role?: string; totalCourses: number; completedCourses: { name: string; url: string }[] }[];
+}
+
+const tq = (orgId: string) => 'orgId=' + encodeURIComponent(orgId);
+export const trainingApi = {
+  me: (orgId: string) => request<TrainingMe>('GET', '/api/v1/training/me?' + tq(orgId)),
+  linkNationalId: (nationalId: string) => request<null>('POST', '/api/v1/training/national-id', { nationalId }),
+  async upload(orgId: string, courseName: string, file: File): Promise<void> {
+    const form = new FormData();
+    form.append('courseName', courseName);
+    form.append('file', file, file.name);
+    const resp = await authedFetch('/api/v1/training/upload?' + tq(orgId), { method: 'POST', body: form });
+    if (!resp.ok) await parse(resp);
+  },
+  summary: (orgId: string) => request<{ summary: TrainingSummaryRow[] }>('GET', '/api/v1/training/summary?' + tq(orgId)),
+  overview: (orgId: string, fresh = false) => request<{ depts: TrainingDept[] }>('GET', '/api/v1/training/overview?' + tq(orgId) + (fresh ? '&fresh=1' : '')),
+};

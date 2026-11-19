@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strconv"
@@ -15,9 +16,9 @@ import (
 )
 
 type fileDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Mime string `json:"mime"`
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Mime  string  `json:"mime"`
 	Size  int64   `json:"size"`
 	Thumb *string `json:"thumbId,omitempty"`
 }
@@ -42,6 +43,7 @@ type messageDTO struct {
 	Mentions       []string      `json:"mentions"` // user ids, or "all"
 	Reactions      []reactionDTO `json:"reactions,omitempty"`
 	PollID         *string       `json:"pollId,omitempty"` // a poll shown by this message
+	BotActions     []botAction   `json:"botActions,omitempty"`
 }
 
 type convDTO struct {
@@ -62,6 +64,7 @@ type convDTO struct {
 	Members          []convMember `json:"members,omitempty"`
 	Secret           bool         `json:"secret"`
 	RetentionSeconds int          `json:"retentionSeconds"`
+	Bot              *botDTO      `json:"bot,omitempty"`
 }
 
 type convMember struct {
@@ -73,7 +76,7 @@ type convMember struct {
 	AvatarID    *string `json:"avatarFileId,omitempty"`
 }
 
-const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions, m.sticker, m.poll_id, f.thumb_file_id`
+const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions, m.sticker, m.poll_id, f.thumb_file_id, m.bot_actions`
 const messageFrom = ` FROM messages m LEFT JOIN users u ON u.id = m.sender_id LEFT JOIN files f ON f.id = m.file_id `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -85,7 +88,8 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	var expires, edited sql.NullInt64
 	var mentions, sticker string
 	var poll, thumb sql.NullString
-	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions, &sticker, &poll, &thumb); err != nil {
+	var botActions string
+	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions, &sticker, &poll, &thumb, &botActions); err != nil {
 		return nil, err
 	}
 	if sticker != "" {
@@ -114,6 +118,11 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 		m.ReplyTo = &reply.String
 	}
 	m.Recalled = recalled.Valid
+	if !m.Recalled && botActions != "" {
+		if err := json.Unmarshal([]byte(botActions), &m.BotActions); err != nil {
+			return nil, err
+		}
+	}
 	if expires.Valid {
 		m.ExpiresAt = &expires.Int64
 		if expires.Int64 <= now() {
@@ -134,7 +143,8 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 func convMembership(ctx context.Context, q db.Querier, convID, uid string) (string, string, error) {
 	var role, typ string
 	err := q.QueryRow(ctx, `SELECT cm.role, c.type FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
-		WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL`, convID, uid).Scan(&role, &typ)
+		WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM bot_rooms br JOIN chat_bots b ON b.id=br.bot_id WHERE br.conversation_id=c.id AND NOT EXISTS (SELECT 1 FROM org_members om WHERE om.org_id=b.org_id AND om.user_id=cm.user_id AND om.status='active'))`, convID, uid).Scan(&role, &typ)
 	if err == sql.ErrNoRows {
 		return "", "", errNotFound
 	}
@@ -146,6 +156,9 @@ func activeMembers(ctx context.Context, q db.Querier, convID string) ([]string, 
 }
 
 func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid string, withMembers bool) (*convDTO, error) {
+	if _, _, err := convMembership(ctx, q, convID, uid); err != nil {
+		return nil, err
+	}
 	c := &convDTO{}
 	var org sql.NullString
 	err := q.QueryRow(ctx, `SELECT c.id, c.type, c.org_id, c.name, c.last_seq, c.updated_at, m.last_read_seq, m.muted, m.role,
@@ -210,6 +223,10 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 			c.Members = members
 		}
 	}
+	c.Bot, err = s.conversationBot(ctx, q, convID)
+	if err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -228,7 +245,8 @@ func (s *Server) myConversations(ctx context.Context, uid string) ([]*convDTO, e
 	rows, err := s.DB.Query(ctx, `SELECT c.id, c.type, c.org_id, c.name, c.last_seq, c.updated_at, m.last_read_seq, m.muted, m.role, c.secret, c.retention_seconds,
 		(SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id AND x.left_at IS NULL)
 		FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
-		WHERE m.user_id = ? AND m.left_at IS NULL ORDER BY c.updated_at DESC LIMIT 500`, uid)
+		WHERE m.user_id = ? AND m.left_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM bot_rooms br JOIN chat_bots b ON b.id=br.bot_id WHERE br.conversation_id=c.id AND NOT EXISTS (SELECT 1 FROM org_members om WHERE om.org_id=b.org_id AND om.user_id=m.user_id AND om.status='active')) ORDER BY c.updated_at DESC LIMIT 500`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +319,26 @@ func (s *Server) myConversations(ctx context.Context, uid string) ([]*convDTO, e
 		}
 	}
 	rows.Close()
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	botRows, err := s.DB.Query(ctx, `SELECT `+botCols+botFrom+` JOIN bot_rooms br ON br.bot_id=b.id WHERE br.user_id=?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer botRows.Close()
+	for botRows.Next() {
+		b, err := scanBot(botRows)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range out {
+			if c.PeerID != nil && *c.PeerID == b.UserID {
+				c.Bot = b
+			}
+		}
+	}
+	return out, botRows.Err()
 }
 
 func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
@@ -863,6 +900,16 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	if _, _, err := convMembership(ctx, s.DB, convID, me); err != nil {
 		return err
+	}
+	bot, botErr := s.conversationBot(ctx, s.DB, convID)
+	if botErr != nil {
+		return botErr
+	}
+	if bot != nil {
+		if in.Ding || in.FileID != nil {
+			return badRequest("บอตรับข้อความหรือเมนูเท่านั้น")
+		}
+		return s.botReply(w, r, convID, in.ClientMsgID, in.Type, in.Body, -1)
 	}
 	// Idempotent retry: the client resends with the same id after reconnecting.
 	if m, err := s.existingByClientID(ctx, me, in.ClientMsgID); err == nil {

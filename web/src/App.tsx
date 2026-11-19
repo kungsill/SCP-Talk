@@ -16,8 +16,12 @@ import { TasksPage } from './pages/TasksPage';
 import { DrivePage } from './pages/DrivePage';
 import { OfficeEditPage } from './pages/OfficeEditPage';
 import { DocsPage, WikiSpacePage } from './pages/DocsPage';
+import { TrainingPage } from './pages/TrainingPage';
 import { FormsPage, FormBuilderPage, FormDetailPage } from './pages/FormsPage';
 import { MePage } from './pages/MePage';
+import { NotifyConsentPage, NotifyPage } from './pages/NotifyPage';
+import { NotifyAdminPage } from './pages/NotifyAdminPage';
+import { BotsPage } from './pages/BotsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { ForcedPasswordPage } from './pages/ForcedPasswordPage';
 import { AdminPage } from './pages/AdminPage';
@@ -100,6 +104,7 @@ export function App() {
         <Route path="/docs" element={<DocsPage />} />
         <Route path="/docs/:id" element={<Suspense fallback={<p>กำลังโหลดเอกสาร…</p>}><DocEditorPage /></Suspense>} />
         <Route path="/wiki" element={<DocsPage wiki />} />
+        <Route path="/wiki/training" element={<TrainingPage />} />
         <Route path="/wiki/:id" element={<WikiSpacePage />} />
         <Route path="/forms" element={<FormsPage />} />
         <Route path="/forms/new" element={<FormBuilderPage />} />
@@ -116,6 +121,11 @@ export function App() {
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/work" element={<WorkbenchPage />} />
         <Route path="/me" element={<MePage />} />
+        <Route path="/notify" element={<NotifyPage />} />
+        <Route path="/notify/admin" element={<NotifyAdminPage />} />
+        <Route path="/bots" element={<BotsPage />} />
+        <Route path="/bots/admin" element={<BotsPage manage />} />
+        <Route path="/notify/connect/:code" element={<NotifyConsentPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/announcements" element={<AnnouncementsPage />} />
       </Route>

@@ -10,6 +10,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    // The SCP Notify starter code bundles the admin examples in ../tools/notify.
+    fs: { allow: ['.', '../tools/notify'] },
     proxy: {
       '/api': { target: api, changeOrigin: false },
       '/ws': { target: api, ws: true },

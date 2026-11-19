@@ -446,7 +446,7 @@ func (s *Server) detachFromOrg(ctx context.Context, tx *db.Tx, orgID, uid string
 		return nil, err
 	}
 	convs, err := queryStrings(ctx, tx, `SELECT cm.conversation_id FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
-		WHERE c.org_id = ? AND c.type = 'group' AND cm.user_id = ? AND cm.left_at IS NULL`, orgID, uid)
+		WHERE c.org_id = ? AND (c.type = 'group' OR EXISTS (SELECT 1 FROM bot_rooms br WHERE br.conversation_id=c.id)) AND cm.user_id = ? AND cm.left_at IS NULL`, orgID, uid)
 	if err != nil {
 		return nil, err
 	}

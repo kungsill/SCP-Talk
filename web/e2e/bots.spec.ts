@@ -1,0 +1,77 @@
+import { expect, test } from '@playwright/test';
+test.use({ actionTimeout: 10000 });
+
+test('admin creates a bot; staff use its menu and get private website notifications', async ({ browser, request }) => {
+  const password = 'Passw0rd!bot';
+  const account = async (name: string) => {
+    const email = `${crypto.randomUUID()}@bots-e2e.local`;
+    const r = await request.post('/api/v1/auth/register', { data: { email, password, displayName: name, platform: 'e2e' } });
+    expect(r.ok()).toBeTruthy(); const body = await r.json();
+    return { email, headers: { Authorization: 'Bearer ' + body.accessToken } };
+  };
+  const owner = await account('ผู้ดูแลเวร'); const nurse = await account('พยาบาลตัวอย่าง');
+  const org = await (await request.post('/api/v1/orgs', { headers: owner.headers, data: { name: 'โรงพยาบาลตัวอย่าง' } })).json();
+  await request.post('/api/v1/orgs/join', { headers: nurse.headers, data: { inviteCode: org.inviteCode } });
+  const app = await (await request.post('/api/v1/notify/apps', { headers: owner.headers, data: { orgId: org.id, name: 'จองเวรรีเฟอร์', origin: 'https://refer.example.test' } })).json();
+  const appHeaders = { Authorization: 'Bearer ' + app.token };
+  const contexts = [];
+  const open = async (user: typeof owner, path: string, phone = false) => {
+    const context = await browser.newContext(phone ? { viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true } : { viewport: { width: 1366, height: 820 } });
+    contexts.push(context); const p = await context.newPage();
+    await p.goto('/login?next=' + encodeURIComponent(path));
+    await p.getByLabel('อีเมล').fill(user.email); await p.getByLabel('รหัสผ่าน', { exact: true }).fill(password);
+    await p.getByRole('button', { name: 'เข้าสู่ระบบ' }).click(); await p.waitForURL('**' + path); return p;
+  };
+  try {
+    const admin = await open(owner, '/bots/admin');
+    await admin.getByRole('combobox', { name: 'เว็บไซต์ที่เชื่อม', exact: true }).selectOption(app.app.id);
+    await admin.getByLabel('ชื่อบอต', { exact: true }).fill('บอตเวรรีเฟอร์');
+    await admin.getByLabel('คำอธิบายสั้น').fill('จองเวร ดูรายการ และรับแจ้งเตือน');
+    await admin.getByLabel('ข้อความต้อนรับ').fill('สวัสดีครับ เลือกเมนูเพื่อใช้งานเวรรีเฟอร์');
+    await admin.getByLabel('รูปบอต', { exact: true }).setInputFiles('public/icon-192.png');
+    await admin.getByRole('button', { name: 'เพิ่มปุ่มเมนู' }).click();
+    const help = admin.getByRole('group', { name: 'เมนู 1', exact: true });
+    await help.getByLabel('ชื่อปุ่ม').fill('ช่วยเหลือ');
+    await help.getByLabel('ข้อความตอบกลับ').fill('ติดต่อผู้ดูแลเวรที่หน่วยงาน');
+    await help.getByLabel('คำสั่งที่พิมพ์ได้ (ไม่บังคับ)').fill('help');
+    await admin.getByRole('button', { name: 'เพิ่มปุ่มเมนู' }).click();
+    const booking = admin.getByRole('group', { name: 'เมนู 2', exact: true });
+    await booking.getByLabel('ชื่อปุ่ม').fill('จองเวร');
+    await booking.getByLabel('เมื่อกดปุ่ม').selectOption('link');
+    await booking.getByLabel('ลิงก์เปิดหน้าเว็บ').fill('https://refer.example.test/bookings');
+    await admin.getByRole('button', { name: 'บันทึกบอต', exact: true }).click();
+    await expect(admin.getByRole('status')).toContainText('บันทึกบอตแล้ว');
+    const staff = await open(nurse, '/chats', true);
+    await staff.getByRole('link', { name: 'บอตขององค์กร' }).click();
+    await staff.getByRole('button', { name: 'เปิดคุยกับบอต' }).click();
+    await staff.waitForURL('**/chats/*'); const cid = staff.url().split('/').pop()!;
+    await expect(staff.locator('.conv-head h2')).toContainText('บอตเวรรีเฟอร์');
+    await expect(staff.locator('.conv-head .avatar img')).toBeVisible();
+    await expect(staff.getByRole('button', { name: 'โทรเสียง', exact: true })).toHaveCount(0);
+    const menu = staff.getByRole('group', { name: 'เมนูบอต' });
+    await expect(menu.getByRole('link', { name: 'จองเวร', exact: true })).toHaveAttribute('href', 'https://refer.example.test/bookings');
+    await menu.getByRole('button', { name: 'ช่วยเหลือ', exact: true }).click();
+    await expect(staff.locator('.messages')).toContainText('ติดต่อผู้ดูแลเวรที่หน่วยงาน');
+    await staff.getByLabel('ข้อความถึงบอต', { exact: true }).fill('help');
+    await staff.getByRole('button', { name: 'ส่งข้อความถึงบอต', exact: true }).click();
+    await expect(staff.locator('.messages').getByText('ติดต่อผู้ดูแลเวรที่หน่วยงาน', { exact: true })).toHaveCount(2);
+    const connection = await (await request.post('/api/v1/notify/connections', { headers: appHeaders, data: { externalId: 'nurse-25' } })).json();
+    await staff.goto(new URL(connection.connectUrl).pathname);
+    await staff.getByRole('button', { name: 'ยืนยันรับแจ้งเตือน' }).click();
+    await expect(staff.getByRole('heading', { name: 'เชื่อมต่อแล้ว' })).toBeVisible();
+    const state = await (await request.get('/api/v1/notify/connections/' + connection.id, { headers: appHeaders })).json();
+    const event = { recipientId: state.recipientId, eventId: 'booking-25', title: 'จองเวรสำเร็จ', body: 'เวรวันที่ 25 พฤศจิกายน', url: 'https://refer.example.test/bookings/25' };
+    for (let i = 0; i < 2; i++) expect((await request.post('/api/v1/notify/send', { headers: appHeaders, data: event })).status()).toBe(202);
+    await staff.goto('/chats/' + cid);
+    await expect(staff.locator('.messages').getByText('จองเวรสำเร็จ', { exact: false })).toHaveCount(1);
+    await expect(staff.locator('.messages').getByRole('link', { name: 'ดูรายละเอียด', exact: true })).toHaveAttribute('href', event.url);
+    if (process.env.SHOTS) await staff.screenshot({ path: process.env.SHOTS + '/bot-chat-phone.png' });
+    await admin.getByRole('button', { name: 'แก้ไขบอต', exact: true }).click();
+    await admin.getByLabel('เปิดให้เจ้าหน้าที่ใช้บอต', { exact: true }).uncheck();
+    await admin.getByRole('button', { name: 'บันทึกบอต', exact: true }).click();
+    await expect(admin.getByRole('status')).toContainText('บันทึกบอตแล้ว');
+    await expect(staff.getByText('บอตนี้หยุดให้บริการแล้ว', { exact: true })).toBeVisible();
+    await staff.goto('/bots/admin');
+    await expect(staff.getByRole('alert')).toContainText('สำหรับผู้ดูแล');
+  } finally { await Promise.all(contexts.map(c => c.close())); }
+});

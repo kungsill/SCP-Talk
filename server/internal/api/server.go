@@ -335,6 +335,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"officeApps": s.officeInstalled(),
 			"gifSearch":  s.Cfg.GiphyKey != "",
 			"approvals":  !s.Cfg.ApprovalsOff,
+			"training":   s.Cfg.TrainingURL != "",
 		})
 		return nil
 	})
@@ -487,6 +488,24 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/notifications", s.listNotifications)
 		private("POST /api/v1/notifications/{id}/read", s.readNotification)
 		private("POST /api/v1/notifications/read-all", s.readAllNotifications)
+		private("GET /api/v1/notify/apps", s.listNotifyApps)
+		private("POST /api/v1/notify/apps", s.createNotifyApp)
+		private("DELETE /api/v1/notify/apps/{id}", s.revokeNotifyApp)
+		private("POST /api/v1/notify/apps/{id}/rotate-token", s.rotateNotifyAppToken)
+		private("POST /api/v1/notify/apps/{id}/test", s.testNotifyApp)
+		public("POST /api/v1/notify/connections", s.createNotifyConnection)
+		public("GET /api/v1/notify/connections/{id}", s.notifyConnectionStatus)
+		private("GET /api/v1/notify/consent/{code}", s.inspectNotifyConnection)
+		private("POST /api/v1/notify/consent/{code}", s.approveNotifyConnection)
+		private("GET /api/v1/notify/subscriptions", s.listNotifySubscriptions)
+		private("DELETE /api/v1/notify/subscriptions/{id}", s.revokeNotifySubscription)
+		public("POST /api/v1/notify/send", s.sendExternalNotification)
+		private("GET /api/v1/bots", s.listBots)
+		private("POST /api/v1/bots", s.saveBot)
+		private("PUT /api/v1/bots/{id}", s.saveBot)
+		private("POST /api/v1/bots/{id}/avatar", s.botAvatar)
+		private("POST /api/v1/bots/{id}/open", s.openBot)
+		private("POST /api/v1/conversations/{id}/bot-actions/{index}", s.botActionClick)
 
 		private("POST /api/v1/conversations/{id}/calls", s.startCall)
 		private("GET /api/v1/calls/active", s.activeCalls)
@@ -603,6 +622,13 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/wiki/spaces/{sid}", s.getSpace)
 		private("PATCH /api/v1/wiki/spaces/{sid}", s.updateSpace)
 		private("DELETE /api/v1/wiki/spaces/{sid}", s.deleteSpace)
+		private("POST /api/v1/wiki/spaces/{sid}/files", s.addSpaceFiles)
+		private("GET /api/v1/training/me", s.trainingMe)
+		private("POST /api/v1/training/national-id", s.trainingNationalID)
+		private("POST /api/v1/training/upload", s.trainingUpload)
+		private("GET /api/v1/training/summary", s.trainingSummary)
+		private("GET /api/v1/training/overview", s.trainingOverview)
+		private("DELETE /api/v1/wiki/spaces/{sid}/files/{fid}", s.removeSpaceFile)
 		public("POST /api/v1/media/webhook", s.mediaWebhook)
 
 		public("POST /api/v1/auth/web/login", s.webLogin)

@@ -53,7 +53,7 @@ type Config struct {
 	ApprovalsOff bool
 	// TermsOff (SCP_TERMS=off) skips asking people to accept the terms and
 	// privacy notice (test setups); the hospital server keeps it on.
-	TermsOff bool
+	TermsOff  bool
 	FaceURL   string // http://127.0.0.1:8092 (loopback only)
 	FaceToken string
 	// BACKoffice time attendance API: SCP Talk clock-ins are sent there as one
@@ -65,6 +65,13 @@ type Config struct {
 	// to GIPHY, never from users' devices.
 	GiphyKey string
 	GiphyAPI string // default https://api.giphy.com
+	// Online training (Google Apps Script web apps): send course evidence and
+	// follow progress inside the knowledge base, without a second login. The
+	// server calls the scripts with the member's national ID.
+	TrainingURL          string // SCP_TRAINING_URL: evidence script (login/upload/getDashboard)
+	TrainingDashboardURL string // SCP_TRAINING_DASHBOARD_URL: organization overview script
+	TrainingPasscode     string // SCP_TRAINING_PASSCODE: the scripts' shared passcode
+	TrainingAcademyURL   string // SCP_TRAINING_ACADEMY_URL: SCB Academy sign-up page
 }
 
 // LoadDotEnv reads KEY=VALUE lines from path into the process environment.
@@ -244,6 +251,22 @@ func Load() (*Config, error) {
 		if c.BackofficeToken == "" || c.BackofficeDeviceSN == "" {
 			return nil, fmt.Errorf("SCP_BACKOFFICE_TOKEN and SCP_BACKOFFICE_DEVICE_SN must be set with SCP_BACKOFFICE_URL")
 		}
+	}
+	c.TrainingURL = env("SCP_TRAINING_URL", "")
+	c.TrainingDashboardURL = env("SCP_TRAINING_DASHBOARD_URL", "")
+	c.TrainingPasscode = env("SCP_TRAINING_PASSCODE", "")
+	c.TrainingAcademyURL = env("SCP_TRAINING_ACADEMY_URL", "https://learning.kaorag.com/register/MOPH")
+	for name, v := range map[string]string{"SCP_TRAINING_URL": c.TrainingURL, "SCP_TRAINING_DASHBOARD_URL": c.TrainingDashboardURL, "SCP_TRAINING_ACADEMY_URL": c.TrainingAcademyURL} {
+		if v == "" {
+			continue
+		}
+		u, e := url.Parse(v)
+		if e != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+			return nil, fmt.Errorf("%s must be an https:// address", name)
+		}
+	}
+	if c.TrainingURL != "" && c.TrainingPasscode == "" {
+		return nil, fmt.Errorf("SCP_TRAINING_PASSCODE must be set with SCP_TRAINING_URL")
 	}
 	c.GiphyKey = env("SCP_GIPHY_KEY", "")
 	c.GiphyAPI = strings.TrimRight(env("SCP_GIPHY_API", "https://api.giphy.com"), "/")

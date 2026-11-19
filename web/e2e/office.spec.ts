@@ -42,7 +42,7 @@ async function signIn(page: Page, email: string, next: string) {
   await page.setViewportSize({ width: 1366, height: 860 });
   await page.goto('/login?next=' + encodeURIComponent(next));
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
 }
 
@@ -79,7 +79,7 @@ test('open a Drive .docx in WordSCP, type Thai, save as a new version', async ({
   await page.setViewportSize({ width: 1366, height: 860 });
   await page.goto('/login?next=/drive');
   await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(ann.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.locator('.drive-row', { hasText: 'บันทึกข้อความ.docx' }).getByRole('link', { name: 'แก้ไขออนไลน์' }).click();
   await page.waitForURL('**/edit/' + file.id + '**');

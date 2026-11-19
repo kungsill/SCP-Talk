@@ -35,7 +35,8 @@ export function NotificationBell() {
     if (!n.read) await notifications.read(n.id).catch(() => undefined);
     load();
     const d = n.data ?? {};
-    if (d.conversationId) navigate(`/chats/${d.conversationId}`);
+    if (n.type === 'notify.external' && !d.conversationId) navigate('/notify');
+    else if (d.conversationId) navigate(`/chats/${d.conversationId}`);
     else if (d.meetingId) navigate(`/meetings/${d.meetingId}`);
     else if (d.approvalId) navigate(`/approvals/${d.approvalId}`);
     else if (d.taskId) navigate(`/tasks?open=${d.taskId}`);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BellOff, Lock, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
+import { BellOff, Bot, Lock, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, chat, errorMessage, type Conversation, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
@@ -52,6 +52,7 @@ export function ChatsPage() {
       <aside className="chat-list card">
         <div className="chat-list-top">
           <h1>แชต</h1>
+          <Link className="btn ghost small" to="/bots" aria-label="บอตขององค์กร"><Bot size={19} aria-hidden />บอต</Link>
           <button type="button" className="icon-btn" onClick={() => setCreating(true)} aria-label="แชตใหม่" title="แชตใหม่">
             <SquarePen size={20} aria-hidden />
           </button>
@@ -125,6 +126,7 @@ export function ChatsPage() {
                         <strong>
                           {c.secret && <Lock size={13} aria-label="เข้ารหัส" className="inline-icon" />}
                           {c.name}
+                          {c.bot && <span className="bot-badge">BOT</span>}
                           {c.muted && <BellOff size={13} aria-label="ปิดเสียง" className="inline-icon muted" />}
                         </strong>
                         {c.lastMessage && <span className="chat-time">{listTime(c.lastMessage.createdAt)}</span>}

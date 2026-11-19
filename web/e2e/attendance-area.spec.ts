@@ -25,7 +25,7 @@ async function open(browser: Browser, a: Account, path: string, geo?: { latitude
   const page = await ctx.newPage();
   await page.goto('/login?next=' + encodeURIComponent(path));
   await page.getByLabel('อีเมล').fill(a.email);
-  await page.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await page.waitForURL('**/attendance*');
   return page;
@@ -89,7 +89,17 @@ test('clock-in opens only inside the boundary', async ({ browser, request }) => 
   const btn = n.getByRole('button', { name: 'ลงเวลาเข้างาน' });
   await expect(n.getByTestId('area-status')).toContainText('ยังไม่ถึงพื้นที่ลงเวลา');
   await expect(n.locator('.area-map')).toBeVisible();
-  // Outside, clocking asks why first (orange button); closing it records nothing.
+  // Outside is blocked until HRD explicitly authorizes this member.
+  await expect(btn).toBeDisabled();
+  await expect(n.getByText('คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่', { exact: false })).toBeVisible();
+  const h = await open(browser, head, '/attendance?tab=settings', C);
+  const allowed = h.getByRole('group', { name: 'รายชื่อผู้มีสิทธิ์ลงเวลานอกพื้นที่' }).getByRole('checkbox', { name: 'Nurse', exact: true });
+  await allowed.check();
+  await h.getByRole('button', { name: 'บันทึก', exact: true }).click();
+  await expect(h.locator('.save-bar')).toContainText('บันทึกแล้ว');
+  await n.reload();
+  await expect(btn).toBeEnabled();
+  // An authorized member must still explain why; closing records nothing.
   await expect(btn).toHaveClass(/outside/);
   await btn.click();
   const why = n.getByRole('dialog', { name: 'ลงเวลาเข้างานนอกพื้นที่' });
@@ -103,4 +113,10 @@ test('clock-in opens only inside the boundary', async ({ browser, request }) => 
   await expect(btn).toBeEnabled();
   await btn.click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');
+  await allowed.uncheck();
+  await h.getByRole('button', { name: 'บันทึก', exact: true }).click();
+  await expect(h.locator('.save-bar')).toContainText('บันทึกแล้ว');
+  await n.context().setGeolocation({ latitude: C.latitude, longitude: C.longitude + mLng(350) });
+  await n.reload();
+  await expect(n.getByRole('button', { name: 'ลงเวลาออกงาน' })).toBeDisabled();
 });
