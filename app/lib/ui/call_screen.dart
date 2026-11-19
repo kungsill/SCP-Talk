@@ -4,6 +4,7 @@ import 'package:client_core/client_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
@@ -28,6 +29,22 @@ class CallRinger {
     } catch (_) {}
   }
 
+  /// While a call is on: keeps the microphone (and camera) working with the
+  /// screen off, Wi-Fi out of power saving, and the screen on for video.
+  static Future<void> inCall({required bool video}) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod('inCall', video);
+    } catch (_) {}
+  }
+
+  static Future<void> callEnded() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod('callEnded');
+    } catch (_) {}
+  }
+
   /// Removes the "incoming call" notification shown while the app was closed.
   static Future<void> clearNotification(String callId) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
@@ -48,18 +65,18 @@ IconData? callRecordIcon(String type, String? senderId, String body) {
 
 /// Opens the call screen (the website page `/call/<id>`): inside the app on
 /// Android, in the browser elsewhere.
-Future<void> openCallScreen(BuildContext context, String callId, {bool answer = false}) async {
+Future<void> openCallScreen(BuildContext context, String callId, {bool answer = false, bool video = false}) async {
   final path = '/call/$callId${answer ? '?answer=1' : ''}';
   if (!embedsWeb) return openInBrowser(context, path);
   final orgId = context.read<AppState>().org?.id;
-  await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => CallWebPage(path: embedPath(path, orgId))));
+  await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => CallWebPage(path: embedPath(path, orgId), video: video)));
 }
 
 /// Starts a call from a chat and opens the call screen.
 Future<void> startCall(BuildContext context, String conversationId, {required bool video}) async {
   try {
     final c = await context.read<AppState>().api.startCall(conversationId, video ? 'video' : 'audio');
-    if (context.mounted) await openCallScreen(context, c.id);
+    if (context.mounted) await openCallScreen(context, c.id, video: video);
   } catch (e) {
     if (context.mounted) showError(context, e);
   }
@@ -67,14 +84,49 @@ Future<void> startCall(BuildContext context, String conversationId, {required bo
 
 /// Full-screen web view of the call page; closes when the call page sends
 /// the person back to the chat (hung up, or the call ended).
-class CallWebPage extends StatelessWidget {
+class CallWebPage extends StatefulWidget {
   final String path;
-  const CallWebPage({super.key, required this.path});
+  final bool video;
+  const CallWebPage({super.key, required this.path, this.video = false});
+
+  @override
+  State<CallWebPage> createState() => _CallWebPageState();
+}
+
+class _CallWebPageState extends State<CallWebPage> {
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_prepare());
+  }
+
+  // Ask for the microphone (and camera) before the page does, so the call can
+  // run as a foreground service; the page's own request then passes at once.
+  Future<void> _prepare() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await Permission.microphone.request();
+        if (widget.video) await Permission.camera.request();
+      } catch (_) {}
+      await CallRinger.inCall(video: widget.video);
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  @override
+  void dispose() {
+    unawaited(CallRinger.callEnded());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xFF121016),
-        body: ScpWebView(path: path, closeOnBack: true, media: true, onLeavePage: () => Navigator.of(context).maybePop()),
+        body: _ready
+            ? ScpWebView(path: widget.path, closeOnBack: true, media: true, onLeavePage: () => Navigator.of(context).maybePop())
+            : const SizedBox.expand(),
       );
 }
 

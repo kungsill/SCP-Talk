@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { BellRing, CheckCheck, Megaphone, Pin, PinOff, Plus, Trash2, Users, X } from 'lucide-react';
+import { BellRing, CheckCheck, Link2, Megaphone, Paperclip, Pin, PinOff, Plus, Trash2, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import { announcements, drive, errorMessage, type Announcement, type AnnouncementReceipt } from '../lib/api';
+import { announcements, drive, errorMessage, type Announcement, type AnnouncementLink, type AnnouncementReceipt } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
 import { Loading } from './Loading';
+import { TermsCard } from './Terms';
+import { AnnouncementFiles, AnnouncementLinks, LinkedText, normalizeLink } from './AnnouncementParts';
+import { fileKind, fileSize } from './FileCard';
+import { useSession } from '../lib/session';
 
 type Dept = { id: string; name: string; parentId?: string | null };
 
@@ -34,6 +38,22 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState<AnnouncementLink[]>([]);
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkName, setLinkName] = useState('');
+  const [linkError, setLinkError] = useState('');
+  function addLink() {
+    const url = normalizeLink(linkUrl);
+    if (!url) return setLinkError('ลิงก์ไม่ถูกต้อง เช่น https://forms.gle/...');
+    if (links.length >= 10) return setLinkError('แนบลิงก์ได้ไม่เกิน 10 ลิงก์');
+    setLinks([...links, { url, title: linkName.trim() || undefined }]);
+    setLinkUrl('');
+    setLinkName('');
+    setLinkError('');
+  }
+  const [progress, setProgress] = useState('');
   useEffect(() => {
     drive
       .departments(orgId)
@@ -48,10 +68,17 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
     setBusy(true);
     setError('');
     try {
-      await announcements.create(orgId, { title: title.trim(), body, requireAck, pinned, departmentIds: toAll ? [] : [...chosen] });
+      const fileIds: string[] = [];
+      for (const [i, f] of files.entries()) {
+        setProgress(`กำลังอัปโหลดไฟล์ ${i + 1}/${files.length}…`);
+        fileIds.push((await drive.upload(`announcementOrg=${encodeURIComponent(orgId)}`, f)).id);
+      }
+      setProgress('');
+      await announcements.create(orgId, { title: title.trim(), body, requireAck, pinned, departmentIds: toAll ? [] : [...chosen], fileIds, links });
       onDone();
     } catch (err) {
       setError(errorMessage(err));
+      setProgress('');
       setBusy(false);
     }
   }
@@ -96,6 +123,102 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
           </div>
         )}
       </fieldset>
+      <div className="ann-attach">
+        <label className="btn small ann-attach-btn">
+          <Paperclip size={15} aria-hidden /> แนบไฟล์
+          <input
+            type="file"
+            multiple
+            hidden
+            aria-label="แนบไฟล์ในประกาศ"
+            onChange={(e) => {
+              const picked = Array.from(e.target.files ?? []);
+              setFiles((cur) => [...cur, ...picked].slice(0, 10));
+              e.target.value = '';
+            }}
+          />
+        </label>
+        <button type="button" className="btn small ann-attach-btn" onClick={() => setAddingLink((v) => !v)} aria-expanded={addingLink}>
+          <Link2 size={15} aria-hidden /> แนบลิงก์
+        </button>
+        <span className="muted small">ไฟล์ Excel, PDF, Word, รูป ฯลฯ และลิงก์เว็บ อย่างละไม่เกิน 10</span>
+        {addingLink && (
+          <div className="ann-link-add">
+            <input
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addLink();
+                }
+              }}
+              placeholder="วางลิงก์ เช่น https://forms.gle/..."
+              aria-label="ลิงก์"
+              inputMode="url"
+            />
+            <input
+              value={linkName}
+              onChange={(e) => setLinkName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addLink();
+                }
+              }}
+              placeholder="ชื่อที่แสดง (ไม่ใส่ก็ได้)"
+              aria-label="ชื่อลิงก์"
+              maxLength={120}
+            />
+            <button type="button" className="btn small" onClick={addLink} disabled={!linkUrl.trim()}>
+              <Plus size={15} aria-hidden /> เพิ่มลิงก์
+            </button>
+            {linkError && <p className="error small">{linkError}</p>}
+          </div>
+        )}
+        {links.length > 0 && (
+          <ul className="ann-attach-list">
+            {links.map((l, i) => (
+              <li key={i + l.url}>
+                <span className="ann-attach-icon link" aria-hidden>
+                  <Link2 size={18} />
+                </span>
+                <span className="ellipsis grow">
+                  {l.title ? (
+                    <>
+                      <strong>{l.title}</strong> <span className="muted small">{l.url}</span>
+                    </>
+                  ) : (
+                    l.url
+                  )}
+                </span>
+                <button type="button" className="icon-btn" aria-label={'เอาลิงก์ออก ' + (l.title || l.url)} onClick={() => setLinks(links.filter((_, j) => j !== i))}>
+                  <X size={15} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {files.length > 0 && (
+          <ul className="ann-attach-list">
+            {files.map((f, i) => {
+              const k = fileKind(f.name, f.type);
+              return (
+                <li key={i + f.name}>
+                  <span className="ann-attach-icon" style={{ color: k.color }} aria-hidden>
+                    <k.Icon size={18} />
+                  </span>
+                  <span className="ellipsis grow">{f.name}</span>
+                  <span className="muted small">{fileSize(f.size)}</span>
+                  <button type="button" className="icon-btn" aria-label={'เอาออก ' + f.name} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                    <X size={15} aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
       <label className="check">
         <input type="checkbox" checked={requireAck} onChange={(e) => setRequireAck(e.target.checked)} />
         ต้องกดรับทราบ
@@ -104,6 +227,7 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
         <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
         ปักหมุดไว้บนสุด
       </label>
+      {progress && <p className="muted small">{progress}</p>}
       {error && <p className="error">{error}</p>}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={onCancel}>
@@ -157,7 +281,9 @@ function Detail({ a, admin, onClose, onChanged }: { a: Announcement; admin: bool
             <X size={18} aria-hidden />
           </button>
         </header>
-        {a.body && <p className="pre ann-body">{a.body}</p>}
+        {a.body && <LinkedText className="pre ann-body" text={a.body} />}
+        <AnnouncementFiles files={a.files} />
+        <AnnouncementLinks links={a.links} />
         <p className="muted small">
           <Users size={13} aria-hidden /> ส่งถึง {a.audience.length ? a.audience.join(', ') : 'ทุกคนในองค์กร'}
         </p>
@@ -236,6 +362,7 @@ function Detail({ a, admin, onClose, onChanged }: { a: Announcement; admin: bool
 
 /** ประกาศ: pinned first, then newest. Owners/admins post and follow up. */
 export function AnnouncementsPage() {
+  const { user } = useSession();
   const { org } = useOrg();
   const [params, setParams] = useSearchParams();
   const openId = params.get('open');
@@ -276,6 +403,7 @@ export function AnnouncementsPage() {
           </button>
         )}
       </div>
+      <TermsCard acceptedAt={user?.termsAcceptedAt} />
       {error && <p className="error">{error}</p>}
       {!list && !error && <Loading />}
       {list && list.length === 0 && (
@@ -303,6 +431,16 @@ export function AnnouncementsPage() {
                   </span>
                   <span className="ann-title">{a.title}</span>
                   {a.body && <span className="ann-snippet">{a.body}</span>}
+                  {!!a.files?.length && (
+                    <span className="ann-clip small">
+                      <Paperclip size={13} aria-hidden /> ไฟล์แนบ {a.files.length} ไฟล์
+                    </span>
+                  )}
+                  {!!a.links?.length && (
+                    <span className="ann-clip small">
+                      <Link2 size={13} aria-hidden /> ลิงก์ {a.links.length} ลิงก์
+                    </span>
+                  )}
                   <span className="muted small">
                     {a.authorName} · {formatDate(a.createdAt)} {formatTime(a.createdAt)} · {a.audience.length ? a.audience.join(', ') : 'ทุกคน'}
                   </span>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Copy, KeyRound, MessageSquareShare, Pencil, Plus, RefreshCw, Search, Trash2, UserMinus, X } from 'lucide-react';
-import { api, errorMessage, type Member, type Org } from '../lib/api';
+import { api, errorMessage, type AutoGroup, type Member, type Org } from '../lib/api';
+import { useNavigate } from 'react-router';
 import { deptTree, withSubDepts } from '../lib/orgview';
 import { useSession } from '../lib/session';
 import { Avatar } from './Avatar';
@@ -10,6 +11,7 @@ import { OrgStickers } from './OrgStickers';
 const roleLabel: Record<string, string> = { owner: 'เจ้าของ', admin: 'ผู้ดูแล', member: 'สมาชิก' };
 const roleTone: Record<string, string> = { owner: 'brand', admin: 'info', member: 'mute' };
 const NONE = '__none__';
+const NO_BO = '__no_backoffice__';
 type Dept = { id: string; name: string; parentId: string | null; memberCount: number };
 
 /** Organization: members (HRD edits title, department, role), departments, and the invite code. */
@@ -19,7 +21,7 @@ export function OrgPage() {
   const [org, setOrg] = useState<Org | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [depts, setDepts] = useState<Dept[]>([]);
-  const [tab, setTab] = useState<'members' | 'depts' | 'invite' | 'stickers'>('members');
+  const [tab, setTab] = useState<'members' | 'depts' | 'groups' | 'invite' | 'stickers'>('members');
   const [q, setQ] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [editing, setEditing] = useState<Member | null>(null);
@@ -47,10 +49,11 @@ export function OrgPage() {
   const tree = useMemo(() => deptTree(depts), [depts]);
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const inDept = deptFilter && deptFilter !== NONE ? withSubDepts(depts, deptFilter) : null;
+    const inDept = deptFilter && deptFilter !== NONE && deptFilter !== NO_BO ? withSubDepts(depts, deptFilter) : null;
     return members
       .filter((m) => (deptFilter === NONE ? !m.departmentId : inDept ? !!m.departmentId && inDept.has(m.departmentId) : true))
-      .filter((m) => !term || `${m.displayName} ${m.title} ${m.email} ${m.departmentName ?? ''}`.toLowerCase().includes(term))
+      .filter((m) => (deptFilter === NO_BO ? !m.backofficeId : true))
+      .filter((m) => !term || `${m.displayName} ${m.title} ${m.email} ${m.departmentName ?? ''}`.toLowerCase().includes(term) || m.backofficeId === term)
       .sort((a, b) => (a.role === b.role ? a.displayName.localeCompare(b.displayName, 'th') : rank(b.role) - rank(a.role)));
   }, [members, q, deptFilter, depts]);
 
@@ -98,7 +101,8 @@ export function OrgPage() {
   const isAdmin = org?.myRole === 'owner' || org?.myRole === 'admin';
   if (!org) return error ? <p className="error">{error}</p> : <p className="muted">กำลังโหลด…</p>;
   const signUpLink = `${location.origin}/login?mode=register`;
-  const canManage = (m: Member) => isAdmin && m.userId !== user?.id && rank(m.role) < rank(org.myRole);
+  // Admins edit those below them, and their own title and department.
+  const canManage = (m: Member) => isAdmin && (m.userId === user?.id || rank(m.role) < rank(org.myRole));
 
   return (
     <div className="org-page">
@@ -123,6 +127,7 @@ export function OrgPage() {
             [
               ['members', 'สมาชิก'],
               ['depts', 'หน่วยงาน'],
+              ['groups', 'แชตกลุ่ม'],
               ['invite', 'ชวนเข้าองค์กร'],
               ['stickers', 'สติกเกอร์'],
             ] as const
@@ -153,7 +158,7 @@ export function OrgPage() {
           <div className="report-tools">
             <label className="search">
               <Search size={18} aria-hidden />
-              <input type="search" placeholder="ค้นหาชื่อ ตำแหน่ง หรืออีเมล" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาสมาชิก" />
+              <input type="search" placeholder={isAdmin ? 'ค้นหาชื่อ ตำแหน่ง อีเมล หรือ BACKoffice ID' : 'ค้นหาชื่อ ตำแหน่ง หรืออีเมล'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาสมาชิก" />
             </label>
             {depts.length > 0 && (
               <select className="dept-filter" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="กรองตามหน่วยงาน">
@@ -164,6 +169,7 @@ export function OrgPage() {
                   </option>
                 ))}
                 <option value={NONE}>ยังไม่ระบุหน่วยงาน</option>
+                {isAdmin && <option value={NO_BO}>ยังไม่มี BACKoffice ID</option>}
               </select>
             )}
           </div>
@@ -180,7 +186,10 @@ export function OrgPage() {
                       {m.displayName}
                       {m.userId === user?.id && <span className="sbadge brand">คุณ</span>}
                     </strong>
-                    <span className="muted small">{[m.title || m.email, m.departmentName].filter(Boolean).join(' · ')}</span>
+                    <span className="muted small">
+                      {[m.title || m.email, m.departmentName].filter(Boolean).join(' · ')}
+                      {isAdmin && (m.backofficeId ? ` · BACKoffice ${m.backofficeId}` : ' · ไม่มี BACKoffice ID')}
+                    </span>
                   </span>
                 </span>
                 {m.role !== 'member' && <span className={'sbadge ' + roleTone[m.role]}>{roleLabel[m.role] ?? m.role}</span>}
@@ -257,6 +266,7 @@ export function OrgPage() {
       )}
 
       {tab === 'stickers' && isAdmin && <OrgStickers orgId={org.id} />}
+      {tab === 'groups' && isAdmin && <AutoGroups orgId={org.id} tree={tree} />}
 
       {(tab === 'invite' || !isAdmin) &&
         (org.inviteCode ? (
@@ -287,6 +297,7 @@ export function OrgPage() {
         <EditMember
           org={org}
           member={editing}
+          self={editing.userId === user?.id}
           tree={tree}
           onClose={() => setEditing(null)}
           onSaved={(msg) => {
@@ -354,6 +365,7 @@ function NewDept({ orgId, tree, onDone, onError }: { orgId: string; tree: (Dept 
 function EditMember({
   org,
   member,
+  self,
   tree,
   onClose,
   onSaved,
@@ -361,17 +373,22 @@ function EditMember({
 }: {
   org: Org;
   member: Member;
+  /** Editing oneself: title and department only (no role change, no removal). */
+  self: boolean;
   tree: (Dept & { depth: number })[];
   onClose: () => void;
   onSaved: (msg: string) => void;
   onReset: () => void;
 }) {
   const [title, setTitle] = useState(member.title ?? '');
+  const [name, setName] = useState(member.displayName);
+  const [bo, setBo] = useState(member.backofficeId ?? '');
+  const canRename = !!member.managed || self;
   const [dept, setDept] = useState(member.departmentId ?? '');
   const [role, setRole] = useState(member.role);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const owner = org.myRole === 'owner';
+  const owner = org.myRole === 'owner' && !self;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -382,6 +399,8 @@ function EditMember({
       await api.updateMember(org.id, member.userId, {
         title: title.trim(),
         departmentId: dept,
+        backofficeId: bo.trim(),
+        ...(canRename && name.trim() !== member.displayName ? { displayName: name.trim() } : {}),
         ...(owner && role !== member.role ? { role } : {}),
       });
       onSaved(`บันทึกข้อมูลของ ${member.displayName} แล้ว`);
@@ -416,6 +435,16 @@ function EditMember({
             <X size={18} aria-hidden />
           </button>
         </header>
+        {canRename && (
+          <label>
+            ชื่อ-นามสกุล
+            <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
+        <label>
+          BACKoffice ID (เลขเดียวกับในเครื่องสแกนนิ้ว)
+          <input inputMode="numeric" pattern="[0-9]*" maxLength={10} value={bo} placeholder="เช่น 305" onChange={(e) => setBo(e.target.value.replace(/\D/g, ''))} />
+        </label>
         <label>
           ตำแหน่ง
           <input maxLength={100} value={title} placeholder="เช่น พยาบาลวิชาชีพชำนาญการ" onChange={(e) => setTitle(e.target.value)} />
@@ -447,10 +476,12 @@ function EditMember({
           </p>
         )}
         <div className="edit-member-foot">
-          <button type="button" className="btn ghost small danger-text" onClick={remove} disabled={busy}>
-            <UserMinus size={16} aria-hidden /> นำออกจากองค์กร
-          </button>
-          {member.managed && (
+          {!self && (
+            <button type="button" className="btn ghost small danger-text" onClick={remove} disabled={busy}>
+              <UserMinus size={16} aria-hidden /> นำออกจากองค์กร
+            </button>
+          )}
+          {member.managed && !self && (
             <button type="button" className="btn ghost small" onClick={onReset} disabled={busy}>
               <KeyRound size={16} aria-hidden /> รีเซ็ตรหัสผ่าน
             </button>
@@ -465,5 +496,127 @@ function EditMember({
         </div>
       </form>
     </div>
+  );
+}
+
+/** HRD: group chats whose members follow the organization or a department. */
+function AutoGroups({ orgId, tree }: { orgId: string; tree: (Dept & { depth: number })[] }) {
+  const [groups, setGroups] = useState<AutoGroup[] | null>(null);
+  const [name, setName] = useState('');
+  const [dept, setDept] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api
+      .autoGroups(orgId)
+      .then(setGroups)
+      .catch((e) => setError(errorMessage(e)));
+  }, [orgId]);
+  async function run(fn: () => Promise<AutoGroup[]>, done: (before: number, after: AutoGroup[]) => string) {
+    setBusy(true);
+    setError('');
+    setMsg('');
+    try {
+      const before = groups?.length ?? 0;
+      const after = await fn();
+      setGroups(after);
+      setMsg(done(before, after));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const navigate = useNavigate();
+  return (
+    <>
+      <section className="card form">
+        <h2>สร้างแชตกลุ่มอัตโนมัติ</h2>
+        <p className="muted small">
+          สมาชิกของกลุ่มเป็นไปตามองค์กรหรือหน่วยงานเอง: คนใหม่เข้ากลุ่มให้อัตโนมัติ ย้ายหน่วยงานก็ย้ายกลุ่มตาม · กลุ่มหน่วยงานเห็นได้เฉพาะคนในหน่วยงาน (รวมหน่วยงานย่อย)
+          และคนที่สมาชิกเชิญเข้ามา · ใครออกจากกลุ่มเองจะไม่ถูกดึงกลับ
+        </p>
+        <div className="row-form wrap">
+          <input value={name} maxLength={80} placeholder="ชื่อกลุ่มทั้งองค์กร เช่น ตลาดนัด โรงพยาบาลสีชมพู" onChange={(e) => setName(e.target.value)} aria-label="ชื่อกลุ่มทั้งองค์กร" />
+          <button
+            className="btn primary small"
+            disabled={busy || !name.trim()}
+            onClick={() =>
+              void run(
+                () => api.createAutoGroups(orgId, { scope: 'org', name: name.trim() }),
+                () => {
+                  const n = name.trim();
+                  setName('');
+                  return `สร้างกลุ่ม "${n}" ให้ทุกคนในองค์กรแล้ว`;
+                },
+              )
+            }
+          >
+            สร้างกลุ่มทั้งองค์กร
+          </button>
+        </div>
+        <div className="row-form wrap">
+          <button
+            className="btn small"
+            disabled={busy}
+            onClick={() => void run(() => api.createAutoGroups(orgId, { scope: 'all_departments' }), (b, a) => `สร้างกลุ่มหน่วยงานใหม่ ${a.length - b} กลุ่ม`)}
+          >
+            สร้างกลุ่มให้ทุกหน่วยงาน
+          </button>
+          <span className="muted small">(เฉพาะหน่วยงานที่มีคนสังกัดโดยตรงและยังไม่มีกลุ่ม)</span>
+        </div>
+        <div className="row-form wrap">
+          <select value={dept} onChange={(e) => setDept(e.target.value)} aria-label="หน่วยงาน">
+            <option value="">เลือกหน่วยงาน (รวมหน่วยงานย่อย)…</option>
+            {tree.map((d) => (
+              <option key={d.id} value={d.id}>
+                {'  '.repeat(d.depth) + d.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn small"
+            disabled={busy || !dept}
+            onClick={() => void run(() => api.createAutoGroups(orgId, { scope: 'dept', departmentId: dept }), (b, a) => (a.length > b ? 'สร้างกลุ่มหน่วยงานแล้ว' : 'หน่วยงานนี้มีกลุ่มอยู่แล้ว'))}
+          >
+            สร้างกลุ่มหน่วยงานนี้
+          </button>
+        </div>
+        {msg && <p className="notice">{msg}</p>}
+        {error && <p className="error">{error}</p>}
+      </section>
+      <section className="card">
+        <h2>กลุ่มอัตโนมัติ ({groups?.length ?? 0})</h2>
+        {!groups ? (
+          <p className="muted">กำลังโหลด…</p>
+        ) : groups.length === 0 ? (
+          <p className="muted">ยังไม่มี</p>
+        ) : (
+          <ul className="face-list">
+            {groups.map((g) => (
+              <li key={g.id}>
+                <span className="grow">
+                  <strong>{g.name}</strong>
+                  <span className="muted small">
+                    {' '}
+                    · {g.scopeLabel} · {g.members.toLocaleString('th-TH')} คน{g.deptMissing && ' · หน่วยงานถูกลบแล้ว'}
+                  </span>
+                </span>
+                {g.iAmIn ? (
+                  <button className="btn small" onClick={() => navigate('/chats/' + g.id)}>
+                    เปิดแชต
+                  </button>
+                ) : (
+                  <button className="btn ghost small" disabled={busy} onClick={() => void run(() => api.joinAutoGroup(orgId, g.id), () => `เข้าร่วม "${g.name}" แล้ว (ในฐานะผู้ดูแลกลุ่ม)`)}>
+                    เข้าร่วมเพื่อดูแล
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }

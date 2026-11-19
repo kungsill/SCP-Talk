@@ -348,13 +348,13 @@ func TestAuthFlow(t *testing.T) {
 	if st := a.call("PATCH", "/api/v1/me", map[string]any{"displayName": "อลิซ", "title": "พยาบาล"}, &me); st != 200 || me["displayName"] != "อลิซ" {
 		t.Fatalf("update me: %d %v", st, me)
 	}
-	if st := a.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": "bad", "newPassword": "NewPassw0rd"}, nil); st != 400 {
+	if st := a.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": "bad", "newPassword": "NewPassw0rd!"}, nil); st != 400 {
 		t.Errorf("change pw wrong current: %d", st)
 	}
-	if st := a.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": "Passw0rd!", "newPassword": "NewPassw0rd"}, nil); st != 204 {
+	if st := a.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": "Passw0rd!", "newPassword": "NewPassw0rd!"}, nil); st != 204 {
 		t.Errorf("change pw: %d", st)
 	}
-	if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": email, "password": "NewPassw0rd"}, nil); st != 200 {
+	if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": email, "password": "NewPassw0rd!"}, nil); st != 200 {
 		t.Errorf("login with new pw: %d", st)
 	}
 	if st := a.call("POST", "/api/v1/auth/logout", nil, nil); st != 204 {

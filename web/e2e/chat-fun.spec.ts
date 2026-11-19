@@ -95,7 +95,7 @@ test('stickers, emoji, reactions, forwarding to someone new, and Drive files int
   await a.locator('.forward-list label', { hasText: 'Ben Fun' }).click();
   await a.getByRole('button', { name: /^ส่ง \(1\)/ }).click();
   await expect(a.getByRole('status')).toHaveText('ส่งแล้ว 1 แห่ง');
-  await expect(b.locator('.msg .file-link', { hasText: 'เวร-ธันวา.pdf' })).toBeVisible();
+  await expect(b.locator('.msg .file-card', { hasText: 'เวร-ธันวา.pdf' })).toBeVisible();
 });
 
 // 1x1 GIF used as an uploaded sticker and as a GIF from the device.

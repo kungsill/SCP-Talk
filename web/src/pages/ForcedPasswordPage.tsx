@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { changePassword, errorMessage, logout } from '../lib/api';
+import { passwordProblem } from '../lib/password';
 import { useSession } from '../lib/session';
-import { passwordProblem } from './LoginPage';
+import { PasswordInput, PasswordRules } from './PasswordInput';
 
 /** First login with the temporary staff password: set your own before anything else. */
 export function ForcedPasswordPage() {
@@ -44,18 +45,16 @@ export function ForcedPasswordPage() {
         </p>
         <label>
           รหัสผ่านปัจจุบัน
-          <input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
+          <PasswordInput autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
         </label>
         <label>
           รหัสผ่านใหม่
-          <input type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="new-pw-hint" />
+          <PasswordInput autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
         </label>
-        <span id="new-pw-hint" className="muted small hint">
-          อย่างน้อย 8 ตัว มีทั้งตัวอักษรและตัวเลข
-        </span>
+        <PasswordRules pw={next} />
         <label>
           ยืนยันรหัสผ่านใหม่
-          <input type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <PasswordInput autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         </label>
         {error && (
           <p className="error" role="alert">

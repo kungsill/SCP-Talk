@@ -35,6 +35,9 @@ func (s *Server) setRetention(w http.ResponseWriter, r *http.Request) error {
 	return s.getConversation(w, r)
 }
 func (s *Server) ExpireOnce(ctx context.Context) {
+	s.purgeAttendancePhotos(ctx)
+	s.sendBackoffice(ctx)
+	s.syncAllAutoGroups(ctx)
 	rows, err := s.DB.Query(ctx, `SELECT id,conversation_id,seq,file_id FROM messages WHERE expires_at <= ? AND recalled_at IS NULL LIMIT 500`, now())
 	if err != nil {
 		return

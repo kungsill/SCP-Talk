@@ -1,8 +1,8 @@
 // Turns any photo into a small square JPEG for a profile picture.
 
-export const AVATAR_PX = 320;
+export const AVATAR_PX = 640;
 
-/** Centre square of the photo, scaled to AVATAR_PX, as JPEG (usually 20–60 KB). */
+/** Centre square of the photo, scaled to AVATAR_PX, as JPEG (usually 60–200 KB). */
 export async function squareAvatar(file: Blob): Promise<Blob> {
   if (!file.type.startsWith('image/')) throw new Error('กรุณาเลือกไฟล์รูปภาพ');
   // createImageBitmap applies the photo's rotation (EXIF) like the gallery does.
@@ -23,5 +23,5 @@ export async function squareAvatar(file: Blob): Promise<Blob> {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bmp, sx, sy, side, side, 0, 0, out, out);
   bmp.close();
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('ย่อรูปไม่สำเร็จ'))), 'image/jpeg', 0.86));
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('ย่อรูปไม่สำเร็จ'))), 'image/jpeg', 0.9));
 }

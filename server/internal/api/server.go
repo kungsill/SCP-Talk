@@ -31,10 +31,14 @@ type Server struct {
 	Signer     *auth.Signer
 	Pub        *realtime.Publisher
 	Hub        *realtime.Hub // nil when this process is API-only
+	started    time.Time     // set by RunHealth
+	alertMu    sync.Mutex
+	alertSent  map[string]time.Time // health alert kind -> last sent
 	Log        *slog.Logger
 	limiter    *rateLimiter
 	msgLimiter *rateLimiter
 	fcmHTTP    *http.Client
+	vapid      *vapidKeys      // Web Push key pair (browser notifications)
 	gifs       giphyCache      // GIPHY search results and their media URLs
 	editing    editingRegistry // who has a Drive file open in SCP Office online
 }
@@ -47,6 +51,7 @@ func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hu
 		msgLimiter: newRateLimiter(time.Minute),
 	}
 	s.initPush()
+	s.initWebPush()
 	return s
 }
 
@@ -323,11 +328,13 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"name": "SCP Talk", "version": Version,
 			"registrationMode": s.Cfg.RegistrationMode,
 			"maxUploadBytes":   s.Cfg.MaxUploadBytes,
+			"termsVersion":     s.termsVersion(),
 			"realtime":         s.Cfg.Role != "api",
 			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
 			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
 			"officeApps": s.officeInstalled(),
 			"gifSearch":  s.Cfg.GiphyKey != "",
+			"approvals":  !s.Cfg.ApprovalsOff,
 		})
 		return nil
 	})
@@ -346,6 +353,8 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/me/phone", s.startSMS)
 		private("POST /api/v1/me/phone/verify", s.verifySMS)
 		private("GET /api/v1/me/security", s.securityState)
+		private("POST /api/v1/me/terms", s.acceptTerms)
+		private("GET /api/v1/link-preview", s.linkPreview)
 		private("POST /api/v1/me/mfa/setup", s.setupMFA)
 		private("POST /api/v1/me/mfa/enable", s.enableMFA)
 		private("POST /api/v1/me/mfa/disable", s.disableMFA)
@@ -371,11 +380,13 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/orgs/{id}", s.updateOrg)
 		private("POST /api/v1/orgs/{id}/invite-code", s.rotateInvite)
 		private("GET /api/v1/orgs/{id}/members", s.listMembers)
+		private("GET /api/v1/orgs/{id}/stats", s.orgStats)
 		private("PATCH /api/v1/orgs/{id}/members/{uid}", s.updateMember)
 		private("DELETE /api/v1/orgs/{id}/members/{uid}", s.removeMember)
 		private("POST /api/v1/orgs/{id}/members/{uid}/reset-password", s.resetStaffPassword)
 		private("GET /api/v1/admin/users", s.adminUsers)
 		private("GET /api/v1/admin/summary", s.adminSummary)
+		private("GET /api/v1/admin/health", s.getHealth)
 		private("POST /api/v1/admin/users/{id}/reset-password", s.adminResetPassword)
 		private("POST /api/v1/admin/users/{id}/disable", s.adminSetDisabled(true))
 		private("POST /api/v1/admin/users/{id}/enable", s.adminSetDisabled(false))
@@ -404,6 +415,9 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/conversations", s.listConversations)
 		private("POST /api/v1/conversations/direct", s.openDirect)
 		private("POST /api/v1/conversations/group", s.createGroup)
+		private("GET /api/v1/orgs/{id}/auto-groups", s.listAutoGroups)
+		private("POST /api/v1/orgs/{id}/auto-groups", s.createAutoGroups)
+		private("POST /api/v1/orgs/{id}/auto-groups/{cid}/join", s.joinAutoGroup)
 		private("GET /api/v1/conversations/{id}", s.getConversation)
 		private("PATCH /api/v1/conversations/{id}", s.updateConversation)
 		private("POST /api/v1/conversations/{id}/members", s.addConvMembers)
@@ -418,6 +432,33 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/messages/{id}", s.editMessage)
 		private("GET /api/v1/messages/{id}/reads", s.messageReads)
 		private("GET /api/v1/conversations/{id}/pins", s.listPins)
+		private("GET /api/v1/presence", s.presence)
+		private("GET /api/v1/me/chat-prefs", s.getChatPrefs)
+		private("PUT /api/v1/me/chat-prefs", s.putChatPrefs)
+		private("POST /api/v1/me/chat-background", s.chatBackground)
+		private("GET /api/v1/push/web/key", s.webPushKey)
+		private("POST /api/v1/push/web", s.webPushSubscribe)
+		private("DELETE /api/v1/push/web", s.webPushSubscribe)
+		private("POST /api/v1/conversations/{id}/typing", s.typing)
+		private("POST /api/v1/conversations/{id}/polls", s.createPoll)
+		private("GET /api/v1/polls/{pid}", s.getPoll)
+		private("POST /api/v1/polls/{pid}/vote", s.votePoll)
+		private("POST /api/v1/polls/{pid}/close", s.closePoll)
+		private("GET /api/v1/conversations/{id}/notes", s.listNotes)
+		private("POST /api/v1/conversations/{id}/notes", s.createNote)
+		private("PATCH /api/v1/conversations/{id}/notes/{nid}", s.updateNote)
+		private("DELETE /api/v1/conversations/{id}/notes/{nid}", s.deleteNote)
+		private("POST /api/v1/conversations/{id}/notes/{nid}/comments", s.addNoteComment)
+		private("DELETE /api/v1/conversations/{id}/notes/{nid}/comments/{cid}", s.deleteNoteComment)
+		private("GET /api/v1/conversations/{id}/albums", s.listAlbums)
+		private("POST /api/v1/conversations/{id}/albums", s.createAlbum)
+		private("GET /api/v1/conversations/{id}/albums/{aid}", s.getAlbum)
+		private("PATCH /api/v1/conversations/{id}/albums/{aid}", s.updateAlbum)
+		private("DELETE /api/v1/conversations/{id}/albums/{aid}", s.updateAlbum)
+		private("POST /api/v1/conversations/{id}/albums/{aid}/photos", s.postAlbumPhotos)
+		private("DELETE /api/v1/conversations/{id}/albums/{aid}/photos/{fid}", s.removeAlbumPhoto)
+		private("GET /api/v1/conversations/{id}/media", s.convMedia)
+		private("GET /api/v1/conversations/{id}/export", s.exportChat)
 		private("PUT /api/v1/conversations/{id}/pins/{mid}", s.setPin)
 		private("DELETE /api/v1/conversations/{id}/pins/{mid}", s.setPin)
 		private("POST /api/v1/messages/{id}/forward", s.forwardMessage)
@@ -441,6 +482,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("DELETE /api/v1/files/{id}/editing", s.leaveFileEditing)
 		private("GET /api/v1/files/{id}", s.downloadFile)
 		private("GET /api/v1/files/{id}/meta", s.fileMeta)
+		private("PUT /api/v1/files/{id}/thumb", s.setFileThumb)
 
 		private("GET /api/v1/notifications", s.listNotifications)
 		private("POST /api/v1/notifications/{id}/read", s.readNotification)
@@ -465,29 +507,50 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/meetings/{id}/end", s.hostEnd)
 		private("GET /api/v1/meetings/{id}/attendance", s.meetingAttendance)
 		private("GET /api/v1/meetings/{id}/lobby", s.listLobby)
+		private("GET /api/v1/meetings/{id}/guest-link", s.getGuestLink)
+		private("POST /api/v1/meetings/{id}/guest-link", s.createGuestLink)
+		private("DELETE /api/v1/meetings/{id}/guest-link", s.deleteGuestLink)
+		public("GET /api/v1/guest/meetings/{token}", s.guestMeeting)
+		public("POST /api/v1/guest/meetings/{token}/join", s.guestJoin)
 		private("POST /api/v1/meetings/{id}/lobby/{uid}", s.decideLobby)
 		private("PATCH /api/v1/meetings/{id}/room", s.updateRoomSettings)
 		private("POST /api/v1/meetings/{id}/participants/{uid}/role", s.setCohost)
 		private("POST /api/v1/meetings/{id}/organizer", s.transferOrganizer)
 
-		private("GET /api/v1/orgs/{id}/approval-templates", s.listTemplates)
-		private("POST /api/v1/orgs/{id}/approval-templates", s.createTemplate)
-		private("PUT /api/v1/approval-templates/{tid}", s.updateTemplate)
-		private("GET /api/v1/approvals", s.listApprovals)
-		private("POST /api/v1/approvals", s.createApproval)
-		private("GET /api/v1/approvals/{id}", s.getApproval)
-		private("POST /api/v1/approvals/{id}/decision", s.decideApproval)
-		private("POST /api/v1/approvals/{id}/withdraw", s.withdrawApproval)
-		private("POST /api/v1/approvals/{id}/resubmit", s.resubmitApproval)
-		private("POST /api/v1/approvals/{id}/comments", s.commentApproval)
+		private("GET /api/v1/orgs/{id}/approval-templates", s.approvalsOn(s.listTemplates))
+		private("POST /api/v1/orgs/{id}/approval-templates", s.approvalsOn(s.createTemplate))
+		private("PUT /api/v1/approval-templates/{tid}", s.approvalsOn(s.updateTemplate))
+		private("GET /api/v1/approvals", s.approvalsOn(s.listApprovals))
+		private("POST /api/v1/approvals", s.approvalsOn(s.createApproval))
+		private("GET /api/v1/approvals/{id}", s.approvalsOn(s.getApproval))
+		private("POST /api/v1/approvals/{id}/decision", s.approvalsOn(s.decideApproval))
+		private("POST /api/v1/approvals/{id}/withdraw", s.approvalsOn(s.withdrawApproval))
+		private("POST /api/v1/approvals/{id}/resubmit", s.approvalsOn(s.resubmitApproval))
+		private("POST /api/v1/approvals/{id}/comments", s.approvalsOn(s.commentApproval))
 
 		private("GET /api/v1/orgs/{id}/attendance/settings", s.getAttendanceSettings)
 		private("PUT /api/v1/orgs/{id}/attendance/settings", s.putAttendanceSettings)
 		private("POST /api/v1/orgs/{id}/attendance/clock", s.clock)
+		private("POST /api/v1/orgs/{id}/attendance/photo", s.uploadAttendancePhoto)
+		private("GET /api/v1/orgs/{id}/attendance/log", s.attendanceLog)
+		private("GET /api/v1/orgs/{id}/attendance/records/{rid}/photo", s.attendancePhoto)
+		private("POST /api/v1/orgs/{id}/attendance/records/{rid}/review", s.reviewClock)
+		private("GET /api/v1/orgs/{id}/attendance/face/me", s.getFaceMe)
+		private("POST /api/v1/orgs/{id}/attendance/face/enroll", s.enrollFace)
+		private("DELETE /api/v1/orgs/{id}/attendance/face/me", s.withdrawFace)
+		private("GET /api/v1/orgs/{id}/attendance/face/enrollments", s.listFaceEnrollments)
+		private("GET /api/v1/orgs/{id}/attendance/face/enrollments/{eid}/photo", s.faceEnrollmentPhoto)
+		private("POST /api/v1/orgs/{id}/attendance/face/enrollments/{eid}/decision", s.decideFaceEnrollment)
+		private("GET /api/v1/orgs/{id}/attendance/face/users/{uid}/photo", s.faceUserPhoto)
+		private("POST /api/v1/orgs/{id}/attendance/face/challenge", s.faceChallenge)
+		private("POST /api/v1/orgs/{id}/attendance/face/clock", s.faceClock)
+		private("GET /api/v1/orgs/{id}/attendance/backoffice", s.backofficeInfo)
+		private("POST /api/v1/orgs/{id}/attendance/backoffice/test", s.testBackoffice)
+		private("POST /api/v1/orgs/{id}/attendance/backoffice/retry", s.retryBackoffice)
 		private("GET /api/v1/orgs/{id}/attendance/today", s.attendanceToday)
 		private("GET /api/v1/orgs/{id}/attendance/me", s.myAttendance)
 		private("GET /api/v1/orgs/{id}/attendance/report", s.attendanceReport)
-		private("POST /api/v1/orgs/{id}/attendance/corrections", s.requestCorrection)
+		private("POST /api/v1/orgs/{id}/attendance/corrections", s.approvalsOn(s.requestCorrection))
 
 		private("GET /api/v1/tasks", s.listTasks)
 		private("POST /api/v1/tasks", s.createTask)

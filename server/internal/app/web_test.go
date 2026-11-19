@@ -266,6 +266,13 @@ func TestWebStaticServing(t *testing.T) {
 	if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "wss://media.example.test") || !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Fatal(csp)
 	}
+	// Only the attendance page (face scan) may run WebAssembly.
+	if strings.Contains(csp, "wasm-unsafe-eval") {
+		t.Fatal("WebAssembly allowed outside attendance", csp)
+	}
+	if r, _ := get("/attendance"); !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self' 'wasm-unsafe-eval'") {
+		t.Fatal("attendance page needs WebAssembly for the face scan", r.Header.Get("Content-Security-Policy"))
+	}
 	if !strings.Contains(resp.Header.Get("Permissions-Policy"), "camera=(self)") {
 		t.Fatal(resp.Header)
 	}

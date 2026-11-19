@@ -18,7 +18,7 @@ import (
 // accepts only real JPEG/PNG/WebP up to 2 MB and shows it only to the person
 // and to people who share an organization with them.
 
-const maxAvatarBytes = 2 << 20
+const maxAvatarBytes = 10 << 20
 
 var avatarTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
@@ -33,7 +33,7 @@ func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("อ่านรูปไม่สำเร็จ")
 	}
 	if len(data) > maxAvatarBytes {
-		return errf(413, "too_large", "รูปใหญ่เกิน 2 MB")
+		return errf(413, "too_large", "รูปใหญ่เกิน 10 MB")
 	}
 	mime := http.DetectContentType(data)
 	ext, ok := avatarTypes[mime]

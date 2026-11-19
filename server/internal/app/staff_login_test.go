@@ -106,7 +106,7 @@ func TestStaffLogin(t *testing.T) {
 		if st := c.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": tempPW, "newPassword": tempPW}, &er); st != 400 {
 			t.Fatalf("same password: %d %+v", st, er)
 		}
-		if st := c.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": tempPW, "newPassword": "MyOwn5678"}, nil); st != 204 {
+		if st := c.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": tempPW, "newPassword": "MyOwn5678!"}, nil); st != 204 {
 			t.Fatalf("change: %d", st)
 		}
 		var me map[string]any
@@ -116,7 +116,7 @@ func TestStaffLogin(t *testing.T) {
 		if st := c.call("GET", "/api/v1/orgs", nil, nil); st != 200 {
 			t.Fatalf("orgs after change: %d", st)
 		}
-		if st, _, _ := e.idLogin(a, "MyOwn5678"); st != 200 {
+		if st, _, _ := e.idLogin(a, "MyOwn5678!"); st != 200 {
 			t.Fatalf("login with the new password: %d", st)
 		}
 	})

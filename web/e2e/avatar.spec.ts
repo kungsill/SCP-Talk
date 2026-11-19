@@ -32,12 +32,18 @@ test('profile picture: upload a wide photo, colleagues see it, remove it', async
   // Any picture will do: a wide screenshot of the page itself.
   const photo = await a.screenshot({ clip: { x: 0, y: 0, width: 600, height: 300 } });
   await a.getByLabel('เปลี่ยนรูปโปรไฟล์').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: photo });
+  await a.getByRole('button', { name: 'ใช้รูปนี้' }).click();
   await expect(a.getByRole('status')).toContainText('เปลี่ยนรูปโปรไฟล์แล้ว');
   const img = a.locator('.me-card .chat-avatar img');
   await expect(img).toBeVisible();
   // Cropped to a square and shrunk before upload.
   const size = await img.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]);
   expect(size).toEqual([300, 300]);
+  // Changing it again shows the new picture at once (not the browser's cached old one).
+  const photo2 = await a.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } });
+  await a.getByLabel('เปลี่ยนรูปโปรไฟล์').setInputFiles({ name: 'me2.png', mimeType: 'image/png', buffer: photo2 });
+  await a.getByRole('button', { name: 'ใช้รูปนี้' }).click();
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth), { timeout: 10_000 }).toBe(200);
   await expect(a.locator('.user-chip .chat-avatar img, .mtop .chat-avatar img').first()).toBeVisible();
 
   const b = await signIn(browser, ben.email, '/contacts');

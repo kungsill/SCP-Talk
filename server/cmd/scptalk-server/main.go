@@ -20,10 +20,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"scptalk/server/internal/logfile"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -59,7 +62,19 @@ func main() {
 	if cfg.LogLevel == "debug" {
 		level = slog.LevelDebug
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	// SCP_LOG_DIR: the server log as one file per day, kept SCP_LOG_KEEP_DAYS
+	// days (default 365); without it the log goes to the console.
+	var logOut io.Writer = os.Stdout
+	if dir := os.Getenv("SCP_LOG_DIR"); dir != "" && cmd == "serve" {
+		keep, _ := strconv.Atoi(os.Getenv("SCP_LOG_KEEP_DAYS"))
+		lf, err := logfile.Open(dir, keep)
+		if err != nil {
+			fatal("log dir", err)
+		}
+		defer lf.Close()
+		logOut = lf
+	}
+	log := slog.New(slog.NewJSONHandler(logOut, &slog.HandlerOptions{Level: level}))
 
 	d, err := db.Open(cfg.DBDriver, cfg.DatabaseURL)
 	if err != nil {

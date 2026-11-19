@@ -194,7 +194,7 @@ func (s *Server) setPin(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if n >= maxPins {
-			return badRequest("ปักหมุดได้สูงสุด 50 ข้อความต่อห้อง")
+			return badRequest("ประกาศได้สูงสุด 50 รายการต่อแชต")
 		}
 		if _, err := s.DB.Exec(ctx, `INSERT INTO conversation_pins (conversation_id, message_id, pinned_by, pinned_at) VALUES (?, ?, ?, ?) ON CONFLICT (conversation_id, message_id) DO NOTHING`, convID, msgID, me, now()); err != nil {
 			return err

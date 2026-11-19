@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"scptalk/server/internal/db"
 	"scptalk/server/internal/geo"
@@ -39,6 +40,37 @@ type attendanceSettings struct {
 	AreaMode    string       `json:"areaMode"`
 	AreaPolygon [][2]float64 `json:"areaPolygon"` // [lat, lng]
 	AreaMarginM int          `json:"areaMarginM"` // GPS allowance outside the boundary
+	// PhotoRequired asks for a live camera picture with every clock-in/out.
+	PhotoRequired bool `json:"photoRequired"`
+	// FaceRequired asks for a face scan (liveness steps + 1:1 match) instead;
+	// FaceThreshold is the match % (70–85) that passes.
+	FaceRequired  bool `json:"faceRequired"`
+	FaceThreshold int  `json:"faceThreshold"`
+	// Holidays are days off for everyone (not absent, not late). Left out of a
+	// save (nil), the stored list stays as it is.
+	Holidays []holiday `json:"holidays"`
+}
+
+type holiday struct {
+	Date string `json:"date"` // yyyy-mm-dd
+	Name string `json:"name"`
+}
+
+func (s *Server) loadHolidays(ctx context.Context, q db.Querier, orgID string) ([]holiday, error) {
+	rows, err := q.Query(ctx, `SELECT date, name FROM attendance_holidays WHERE org_id = ? ORDER BY date`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []holiday{}
+	for rows.Next() {
+		var h holiday
+		if err := rows.Scan(&h.Date, &h.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 // mode resolves the stored mode, keeping older circle-only settings working.
@@ -61,16 +93,19 @@ func (st *attendanceSettings) polygon() []geo.Point {
 }
 
 func (s *Server) loadAttendanceSettings(ctx context.Context, q db.Querier, orgID string) (*attendanceSettings, error) {
-	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20}
+	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20, FaceThreshold: 80}
 	var days, nets, poly string
 	var lat, lng sql.NullFloat64
-	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m FROM attendance_settings WHERE org_id = ?`, orgID).
-		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM)
-	if err == sql.ErrNoRows {
-		return st, nil
-	}
-	if err != nil {
+	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold FROM attendance_settings WHERE org_id = ?`, orgID).
+		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM, &st.PhotoRequired, &st.FaceRequired, &st.FaceThreshold)
+	if err != nil && err != sql.ErrNoRows {
 		return nil, err
+	}
+	if st.Holidays, err = s.loadHolidays(ctx, q, orgID); err != nil {
+		return nil, err
+	}
+	if days == "" && nets == "" && poly == "" && !lat.Valid { // no settings saved yet
+		return st, nil
 	}
 	st.Workdays = []int{}
 	for _, d := range strings.Split(days, ",") {
@@ -166,6 +201,15 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 	if in.OfficeLat != nil && (math.Abs(*in.OfficeLat) > 90 || math.Abs(*in.OfficeLng) > 180) {
 		return badRequest("พิกัดไม่ถูกต้อง")
 	}
+	if in.FaceThreshold == 0 {
+		in.FaceThreshold = 80
+	}
+	if in.FaceThreshold < 70 || in.FaceThreshold > 85 {
+		return badRequest("เกณฑ์ความเหมือนของใบหน้าต้องอยู่ระหว่าง 70–85%")
+	}
+	if in.FaceRequired {
+		in.PhotoRequired = true // a face scan always keeps the picture
+	}
 	if in.AreaMarginM < 0 || in.AreaMarginM > 200 {
 		return badRequest("ระยะเผื่อ GPS ต้องอยู่ระหว่าง 0–200 เมตร")
 	}
@@ -185,16 +229,43 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 	if in.AreaPolygon == nil {
 		in.AreaPolygon = [][2]float64{}
 	}
+	if len(in.Holidays) > 400 {
+		return badRequest("วันหยุดมากเกินไป (ไม่เกิน 400 วัน)")
+	}
+	seenDay := map[string]bool{}
+	for i, h := range in.Holidays {
+		if _, err := time.Parse("2006-01-02", h.Date); err != nil || seenDay[h.Date] {
+			return badRequest("วันหยุดไม่ถูกต้องหรือซ้ำ: " + h.Date)
+		}
+		seenDay[h.Date] = true
+		in.Holidays[i].Name = clip(strings.TrimSpace(h.Name), 80)
+	}
 	polyJSON, _ := json.Marshal(in.AreaPolygon)
 	ctx := r.Context()
-	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (org_id) DO UPDATE SET work_start = excluded.work_start, work_end = excluded.work_end, grace_minutes = excluded.grace_minutes,
 		workdays = excluded.workdays, allowed_networks = excluded.allowed_networks, office_lat = excluded.office_lat, office_lng = excluded.office_lng,
-		office_radius_m = excluded.office_radius_m, area_mode = excluded.area_mode, area_polygon = excluded.area_polygon, area_margin_m = excluded.area_margin_m, updated_at = excluded.updated_at`,
-		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, now())
+		office_radius_m = excluded.office_radius_m, area_mode = excluded.area_mode, area_polygon = excluded.area_polygon, area_margin_m = excluded.area_margin_m,
+		photo_required = excluded.photo_required, face_required = excluded.face_required, face_threshold = excluded.face_threshold, updated_at = excluded.updated_at`,
+		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, in.PhotoRequired, in.FaceRequired, in.FaceThreshold, now())
 	if err != nil {
 		return err
+	}
+	if in.Holidays != nil {
+		if err := s.DB.InTx(ctx, func(tx *db.Tx) error {
+			if _, err := tx.Exec(ctx, `DELETE FROM attendance_holidays WHERE org_id = ?`, orgID); err != nil {
+				return err
+			}
+			for _, h := range in.Holidays {
+				if _, err := tx.Exec(ctx, `INSERT INTO attendance_holidays (org_id, date, name) VALUES (?, ?, ?)`, orgID, h.Date, h.Name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	s.audit(ctx, s.DB, r, orgID, "attendance.settings", orgID, "")
 	return s.getAttendanceSettings(w, r)
@@ -214,15 +285,17 @@ type dayStatus struct {
 	Date        string `json:"date"`
 	In          *int64 `json:"in"`
 	Out         *int64 `json:"out"`
-	Status      string `json:"status"` // on_time | late | absent | leave | off | upcoming | working | incomplete | not_member
+	Status      string `json:"status"` // on_time | late | absent | leave | off | holiday | upcoming | working | incomplete | not_member
 	LateMinutes int    `json:"lateMinutes"`
 	Corrected   bool   `json:"corrected"`
 	Leave       string `json:"leave,omitempty"`
+	Holiday     string `json:"holiday,omitempty"` // the holiday's name
 }
 
 // dayRecords loads first-in and last-out per date for a user and range.
 func (s *Server) dayRecords(ctx context.Context, orgID, uid, from, to string) (map[string]*dayStatus, error) {
-	rows, err := s.DB.Query(ctx, `SELECT work_date, kind, at, approval_id FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date >= ? AND work_date <= ? ORDER BY at`, orgID, uid, from, to)
+	// Records HRD rejected after a failed face check do not count.
+	rows, err := s.DB.Query(ctx, `SELECT work_date, kind, at, approval_id FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date >= ? AND work_date <= ? AND face_status <> 'rejected' ORDER BY at`, orgID, uid, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +373,13 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 	for _, d := range st.Workdays {
 		workday[d] = true
 	}
+	holidays := map[string]string{}
+	for _, h := range st.Holidays {
+		holidays[h.Date] = h.Name
+		if h.Name == "" {
+			holidays[h.Date] = "วันหยุด"
+		}
+	}
 	start, _ := parseHM(st.WorkStart)
 	today := workDate(time.Now())
 	// Days before joining the organization are not counted as absences.
@@ -327,7 +407,7 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 		case day.In != nil:
 			in := time.UnixMilli(*day.In).In(bangkok)
 			late := in.Hour()*60 + in.Minute() - start
-			if late > st.GraceMinutes && workday[wd] {
+			if late > st.GraceMinutes && workday[wd] && holidays[ds] == "" {
 				day.Status, day.LateMinutes = "late", late
 			} else {
 				day.Status = "on_time"
@@ -339,6 +419,8 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 					day.Status = "incomplete"
 				}
 			}
+		case holidays[ds] != "":
+			day.Status, day.Holiday = "holiday", holidays[ds]
 		case !workday[wd]:
 			day.Status = "off"
 		case ds >= today:
@@ -351,33 +433,55 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 	return out, nil
 }
 
-func (s *Server) clock(w http.ResponseWriter, r *http.Request) error {
-	orgID := r.PathValue("id")
-	if _, err := s.requireOrg(r, orgID, "member"); err != nil {
-		return err
-	}
-	var in struct {
-		Kind     string   `json:"kind"`
-		Lat      *float64 `json:"lat"`
-		Lng      *float64 `json:"lng"`
-		Accuracy float64  `json:"accuracy"`
-		Note     string   `json:"note"`
-	}
-	if err := decode(r, &in); err != nil {
-		return err
-	}
+// clockInput is what every way of clocking carries.
+type clockInput struct {
+	Kind     string   `json:"kind"`
+	Lat      *float64 `json:"lat"`
+	Lng      *float64 `json:"lng"`
+	Accuracy float64  `json:"accuracy"`
+	Note     string   `json:"note"`
+	// Clocking in or out away from work (field work, a meeting elsewhere…):
+	// the person picks why (OutsideType) and writes the reason; HRD sees it.
+	OutsideType   string `json:"outsideType"`
+	OutsideReason string `json:"outsideReason"`
+}
+
+// outsideTypes are the reasons one can pick for clocking outside the area.
+var outsideTypes = map[string]string{
+	"official":  "ไปราชการ / ประชุมนอกสถานที่",
+	"community": "ปฏิบัติงานในชุมชน / เยี่ยมบ้าน",
+	"refer":     "ส่งต่อผู้ป่วย",
+	"training":  "อบรม / สัมมนา",
+	"other":     "อื่น ๆ",
+}
+
+// clockRecord is the proof stored with a clock-in/out (all optional).
+type clockRecord struct {
+	photo      any // file id or nil
+	faceStatus string
+	faceScore  any // int or nil
+	faceNote   string
+	// set by clockAllowed when clocking outside the area
+	outsideType     string
+	outsideReason   string
+	outsideDistance any // metres or nil
+}
+
+// clockAllowed runs the checks shared by every way of clocking: network,
+// area and order (in before out). It returns the client IP and work date.
+func (s *Server) clockAllowed(r *http.Request, orgID string, in clockInput, st *attendanceSettings, rec *clockRecord) (string, string, error) {
 	if in.Kind != "in" && in.Kind != "out" {
-		return badRequest("kind ต้องเป็น in หรือ out")
+		return "", "", badRequest("kind ต้องเป็น in หรือ out")
 	}
 	ctx, me := r.Context(), userID(r)
-	if !s.limiter.allow("clock:"+me, 20) {
-		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
-	}
-	st, err := s.loadAttendanceSettings(ctx, s.DB, orgID)
-	if err != nil {
-		return err
-	}
 	ip := s.clientIP(r)
+	// Clocking in or out may happen outside the area (or off the work network)
+	// when the person picks why and writes the reason; HRD sees it.
+	outside, outsideWhy, distance := false, "", -1.0
+	away := func(d float64, msg string) error {
+		outside, outsideWhy, distance = true, msg, d
+		return nil
+	}
 	if len(st.AllowedNetworks) > 0 {
 		ok := false
 		if addr := net.ParseIP(ip); addr != nil {
@@ -388,42 +492,107 @@ func (s *Server) clock(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		if !ok {
-			return errf(403, "network_not_allowed", "ลงเวลาได้เฉพาะจากเครือข่ายของที่ทำงาน")
+			outside, outsideWhy = true, "ไม่ได้อยู่ในเครือข่ายของที่ทำงาน"
 		}
 	}
 	switch mode := st.mode(); {
 	case mode == "none":
 	case in.Lat == nil || in.Lng == nil || math.IsNaN(*in.Lat) || math.IsNaN(*in.Lng):
-		return errf(400, "location_required", "กรุณาอนุญาตตำแหน่งเพื่อลงเวลา")
+		return "", "", errf(400, "location_required", "กรุณาอนุญาตตำแหน่งเพื่อลงเวลา")
 	case mode == "circle":
 		if st.OfficeLat == nil {
 			break
 		}
 		if d := distanceM(*st.OfficeLat, *st.OfficeLng, *in.Lat, *in.Lng); d > float64(st.OfficeRadiusM)+math.Min(in.Accuracy, 100) {
-			return errf(403, "out_of_area", fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่าง %.0f เมตร)", d))
+			if err := away(d, fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่าง %.0f เมตร)", d)); err != nil {
+				return "", "", err
+			}
 		}
 	case mode == "polygon":
 		// The drawn boundary plus HRD's margin decides; the phone's own accuracy
 		// figure is not trusted to widen it.
-		poly, me := st.polygon(), geo.Point{Lat: *in.Lat, Lng: *in.Lng}
-		if d := geo.DistanceToEdgeM(poly, me); !geo.Contains(poly, me) && d > float64(st.AreaMarginM) {
-			return errf(403, "out_of_area", fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่างจากขอบประมาณ %.0f เมตร)", d))
+		poly, at := st.polygon(), geo.Point{Lat: *in.Lat, Lng: *in.Lng}
+		if d := geo.DistanceToEdgeM(poly, at); !geo.Contains(poly, at) && d > float64(st.AreaMarginM) {
+			if err := away(d, fmt.Sprintf("อยู่นอกพื้นที่ลงเวลา (ห่างจากขอบประมาณ %.0f เมตร)", d)); err != nil {
+				return "", "", err
+			}
 		}
 	}
-	t := time.Now()
-	date := workDate(t)
+	if outside {
+		reason := strings.TrimSpace(in.OutsideReason)
+		if _, ok := outsideTypes[in.OutsideType]; !ok || reason == "" {
+			return "", "", errf(403, "outside_reason_required", outsideWhy+" — เลือกเหตุผลและระบุรายละเอียดเพื่อลงเวลานอกพื้นที่")
+		}
+		if utf8.RuneCountInString(reason) > 300 {
+			return "", "", badRequest("เหตุผลยาวเกิน 300 ตัวอักษร")
+		}
+		rec.outsideType, rec.outsideReason = in.OutsideType, reason
+		if distance >= 0 {
+			rec.outsideDistance = int(math.Round(distance))
+		}
+	}
+	date := workDate(time.Now())
 	var hasIn int
-	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date = ? AND kind = 'in'`, orgID, me, date).Scan(&hasIn); err != nil {
-		return err
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date = ? AND kind = 'in' AND face_status <> 'rejected'`, orgID, me, date).Scan(&hasIn); err != nil {
+		return "", "", err
 	}
 	if in.Kind == "in" && hasIn > 0 {
-		return errf(409, "already_in", "ลงเวลาเข้างานวันนี้แล้ว")
+		return "", "", errf(409, "already_in", "ลงเวลาเข้างานวันนี้แล้ว")
 	}
 	if in.Kind == "out" && hasIn == 0 {
-		return errf(409, "not_in", "ยังไม่ได้ลงเวลาเข้างานวันนี้")
+		return "", "", errf(409, "not_in", "ยังไม่ได้ลงเวลาเข้างานวันนี้")
 	}
-	if _, err := s.DB.Exec(ctx, `INSERT INTO attendance_records (id, org_id, user_id, work_date, kind, at, source, ip, lat, lng, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?)`,
-		newID(), orgID, me, date, in.Kind, t.UnixMilli(), ip, in.Lat, in.Lng, clip(in.Note, 200), now()); err != nil {
+	return ip, date, nil
+}
+
+func (s *Server) insertClock(ctx context.Context, orgID, me, ip, date string, in clockInput, rec clockRecord) error {
+	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_records (id, org_id, user_id, work_date, kind, at, source, ip, lat, lng, note, photo_file_id, face_status, face_score, face_note, backoffice_status, outside_type, outside_reason, outside_distance_m, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'web', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newID(), orgID, me, date, in.Kind, time.Now().UnixMilli(), ip, in.Lat, in.Lng, clip(in.Note, 200), rec.photo, rec.faceStatus, rec.faceScore, clip(rec.faceNote, 200), s.backofficeStatusFor(rec.faceStatus),
+		rec.outsideType, rec.outsideReason, rec.outsideDistance, now())
+	return err
+}
+
+func (s *Server) clock(w http.ResponseWriter, r *http.Request) error {
+	orgID := r.PathValue("id")
+	if _, err := s.requireOrg(r, orgID, "member"); err != nil {
+		return err
+	}
+	var in struct {
+		clockInput
+		// PhotoID is a picture from POST .../attendance/photo. When HRD requires
+		// photos there is no way around it: a device without a camera cannot
+		// clock (the person uses another device, or asks for a correction).
+		PhotoID string `json:"photoId"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	ctx, me := r.Context(), userID(r)
+	if !s.limiter.allow("clock:"+me, 20) {
+		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
+	}
+	st, err := s.loadAttendanceSettings(ctx, s.DB, orgID)
+	if err != nil {
+		return err
+	}
+	if st.FaceRequired {
+		return errf(400, "face_required", "ต้องสแกนใบหน้าเพื่อลงเวลา")
+	}
+	var rec clockRecord
+	ip, date, err := s.clockAllowed(r, orgID, in.clockInput, st, &rec)
+	if err != nil {
+		return err
+	}
+	if in.PhotoID != "" {
+		if err := s.checkAttendancePhoto(ctx, in.PhotoID, me); err != nil {
+			return err
+		}
+		rec.photo = in.PhotoID
+	} else if st.PhotoRequired {
+		return errf(400, "photo_required", "ต้องถ่ายรูปจากกล้องเพื่อลงเวลา อุปกรณ์นี้ไม่มีกล้องหรือเปิดกล้องไม่ได้ กรุณาเปลี่ยนไปใช้มือถือหรือคอมที่มีกล้อง")
+	}
+	if err := s.insertClock(ctx, orgID, me, ip, date, in.clockInput, rec); err != nil {
 		return err
 	}
 	return s.attendanceToday(w, r)

@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <!-- During a call: keep the microphone (and camera) working with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
     <application
         android:label="SCP Talk"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -25,6 +29,7 @@
         <service android:name=".ScpMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
+        <service android:name=".CallOngoingService" android:exported="false" android:foregroundServiceType="microphone|camera" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -18,6 +18,7 @@ import { Track, type Participant } from 'livekit-client';
 import { api, errorMessage, type LobbyEntry, type Meeting, type RoomSettings } from '../lib/api';
 import { formatTime } from '../lib/time';
 import { Tile } from './Tile';
+import { GuestLinkCard } from './GuestLink';
 
 type Panel = 'none' | 'chat' | 'people';
 
@@ -29,10 +30,10 @@ interface RoomProps {
   onError: (m: string) => void;
 }
 
-/** Waiting-room requests, polled for hosts while the waiting room is on. */
+/** Waiting-room requests, polled for hosts (guests from the guest link always wait). */
 function useLobby(meeting: Meeting, isHost: boolean) {
   const [lobby, setLobby] = useState<LobbyEntry[]>([]);
-  const active = isHost && meeting.lobbyEnabled;
+  const active = isHost;
   useEffect(() => {
     if (!active) {
       setLobby([]);
@@ -162,7 +163,7 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   );
 }
 
-function ScreenShareToggle() {
+export function ScreenShareToggle() {
   const [on, setOn] = useState(false);
   return (
     <TrackToggle
@@ -176,8 +177,10 @@ function ScreenShareToggle() {
   );
 }
 
-function ChatPanel({ chat, onClose }: { chat: ReturnType<typeof useChat>; onClose: () => void }) {
+export function ChatPanel({ chat, onClose }: { chat: ReturnType<typeof useChat>; onClose: () => void }) {
   const { chatMessages, send, isSending } = chat;
+  const room = useRoomContext();
+  const myIdentity = room.localParticipant.identity;
   const [text, setText] = useState('');
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -202,15 +205,19 @@ function ChatPanel({ chat, onClose }: { chat: ReturnType<typeof useChat>; onClos
       </header>
       <p className="panel-note">ข้อความเห็นเฉพาะคนที่อยู่ในห้องตอนนี้ และไม่ถูกเก็บหลังจบประชุม</p>
       <ul className="chat-messages" ref={list}>
-        {chatMessages.map((m) => (
-          <li key={m.id ?? m.timestamp}>
-            <div className="chat-meta">
-              <strong>{m.from?.name || m.from?.identity || 'ไม่ทราบชื่อ'}</strong>
-              <span>{formatTime(m.timestamp)}</span>
-            </div>
-            <div className="chat-text">{m.message}</div>
-          </li>
-        ))}
+        {chatMessages.map((m) => {
+          const mine = Boolean(m.from?.isLocal || (myIdentity && m.from?.identity === myIdentity));
+          const sender = m.from?.name || m.from?.identity || 'ไม่ทราบชื่อ';
+          return (
+            <li key={m.id ?? m.timestamp} className={mine ? 'mine' : 'theirs'}>
+              <div className="chat-meta">
+                <strong>{mine ? 'คุณ' : sender}</strong>
+                <span>{formatTime(m.timestamp)}</span>
+              </div>
+              <div className="chat-text">{m.message}</div>
+            </li>
+          );
+        })}
       </ul>
       <form className="chat-form" onSubmit={submit}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="พิมพ์ข้อความ…" aria-label="พิมพ์ข้อความ" maxLength={2000} />
@@ -298,13 +305,21 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
             </label>
           </section>
         )}
+        {isHost && (
+          <section className="host-settings" aria-label="ลิงก์สำหรับแขก">
+            <GuestLinkCard meetingId={meeting.id} title={meeting.title} compact />
+          </section>
+        )}
         {isHost && lobby.length > 0 && (
           <section aria-label="รอเข้าห้อง">
             <h3 className="panel-sub">รอเข้าห้อง ({lobby.length})</h3>
             <ul className="people-list">
               {lobby.map((l) => (
                 <li key={l.userId} data-lobby={l.userId}>
-                  <span className="person-name">{l.displayName}</span>
+                  <span className="person-name">
+                    {l.displayName}
+                    {l.guest && <span className="tag guest">แขก</span>}
+                  </span>
                   <span className="person-actions">
                     <button className="lk-button small" disabled={busy !== ''} onClick={() => decide(l.userId, 'admit')}>
                       อนุญาต
@@ -329,6 +344,7 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
                   {p.isLocal && ' (คุณ)'}
                   {role === 'organizer' && <span className="tag">ผู้จัด</span>}
                   {role === 'cohost' && <span className="tag">โฮสต์ร่วม</span>}
+                  {p.identity.startsWith('guest-') && <span className="tag guest">แขก</span>}
                 </span>
                 <span className="person-state">
                   {p.isMicrophoneEnabled ? '🎙️' : '🔇'} {p.isCameraEnabled ? '📷' : ''}
@@ -351,7 +367,7 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
                     >
                       เชิญออก
                     </button>
-                    {isOrganizer && (
+                    {isOrganizer && !p.identity.startsWith('guest-') && (
                       <button
                         className="lk-button small"
                         disabled={busy !== ''}
@@ -360,7 +376,7 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
                         {role === 'cohost' ? 'ยกเลิกโฮสต์ร่วม' : 'ตั้งเป็นโฮสต์ร่วม'}
                       </button>
                     )}
-                    {isOrganizer && (
+                    {isOrganizer && !p.identity.startsWith('guest-') && (
                       <button
                         className="lk-button small"
                         disabled={busy !== ''}

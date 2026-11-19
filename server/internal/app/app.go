@@ -97,6 +97,7 @@ func Build(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger) 
 		go srv.RunExpiry(ctx)
 		go srv.RunPush(ctx)
 		go srv.RunCalls(ctx)
+		go srv.RunHealth(ctx)
 	}
 	return &App{Server: srv, Hub: hub, Handler: srv.Routes(ws)}
 }

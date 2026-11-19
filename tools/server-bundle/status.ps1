@@ -3,6 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File C:\SCPTalk\status.ps1
 $ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot
+$mediaOnVps = Test-Path (Join-Path $root 'config\media-on-vps.txt')  # use-media-vps.ps1: calls run on a VPS
 function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $c }
 function Mark([bool]$ok) { if ($ok) { return 'ทำงาน' } else { return 'ไม่ทำงาน' } }
 $public = ''
@@ -13,8 +14,21 @@ Say "SCP Talk — $(Get-Content (Join-Path $root 'VERSION.txt') -ErrorAction Sil
 $health = $false
 try { $health = (Invoke-WebRequest 'http://127.0.0.1:8088/healthz' -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch {}
 Say ("SCP Talk server ..... {0}" -f (Mark $health)) ($(if ($health) { 'Green' } else { 'Red' }))
-$lk = Get-Process livekit-server -ErrorAction SilentlyContinue
-Say ("LiveKit (โทร/ประชุม) .. {0}" -f (Mark ([bool]$lk))) ($(if ($lk) { 'Green' } else { 'Red' }))
+if ($mediaOnVps) {
+    $meetLine = Get-Content (Join-Path $root 'config\scptalk.env') -ErrorAction SilentlyContinue | Where-Object { $_ -match '^SCP_LIVEKIT_URL=' } | Select-Object -First 1
+    $meetHttps = if ($meetLine) { $meetLine.Substring(16).Trim() -replace '^wss://', 'https://' } else { '' }
+    $vpsOk = $false
+    try { $vpsOk = (Invoke-WebRequest "$meetHttps/" -UseBasicParsing -TimeoutSec 10).Content.Trim() -eq 'OK' } catch {}
+    Say ("LiveKit (โทร/ประชุม) .. {0}  บน VPS {1}" -f (Mark $vpsOk), $meetHttps) ($(if ($vpsOk) { 'Green' } else { 'Red' }))
+} else {
+    $lk = Get-Process livekit-server -ErrorAction SilentlyContinue
+    Say ("LiveKit (โทร/ประชุม) .. {0}" -f (Mark ([bool]$lk))) ($(if ($lk) { 'Green' } else { 'Red' }))
+}
+if (Test-Path (Join-Path $root 'face\python\python.exe')) {
+    $faceOk = $false
+    try { $faceOk = (Invoke-WebRequest 'http://127.0.0.1:8092/health' -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch {}
+    Say ("สแกนใบหน้า .......... {0}" -f (Mark $faceOk)) ($(if ($faceOk) { 'Green' } else { 'Red' }))
+}
 $cf = Get-Service cloudflared -ErrorAction SilentlyContinue
 $cfOk = $cf -and $cf.Status -eq 'Running'
 Say ("Cloudflare Tunnel ... {0}" -f $(if ($cf) { $cf.Status } else { 'ยังไม่ได้ติดตั้ง' })) ($(if ($cfOk) { 'Green' } else { 'Yellow' }))
@@ -38,8 +52,10 @@ Say ("  ฐานข้อมูล {0} MB   ไฟล์แนบ {1} MB   ส�
 $disk = Get-PSDrive ((Get-Item $root).PSDrive.Name)
 Say ("  ดิสก์ {0}: ว่าง {1:N0} GB" -f $disk.Name, ($disk.Free / 1GB))
 $today = (Get-Date).ToString('yyyy-MM-dd')
-if (Test-Path "$root\logs\server.log") {
-    $req = (Select-String -Path "$root\logs\server.log" -Pattern ('"time":"' + $today) -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
+$todayLog = "$root\logs\server-$today.log"
+if (-not (Test-Path $todayLog)) { $todayLog = "$root\logs\server.log" }
+if (Test-Path $todayLog) {
+    $req = (Select-String -Path $todayLog -Pattern ('"time":"' + $today) -SimpleMatch -ErrorAction SilentlyContinue | Measure-Object).Count
     Say ("  คำขอวันนี้ (จาก log) ประมาณ {0:N0} ครั้ง" -f $req)
 }
 

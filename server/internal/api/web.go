@@ -10,7 +10,7 @@ import (
 )
 
 // webCSP limits the page to its own scripts and to the configured media server.
-func (s *Server) webCSP() string {
+func (s *Server) webCSP(page string) string {
 	connect := "'self'"
 	if u, err := url.Parse(s.Cfg.LiveKitURL); err == nil && u.Host != "" {
 		httpScheme := "https"
@@ -19,7 +19,14 @@ func (s *Server) webCSP() string {
 		}
 		connect += " " + u.Scheme + "://" + u.Host + " " + httpScheme + "://" + u.Host
 	}
-	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; " + // satellite map for clock-in areas
+	// Only the attendance page may run WebAssembly: the face scan's MediaPipe
+	// (served from this site). It does not allow eval of JavaScript. Other
+	// pages stay without it; the page reloads itself to get this policy.
+	script := "script-src 'self'"
+	if page == "/attendance" {
+		script += " 'wasm-unsafe-eval'"
+	}
+	return "default-src 'self'; " + script + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; " + // satellite map for clock-in areas
 		"media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:; connect-src " + connect +
 		"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 }
@@ -35,7 +42,7 @@ func (s *Server) webHandler() http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", s.webCSP())
+		h.Set("Content-Security-Policy", s.webCSP(p))
 		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(self), payment=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		file := ""

@@ -111,3 +111,43 @@ func TestWebManifestServedAsManifest(t *testing.T) {
 		t.Fatal(resp.StatusCode, ct)
 	}
 }
+
+func TestClockOutOutsideWithReason(t *testing.T) {
+	e := newEnv(t)
+	b := e.register("Bob", "web")
+	a, org := setupOrg(e, b)
+	settings(t, a, org, map[string]any{"areaMode": "polygon", "areaPolygon": areaSquare(), "areaMarginM": 20}, 200)
+	far := at(3000) // 3 km away
+
+	// Clocking in outside: only with a reason, too.
+	clockAt(t, b, org, "in", far, 403)
+	clockAt(t, b, org, "in", map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "community", "outsideReason": "เยี่ยมบ้านผู้ป่วยตั้งแต่เช้า"}, 200)
+	out := clockAt(t, b, org, "out", far, 403)
+	if out["error"].(map[string]any)["code"] != "outside_reason_required" {
+		t.Fatal("asks for a reason", out)
+	}
+	bad := map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "holiday", "outsideReason": "x"}
+	clockAt(t, b, org, "out", bad, 403)
+	noText := map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "official", "outsideReason": "  "}
+	clockAt(t, b, org, "out", noText, 403)
+	good := map[string]any{"lat": far["lat"], "lng": far["lng"], "accuracy": 10, "outsideType": "official", "outsideReason": "ประชุมที่ สสจ."}
+	clockAt(t, b, org, "out", good, 200)
+
+	var log struct {
+		Records []struct {
+			Kind            string `json:"kind"`
+			OutsideType     string `json:"outsideType"`
+			OutsideLabel    string `json:"outsideLabel"`
+			OutsideReason   string `json:"outsideReason"`
+			OutsideDistance *int   `json:"outsideDistance"`
+		} `json:"records"`
+	}
+	a.call("GET", "/api/v1/orgs/"+org+"/attendance/log", nil, &log)
+	if first := log.Records[0]; first.Kind != "in" || first.OutsideType != "community" {
+		t.Fatal("outside clock-in", first)
+	}
+	last := log.Records[len(log.Records)-1]
+	if last.Kind != "out" || last.OutsideType != "official" || last.OutsideLabel == "" || last.OutsideReason != "ประชุมที่ สสจ." || last.OutsideDistance == nil || *last.OutsideDistance < 2000 {
+		t.Fatal("HRD sees the outside clock-out", last)
+	}
+}

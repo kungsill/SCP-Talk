@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"scptalk/server/internal/db"
@@ -35,6 +37,50 @@ type announcementDTO struct {
 	ReadAt     *int64             `json:"readAt"`
 	AckedAt    *int64             `json:"ackedAt"`
 	Stats      *announcementStats `json:"stats,omitempty"` // admins only
+	Files      []fileDTO          `json:"files"`
+	Links      []annLink          `json:"links"`
+}
+
+// annLink is a web link attached to an announcement (title optional).
+type annLink struct {
+	URL   string `json:"url"`
+	Title string `json:"title,omitempty"`
+}
+
+const maxAnnouncementLinks = 10
+
+// cleanLinks keeps http(s) links only, trimmed and limited.
+func cleanLinks(in []annLink) ([]annLink, error) {
+	if len(in) > maxAnnouncementLinks {
+		return nil, badRequest("แนบลิงก์ได้ไม่เกิน 10 ลิงก์")
+	}
+	out := []annLink{}
+	for _, l := range in {
+		raw := strings.TrimSpace(l.URL)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(raw) > 2000 {
+			return nil, badRequest("ลิงก์ไม่ถูกต้อง: " + clip(raw, 60) + " (ต้องขึ้นต้นด้วย http:// หรือ https://)")
+		}
+		out = append(out, annLink{URL: u.String(), Title: clip(strings.TrimSpace(l.Title), 120)})
+	}
+	return out, nil
+}
+
+const maxAnnouncementFiles = 10
+
+// canSeeAnnouncementFile: a file attached to a live announcement opens for
+// its recipients and the organization's admins.
+func (s *Server) canSeeAnnouncementFile(ctx context.Context, fileID, uid string) bool {
+	var n int
+	err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM announcement_files af JOIN announcements a ON a.id = af.announcement_id AND a.deleted_at IS NULL
+		WHERE af.file_id = ? AND (
+			EXISTS (SELECT 1 FROM announcement_receipts r WHERE r.announcement_id = a.id AND r.user_id = ?)
+			OR EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = a.org_id AND m.user_id = ? AND m.status = 'active' AND m.role IN ('owner','admin')))`,
+		fileID, uid, uid).Scan(&n)
+	return err == nil && n > 0
 }
 
 func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) error {
@@ -43,11 +89,13 @@ func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	var in struct {
-		Title         string   `json:"title"`
-		Body          string   `json:"body"`
-		RequireAck    bool     `json:"requireAck"`
-		Pinned        bool     `json:"pinned"`
-		DepartmentIDs []string `json:"departmentIds"`
+		Title         string    `json:"title"`
+		Body          string    `json:"body"`
+		RequireAck    bool      `json:"requireAck"`
+		Pinned        bool      `json:"pinned"`
+		DepartmentIDs []string  `json:"departmentIds"`
+		FileIDs       []string  `json:"fileIds"`
+		Links         []annLink `json:"links"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -56,7 +104,27 @@ func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) erro
 	if in.Title == "" {
 		return badRequest("กรุณาใส่หัวข้อประกาศ")
 	}
+	if len(in.FileIDs) > maxAnnouncementFiles {
+		return badRequest("แนบไฟล์ได้ไม่เกิน 10 ไฟล์")
+	}
+	links, err := cleanLinks(in.Links)
+	if err != nil {
+		return err
+	}
+	linksJSON, _ := json.Marshal(links)
 	ctx := r.Context()
+	// Only files the author just uploaded for an announcement, not used elsewhere.
+	for _, fid := range in.FileIDs {
+		var n int
+		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM files f WHERE f.id = ? AND f.uploader_id = ? AND f.deleted_at IS NULL
+			AND f.conversation_id IS NULL AND f.org_id IS NULL
+			AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)`, fid, userID(r)).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return badRequest("ไฟล์แนบไม่ถูกต้อง อัปโหลดใหม่อีกครั้ง")
+		}
+	}
 	recipients, depNames, err := s.announcementAudience(ctx, orgID, in.DepartmentIDs)
 	if err != nil {
 		return err
@@ -66,8 +134,8 @@ func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) erro
 	}
 	id, t, me := newID(), now(), userID(r)
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO announcements (id, org_id, author_id, title, body, require_ack, pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, orgID, me, clip(in.Title, 200), clip(strings.TrimSpace(in.Body), 10000), in.RequireAck, in.Pinned, t); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO announcements (id, org_id, author_id, title, body, require_ack, pinned, created_at, links) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, orgID, me, clip(in.Title, 200), clip(strings.TrimSpace(in.Body), 10000), in.RequireAck, in.Pinned, t, string(linksJSON)); err != nil {
 			return err
 		}
 		for depID, name := range depNames {
@@ -82,6 +150,11 @@ func (s *Server) createAnnouncement(w http.ResponseWriter, r *http.Request) erro
 				seen = t
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO announcement_receipts (announcement_id, user_id, read_at, acked_at) VALUES (?, ?, ?, ?)`, id, uid, seen, seen); err != nil {
+				return err
+			}
+		}
+		for i, fid := range in.FileIDs {
+			if _, err := tx.Exec(ctx, `INSERT INTO announcement_files (announcement_id, file_id, position) VALUES (?, ?, ?)`, id, fid, i); err != nil {
 				return err
 			}
 		}
@@ -168,7 +241,7 @@ func (s *Server) announcementAudience(ctx context.Context, orgID string, depIDs 
 	return out, depNames, rows.Err()
 }
 
-const announcementSelect = `SELECT a.id, a.org_id, a.title, a.body, a.author_id, u.display_name, a.require_ack, a.pinned, a.created_at,
+const announcementSelect = `SELECT a.id, a.org_id, a.title, a.body, a.author_id, u.display_name, a.require_ack, a.pinned, a.created_at, a.links,
 	r.user_id IS NOT NULL, r.read_at, r.acked_at
 	FROM announcements a JOIN users u ON u.id = a.author_id
 	LEFT JOIN announcement_receipts r ON r.announcement_id = a.id AND r.user_id = ?
@@ -180,9 +253,12 @@ func (s *Server) scanAnnouncements(ctx context.Context, rows *sql.Rows, admin bo
 	for rows.Next() {
 		var a announcementDTO
 		var read, acked sql.NullInt64
-		if err := rows.Scan(&a.ID, &a.OrgID, &a.Title, &a.Body, &a.AuthorID, &a.AuthorName, &a.RequireAck, &a.Pinned, &a.CreatedAt, &a.Recipient, &read, &acked); err != nil {
+		var links string
+		if err := rows.Scan(&a.ID, &a.OrgID, &a.Title, &a.Body, &a.AuthorID, &a.AuthorName, &a.RequireAck, &a.Pinned, &a.CreatedAt, &links, &a.Recipient, &read, &acked); err != nil {
 			return nil, err
 		}
+		a.Links = []annLink{}
+		_ = json.Unmarshal([]byte(links), &a.Links)
 		if read.Valid {
 			a.ReadAt = &read.Int64
 		}
@@ -211,6 +287,21 @@ func (s *Server) scanAnnouncements(ctx context.Context, rows *sql.Rows, admin bo
 			a.Audience = append(a.Audience, n)
 		}
 		drows.Close()
+		a.Files = []fileDTO{}
+		frows, err := s.DB.Query(ctx, `SELECT f.id, f.name, f.mime, f.size FROM announcement_files af JOIN files f ON f.id = af.file_id
+			WHERE af.announcement_id = ? AND f.deleted_at IS NULL ORDER BY af.position`, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		for frows.Next() {
+			var f fileDTO
+			if err := frows.Scan(&f.ID, &f.Name, &f.Mime, &f.Size); err != nil {
+				frows.Close()
+				return nil, err
+			}
+			a.Files = append(a.Files, f)
+		}
+		frows.Close()
 		if admin {
 			st := &announcementStats{}
 			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*), COUNT(read_at), COUNT(acked_at) FROM announcement_receipts WHERE announcement_id = ?`, a.ID).

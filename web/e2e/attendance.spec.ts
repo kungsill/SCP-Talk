@@ -41,20 +41,23 @@ test('clock in/out inside the office area, correction through approval, monthly 
 
   // Admin sets the office location from the browser and a 200 m radius.
   const h = await open(browser, head, '/attendance?tab=settings', OFFICE);
-  await h.getByLabel('วงกลม (จุดกลาง + รัศมี)').check();
+  await h.getByRole('radio', { name: /วงกลม/ }).check();
   await h.getByRole('button', { name: 'ใช้ตำแหน่งปัจจุบัน' }).click();
   await expect(h.getByLabel('ละติจูด')).toHaveValue('13.759');
   await h.getByRole('button', { name: 'บันทึก' }).click();
-  await expect(h.locator('.notice')).toHaveText('บันทึกแล้ว');
+  await expect(h.locator('.save-bar')).toContainText('บันทึกแล้ว');
   // Work starts at midnight so today's clock-in is always late, whatever time the test runs.
   const cur = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
   expect((await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head), data: { ...cur, workStart: '00:00', graceMinutes: 0, workdays: [1, 2, 3, 4, 5, 6, 7] } })).status()).toBe(200);
 
-  // Far away: refused. In the office: accepted.
+  // Far away: allowed only with a reason (the server refuses without one: see Go tests). In the office: accepted.
   const away = await open(browser, nurse, '/attendance', { latitude: 13.9, longitude: 100.6 });
-  // Far away the button stays closed (the server also refuses: see Go tests).
   await expect(away.getByTestId('area-status')).toContainText('ยังไม่ถึงพื้นที่ลงเวลา');
-  await expect(away.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toBeDisabled();
+  await away.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
+  const why = away.getByRole('dialog', { name: 'ลงเวลาเข้างานนอกพื้นที่' });
+  await expect(why).toBeVisible();
+  await why.locator('..').click({ position: { x: 5, y: 5 } }); // tap outside the dialog
+  await expect(why).toHaveCount(0); // closed without clocking in
   const n = await open(browser, nurse, '/attendance', { latitude: 13.7591, longitude: 100.4851 });
   await n.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');

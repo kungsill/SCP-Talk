@@ -8,6 +8,7 @@ import { MeetingsPage } from './pages/MeetingsPage';
 import { MeetingFormPage } from './pages/MeetingFormPage';
 import { MeetingDetailPage } from './pages/MeetingDetailPage';
 import { OrgPage } from './pages/OrgPage';
+import { StatsPage } from './pages/StatsPage';
 import { ChatsPage } from './pages/ChatsPage';
 import { ContactsPage } from './pages/ContactsPage';
 import { AttendancePage } from './pages/AttendancePage';
@@ -26,6 +27,7 @@ const DocEditorPage = lazy(() => import('./pages/DocEditorPage').then(m => ({def
 import { ApprovalDetailPage, ApprovalsPage, ApprovalTemplatesPage, NewApprovalPage } from './pages/ApprovalsPage';
 // The media SDK is large; load it only when entering a room.
 const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m.MeetPage })));
+const GuestMeetPage = lazy(() => import('./pages/GuestMeetPage').then((m) => ({ default: m.GuestMeetPage })));
 const CallPage = lazy(() => import('./pages/CallPage').then((m) => ({ default: m.CallPage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -43,6 +45,15 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/handoff" element={<HandoffPage />} />
+      {/* Guests from outside: no sign-in. */}
+      <Route
+        path="/g/:token"
+        element={
+          <Suspense fallback={<div className="center muted">กำลังเตรียมห้องประชุม…</div>}>
+            <GuestMeetPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/call/:id"
         element={
@@ -102,6 +113,7 @@ export function App() {
         <Route path="/meetings/:id" element={<MeetingDetailPage />} />
         <Route path="/meetings/:id/edit" element={<MeetingFormPage />} />
         <Route path="/org" element={<OrgPage />} />
+        <Route path="/stats" element={<StatsPage />} />
         <Route path="/work" element={<WorkbenchPage />} />
         <Route path="/me" element={<MePage />} />
         <Route path="/admin" element={<AdminPage />} />

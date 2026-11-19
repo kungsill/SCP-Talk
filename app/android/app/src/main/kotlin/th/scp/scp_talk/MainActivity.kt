@@ -24,6 +24,18 @@ class MainActivity : FlutterFragmentActivity() {
                 "start" -> { CallRinger.start(applicationContext); result.success(null) }
                 "stop" -> { CallRinger.stop(); showOverLockScreen(false); result.success(null) }
                 "clear" -> { (call.arguments as? String)?.let { CallNotifier.cancel(applicationContext, it) }; result.success(null) }
+                "inCall" -> {
+                    val video = call.arguments == true
+                    CallOngoingService.start(applicationContext, video)
+                    // Video calls keep the screen on; voice calls may turn it off at the ear.
+                    if (video) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
+                "callEnded" -> {
+                    CallOngoingService.stop(applicationContext)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

@@ -15,6 +15,9 @@ export interface User {
   mustChangePassword?: boolean;
   /** System-wide account manager (set on the server only). */
   superadmin?: boolean;
+  /** The terms/privacy version this person accepted, and when. */
+  termsVersion?: string;
+  termsAcceptedAt?: number;
 }
 
 export interface AdminUser {
@@ -70,6 +73,8 @@ export interface Member {
   avatarFileId?: string | null;
   /** Created by the org's staff import: HRD may reset its password. */
   managed?: boolean;
+  /** User id in BACKoffice / the fingerprint scanner ('' when not set). */
+  backofficeId?: string;
 }
 
 export interface Participant {
@@ -84,7 +89,46 @@ export interface LobbyEntry {
   userId: string;
   displayName: string;
   requestedAt: number;
+  /** From outside the organization, through the guest link. */
+  guest?: boolean;
 }
+
+/** Guest access to one meeting (hosts). */
+export interface GuestLink {
+  enabled: boolean;
+  token?: string;
+  /** On the server's public address (works from outside even if this page was opened on the LAN). */
+  url?: string;
+  waiting: number;
+  admitted: number;
+}
+
+export const guestLinkUrl = (token: string) => `${location.origin}/g/${token}`;
+
+export interface GuestMeetingInfo {
+  title: string;
+  orgName: string;
+  organizer: string;
+  startAt: number;
+  endAt: number;
+  state: 'open' | 'not_yet' | 'ended' | 'cancelled';
+}
+
+/** Public calls for a guest: no sign-in, no cookies. */
+export const guestApi = {
+  async info(token: string): Promise<GuestMeetingInfo> {
+    return (await parse(await fetch(`/api/v1/guest/meetings/${encodeURIComponent(token)}`, { credentials: 'omit' }))) as GuestMeetingInfo;
+  },
+  async join(token: string, body: { name?: string; guestId?: string; secret?: string }): Promise<(JoinGrant & { name: string }) | { status: 'waiting'; guestId: string; secret: string }> {
+    const resp = await fetch(`/api/v1/guest/meetings/${encodeURIComponent(token)}/join`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return (await parse(resp)) as (JoinGrant & { name: string }) | { status: 'waiting'; guestId: string; secret: string };
+  },
+};
 
 export interface RoomSettings {
   lobbyEnabled?: boolean;
@@ -144,15 +188,34 @@ export interface Attendance {
   leftAt: number | null;
 }
 
+/** A group chat whose members follow the organization or a department. */
+export interface AutoGroup {
+  id: string;
+  name: string;
+  scope: 'org' | 'dept';
+  departmentId?: string;
+  members: number;
+  iAmIn: boolean;
+  createdAt: number;
+  scopeLabel: string;
+  deptMissing?: boolean;
+}
+
 export interface ServerInfo {
   name: string;
   version: string;
+  /** false when the approvals feature is switched off on the server. */
+  approvals?: boolean;
   meetingConfigured: boolean;
   registrationMode: string;
   /** SCP Office apps the server has (word, grid, deck, pdf). */
   officeApps?: string[];
   /** GIF search through GIPHY is set up on the server. */
   gifSearch?: boolean;
+  /** Largest file the server takes, in bytes. */
+  maxUploadBytes?: number;
+  /** Terms/privacy version everyone must accept ('' = not asked). */
+  termsVersion?: string;
 }
 
 interface SessionResponse {
@@ -206,6 +269,13 @@ export async function changePassword(currentPassword: string, newPassword: strin
 }
 
 /** Updates my name, title or phone and tells every page. */
+/** I accept the terms of use and privacy notice (this version). */
+export async function acceptTerms(version: string): Promise<User> {
+  currentUser = await request<User>('POST', '/api/v1/me/terms', { version });
+  listeners.forEach((l) => l(currentUser));
+  return currentUser;
+}
+
 export async function updateProfile(patch: { displayName?: string; title?: string; phone?: string }): Promise<User> {
   currentUser = await request<User>('PATCH', '/api/v1/me', patch);
   listeners.forEach((l) => l(currentUser));
@@ -226,14 +296,15 @@ export async function removeAvatar(): Promise<User> {
   return currentUser;
 }
 
-// Pictures are fetched with the access token and kept for this page's life;
-// a new picture has a new file id, so it never shows a stale one.
+// Pictures are fetched with the access token and kept for this page's life.
+// The file id is in the address, so a new picture is never served from the
+// browser's cache of the old one (the server lets it keep pictures a day).
 const avatarCache = new Map<string, Promise<string>>();
 export function avatarUrl(userId: string, fileId: string): Promise<string> {
   const key = userId + ':' + fileId;
   let p = avatarCache.get(key);
   if (!p) {
-    p = authedFetch(`/api/v1/users/${encodeURIComponent(userId)}/avatar`).then(async (r) => {
+    p = authedFetch(`/api/v1/users/${encodeURIComponent(userId)}/avatar?v=${encodeURIComponent(fileId)}`).then(async (r) => {
       if (!r.ok) throw new Error('no avatar');
       return URL.createObjectURL(await r.blob());
     });
@@ -356,7 +427,7 @@ export async function freshAccessToken(): Promise<string | null> {
 }
 
 /** Authenticated raw fetch for uploads and file downloads. */
-async function authedFetch(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+export async function authedFetch(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
   const token = await freshAccessToken();
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', 'Bearer ' + token);
@@ -370,6 +441,36 @@ export interface FileInfo {
   name: string;
   mime: string;
   size: number;
+  /** A video's thumbnail picture (file id). */
+  thumbId?: string;
+}
+
+/** Uploads a chat file and reports progress (0..1), for big videos on 4G. */
+export async function uploadWithProgress(conversationId: string, file: File, onProgress: (p: number) => void, retried = false): Promise<FileInfo> {
+  const token = await freshAccessToken();
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/v1/files?conversationId=${encodeURIComponent(conversationId)}`);
+    if (token) x.setRequestHeader('Authorization', 'Bearer ' + token);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => resolve({ status: x.status, body: x.responseText });
+    x.onerror = () => reject(new Error('อัปโหลดไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'));
+    x.send(form);
+  });
+  if (res.status === 401 && !retried && (await refreshSession())) return uploadWithProgress(conversationId, file, onProgress, true);
+  let body: unknown = null;
+  try {
+    body = JSON.parse(res.body);
+  } catch {
+    /* not JSON */
+  }
+  if (res.status >= 300) {
+    const msg = (body as { error?: { message?: string } } | null)?.error?.message;
+    throw new Error(res.status === 413 ? 'ไฟล์มีขนาดใหญ่เกินกำหนด' : msg || 'อัปโหลดไม่สำเร็จ');
+  }
+  return body as FileInfo;
 }
 
 export interface Message {
@@ -391,6 +492,8 @@ export interface Message {
   expiresAt: number | null;
   editedAt: number | null;
   mentions: string[]; // user ids, or "all"
+  /** A poll shown by this message. */
+  pollId?: string;
   reactions?: { emoji: string; userIds: string[] }[];
 }
 
@@ -399,6 +502,8 @@ export interface ConversationMember {
   displayName: string;
   role: string;
   avatarFileId?: string;
+  /** How far this person has read (message seq). */
+  lastReadSeq?: number;
 }
 
 export interface Conversation {
@@ -421,6 +526,63 @@ export interface Conversation {
   retentionSeconds: number;
 }
 
+/** Duty (from clocking in) or app presence of a person. */
+export interface Presence {
+  status: 'on_duty' | 'off_duty' | 'online' | 'offline';
+  since?: number;
+}
+
+export interface Poll {
+  id: string;
+  conversationId: string;
+  question: string;
+  multiple: boolean;
+  anonymous: boolean;
+  closed: boolean;
+  creator: BoardUser;
+  voters: number;
+  canClose: boolean;
+  options: { id: string; text: string; count: number; mine: boolean; voters?: BoardUser[] }[];
+}
+
+export interface BoardUser {
+  id: string;
+  name: string;
+}
+export interface ChatNote {
+  id: string;
+  author: BoardUser;
+  body: string;
+  files: string[];
+  createdAt: number;
+  updatedAt: number;
+  comments: { id: string; author: BoardUser; body: string; createdAt: number }[];
+}
+export interface ChatAlbum {
+  id: string;
+  name: string;
+  createdBy: BoardUser;
+  count: number;
+  cover: string | null;
+  updatedAt: number;
+}
+export interface AlbumPhoto {
+  fileId: string;
+  addedBy: BoardUser;
+  addedAt: number;
+}
+export interface ChatMedia {
+  messageId: string;
+  seq: number;
+  fileId?: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  url?: string;
+  sender: string;
+  at: number;
+}
+
 export const chat = {
   list: () => request<Conversation[]>('GET', '/api/v1/conversations'),
   get: (id: string) => request<Conversation>('GET', `/api/v1/conversations/${encodeURIComponent(id)}`),
@@ -434,6 +596,36 @@ export const chat = {
     request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/messages`, { type: m.type ?? 'text', body: m.body ?? '', fileId: m.fileId, clientMsgId: m.clientMsgId }),
   read: (id: string, seq: number) => request<null>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/read`, { seq }),
   openDirect: (userId: string) => request<Conversation>('POST', '/api/v1/conversations/direct', { userId }),
+  typing: (id: string) => request<null>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/typing`),
+  createPoll: (id: string, p: { question: string; options: string[]; multiple: boolean; anonymous: boolean }) =>
+    request<{ poll: Poll; message: Message }>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/polls`, p),
+  poll: (pid: string) => request<Poll>('GET', `/api/v1/polls/${encodeURIComponent(pid)}`),
+  vote: (pid: string, optionIds: string[]) => request<Poll>('POST', `/api/v1/polls/${encodeURIComponent(pid)}/vote`, { optionIds }),
+  closePoll: (pid: string) => request<Poll>('POST', `/api/v1/polls/${encodeURIComponent(pid)}/close`),
+  searchIn: (conversationId: string, q: string) =>
+    request<Message[]>('GET', `/api/v1/messages/search?q=${encodeURIComponent(q)}&conversationId=${encodeURIComponent(conversationId)}`),
+  notes: (id: string) => request<ChatNote[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/notes`),
+  addNote: (id: string, body: string, fileIds: string[]) => request<ChatNote>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/notes`, { body, fileIds }),
+  editNote: (id: string, nid: string, body: string) => request<ChatNote>('PATCH', `/api/v1/conversations/${encodeURIComponent(id)}/notes/${encodeURIComponent(nid)}`, { body }),
+  deleteNote: (id: string, nid: string) => request<null>('DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/notes/${encodeURIComponent(nid)}`),
+  addComment: (id: string, nid: string, body: string) =>
+    request<ChatNote>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/notes/${encodeURIComponent(nid)}/comments`, { body }),
+  deleteComment: (id: string, nid: string, cid: string) =>
+    request<null>('DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/notes/${encodeURIComponent(nid)}/comments/${encodeURIComponent(cid)}`),
+  albums: (id: string) => request<ChatAlbum[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/albums`),
+  addAlbum: (id: string, name: string, fileIds: string[]) => request<ChatAlbum[]>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/albums`, { name, fileIds }),
+  albumPhotos: (id: string, aid: string) => request<AlbumPhoto[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/albums/${encodeURIComponent(aid)}`),
+  addAlbumPhotos: (id: string, aid: string, fileIds: string[]) =>
+    request<AlbumPhoto[]>('POST', `/api/v1/conversations/${encodeURIComponent(id)}/albums/${encodeURIComponent(aid)}/photos`, { fileIds }),
+  removeAlbumPhoto: (id: string, aid: string, fid: string) =>
+    request<AlbumPhoto[]>('DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/albums/${encodeURIComponent(aid)}/photos/${encodeURIComponent(fid)}`),
+  deleteAlbum: (id: string, aid: string) => request<ChatAlbum[]>('DELETE', `/api/v1/conversations/${encodeURIComponent(id)}/albums/${encodeURIComponent(aid)}`),
+  media: (id: string, kind: 'image' | 'file' | 'link') => request<ChatMedia[]>('GET', `/api/v1/conversations/${encodeURIComponent(id)}/media?kind=${kind}`),
+  async exportChat(id: string): Promise<Blob> {
+    const resp = await authedFetch(`/api/v1/conversations/${encodeURIComponent(id)}/export`);
+    if (!resp.ok) await parse(resp);
+    return resp.blob();
+  },
   createGroup: (orgId: string, name: string, memberIds: string[]) =>
     request<Conversation>('POST', '/api/v1/conversations/group', { orgId, name, memberIds }),
   sendFull: (id: string, m: { body: string; clientMsgId: string; replyTo?: string; ding?: boolean; mentions?: string[] }) =>
@@ -460,6 +652,7 @@ export const chat = {
     form.append('file', file, file.name);
     return (await parse(await authedFetch(`/api/v1/files?conversationId=${encodeURIComponent(conversationId)}`, { method: 'POST', body: form }))) as FileInfo;
   },
+  setThumb: (fileId: string, thumbId: string) => request<null>('PUT', `/api/v1/files/${encodeURIComponent(fileId)}/thumb`, { thumbId }),
   async fileBlob(id: string): Promise<Blob> {
     const resp = await authedFetch(`/api/v1/files/${encodeURIComponent(id)}`);
     if (!resp.ok) await parse(resp);
@@ -647,16 +840,109 @@ export interface AttendanceSettings {
   areaMode: 'none' | 'circle' | 'polygon';
   areaPolygon: [number, number][]; // [lat, lng]
   areaMarginM: number;
+  /** A live camera picture with every clock-in/out. */
+  photoRequired: boolean;
+  /** A face scan (random steps + match with the registered face) instead. */
+  faceRequired: boolean;
+  /** Match % (70–85) that passes. */
+  faceThreshold: number;
+  /** Days off for everyone: not absent, not late. */
+  holidays?: { date: string; name: string }[];
 }
+
+export interface FaceMe {
+  status: 'none' | 'pending' | 'active';
+  activeSince: number | null;
+  pendingSince: number | null;
+  ready: boolean;
+  faceRequired: boolean;
+  faceThreshold: number;
+}
+
+export interface FaceEnrollment {
+  id: string;
+  userId: string;
+  displayName: string;
+  department: string;
+  status: 'pending' | 'active';
+  createdAt: number;
+  decidedAt: number | null;
+}
+
+export interface FaceChallenge {
+  id: string;
+  steps: ('turn_left' | 'turn_right' | 'blink' | 'smile')[];
+  expiresAt: number;
+  attempts: number;
+  maxAttempts: number;
+  ready: boolean;
+}
+
+export type FaceOutcome = { status: 'pass' | 'review'; score: number | null; note: string };
+
+/** One clock-in/out in HRD's daily log. */
+export interface AttendanceLogEntry {
+  id: string;
+  userId: string;
+  displayName: string;
+  department: string;
+  kind: 'in' | 'out';
+  at: number;
+  source: string;
+  lat: number | null;
+  lng: number | null;
+  note: string;
+  photo: 'ok' | 'expired' | 'none';
+  photoSkipReason: string;
+  corrected: boolean;
+  faceStatus: '' | 'pass' | 'review' | 'approved' | 'rejected';
+  faceScore: number | null;
+  faceNote: string;
+  /** Sending to BACKoffice. */
+  backoffice: '' | 'hold' | 'pending' | 'sent' | 'failed' | 'no_id' | 'skip';
+  backofficeError: string;
+  outsideType: string;
+  outsideLabel: string;
+  outsideReason: string;
+  outsideDistance: number | null;
+}
+
+export interface BackofficeInfo {
+  configured: boolean;
+  host: string;
+  deviceSn: string;
+  counts: Partial<Record<'hold' | 'pending' | 'sent' | 'failed' | 'no_id' | 'skip', number>>;
+  lastError: string;
+  lastSentAt?: number;
+  membersWithoutId: number;
+}
+
+/** Why someone clocks out outside the area (picked, then their own words). */
+export interface OutsideReason {
+  outsideType: string;
+  outsideReason: string;
+}
+export const OUTSIDE_TYPES: [string, string][] = [
+  ['official', 'ไปราชการ / ประชุมนอกสถานที่'],
+  ['community', 'ปฏิบัติงานในชุมชน / เยี่ยมบ้าน'],
+  ['refer', 'ส่งต่อผู้ป่วย'],
+  ['training', 'อบรม / สัมมนา'],
+  ['other', 'อื่น ๆ'],
+];
+
+/** Proof sent with a clock request: the camera picture's id. */
+export type ClockPhoto = { photoId: string };
 
 export interface DayStatus {
   date: string;
   in: number | null;
   out: number | null;
-  status: 'on_time' | 'late' | 'absent' | 'leave' | 'off' | 'upcoming' | 'working' | 'incomplete' | 'not_member';
+  status: 'on_time' | 'late' | 'absent' | 'leave' | 'off' | 'holiday' | 'upcoming' | 'working' | 'incomplete' | 'not_member';
   lateMinutes: number;
   corrected: boolean;
   leave?: string;
+  /** The holiday's name when status is holiday. */
+  holiday?: string;
 }
 
 export interface AttendanceSummary {
@@ -675,8 +961,76 @@ const att = (orgId: string) => `/api/v1/orgs/${encodeURIComponent(orgId)}/attend
 
 export const attendance = {
   today: (orgId: string) => request<{ today: DayStatus; settings: AttendanceSettings; serverTime: number }>('GET', att(orgId) + '/today'),
-  clock: (orgId: string, kind: 'in' | 'out', pos?: { lat: number; lng: number; accuracy: number }) =>
-    request<{ today: DayStatus; settings: AttendanceSettings }>('POST', att(orgId) + '/clock', { kind, ...pos }),
+  clock: (orgId: string, kind: 'in' | 'out', pos?: { lat: number; lng: number; accuracy: number }, photo?: ClockPhoto, outside?: OutsideReason) =>
+    request<{ today: DayStatus; settings: AttendanceSettings }>('POST', att(orgId) + '/clock', { kind, ...pos, ...photo, ...outside }),
+  /** Uploads a camera picture (small JPEG) for the clock request that follows. */
+  async uploadPhoto(orgId: string, jpeg: Blob): Promise<string> {
+    const resp = await authedFetch(att(orgId) + '/photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
+    return ((await parse(resp)) as { photoId: string }).photoId;
+  },
+  log: (orgId: string, date: string) => request<{ date: string; records: AttendanceLogEntry[] }>('GET', att(orgId) + '/log?date=' + date),
+  /** A record's picture as an object URL (HRD and the person only). */
+  photoUrl: (orgId: string, recordId: string) => blobUrl(att(orgId) + '/records/' + encodeURIComponent(recordId) + '/photo'),
+  review: (orgId: string, recordId: string, approve: boolean) => request<{ faceStatus: string }>('POST', att(orgId) + '/records/' + encodeURIComponent(recordId) + '/review', { approve }),
+
+  backoffice: (orgId: string) => request<BackofficeInfo>('GET', att(orgId) + '/backoffice'),
+  /** Reads (never writes) a device's records for today in BACKoffice. */
+  testBackoffice: (orgId: string, deviceSn: string) =>
+    request<{ ok: boolean; message: string; deviceSn?: string; date?: string; count?: number }>('POST', att(orgId) + '/backoffice/test', { deviceSn }),
+  retryBackoffice: (orgId: string) => request<BackofficeInfo>('POST', att(orgId) + '/backoffice/retry'),
+
+  faceMe: (orgId: string) => request<FaceMe>('GET', att(orgId) + '/face/me'),
+  async enrollFace(orgId: string, pictures: { front: Blob; left: Blob; right: Blob }): Promise<FaceMe> {
+    const form = new FormData();
+    form.append('consent', 'yes');
+    for (const [k, v] of Object.entries(pictures)) form.append(k, v, k + '.jpg');
+    return (await parse(await authedFetch(att(orgId) + '/face/enroll', { method: 'POST', body: form }))) as FaceMe;
+  },
+  withdrawFace: (orgId: string) => request<FaceMe>('DELETE', att(orgId) + '/face/me'),
+  faceEnrollments: (orgId: string) => request<FaceEnrollment[]>('GET', att(orgId) + '/face/enrollments'),
+  decideFace: (orgId: string, id: string, approve: boolean) =>
+    request<FaceEnrollment[]>('POST', att(orgId) + '/face/enrollments/' + encodeURIComponent(id) + '/decision', { approve }),
+  /** Registration picture (HRD and the person). Not cached: it changes on re-registration. */
+  async enrollmentPhoto(orgId: string, id: string): Promise<string> {
+    const r = await authedFetch(att(orgId) + '/face/enrollments/' + encodeURIComponent(id) + '/photo');
+    if (!r.ok) throw new Error('photo ' + r.status);
+    return URL.createObjectURL(await r.blob());
+  },
+  /** Someone's approved face (HRD), to compare with a clock-in picture. */
+  async registeredFace(orgId: string, userId: string): Promise<string> {
+    const r = await authedFetch(att(orgId) + '/face/users/' + encodeURIComponent(userId) + '/photo');
+    if (!r.ok) throw new Error('photo ' + r.status);
+    return URL.createObjectURL(await r.blob());
+  },
+  faceChallenge: (orgId: string, kind: 'in' | 'out') => request<FaceChallenge>('POST', att(orgId) + '/face/challenge', { kind }),
+  async faceClock(
+    orgId: string,
+    challengeId: string,
+    pictures: Blob[],
+    pos?: { lat: number; lng: number; accuracy: number },
+    review = false,
+    outside?: OutsideReason,
+  ): Promise<{ today: DayStatus; settings: AttendanceSettings; face: FaceOutcome }> {
+    const form = new FormData();
+    form.append('challengeId', challengeId);
+    if (outside) {
+      form.append('outsideType', outside.outsideType);
+      form.append('outsideReason', outside.outsideReason);
+    }
+    if (pos) {
+      form.append('lat', String(pos.lat));
+      form.append('lng', String(pos.lng));
+      form.append('accuracy', String(pos.accuracy));
+    }
+    if (review) form.append('review', '1');
+    form.append('front', pictures[0], 'front.jpg');
+    pictures.slice(1).forEach((p, i) => form.append('step' + i, p, `step${i}.jpg`));
+    return (await parse(await authedFetch(att(orgId) + '/face/clock', { method: 'POST', body: form }))) as {
+      today: DayStatus;
+      settings: AttendanceSettings;
+      face: FaceOutcome;
+    };
+  },
   month: (orgId: string, month: string) => request<DayStatus[]>('GET', att(orgId) + '/me?month=' + month),
   settings: (orgId: string) => request<AttendanceSettings>('GET', att(orgId) + '/settings'),
   saveSettings: (orgId: string, s: AttendanceSettings) => request<AttendanceSettings>('PUT', att(orgId) + '/settings', s),
@@ -732,6 +1086,15 @@ export interface Announcement {
   readAt: number | null;
   ackedAt: number | null;
   stats?: { recipients: number; read: number; acked: number };
+  /** Attached files, in order. */
+  files?: FileInfo[];
+  /** Attached web links (name optional). */
+  links?: AnnouncementLink[];
+}
+
+export interface AnnouncementLink {
+  url: string;
+  title?: string;
 }
 
 export interface AnnouncementReceipt {
@@ -749,7 +1112,7 @@ export function announcementPending(a: Announcement): boolean {
 
 export const announcements = {
   list: (orgId: string) => request<Announcement[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/announcements`),
-  create: (orgId: string, a: { title: string; body: string; requireAck: boolean; pinned: boolean; departmentIds: string[] }) =>
+  create: (orgId: string, a: { title: string; body: string; requireAck: boolean; pinned: boolean; departmentIds: string[]; fileIds?: string[]; links?: AnnouncementLink[] }) =>
     request<Announcement>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/announcements`, a),
   read: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/read`),
   ack: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/ack`),
@@ -870,11 +1233,15 @@ export const api = {
       'GET',
       '/api/v1/admin/audit?' + new URLSearchParams(Object.entries({ ...f, limit: 100 }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString(),
     ),
-  updateMember: (orgId: string, userId: string, patch: { role?: string; title?: string; departmentId?: string }) =>
+  updateMember: (orgId: string, userId: string, patch: { role?: string; title?: string; departmentId?: string; displayName?: string; backofficeId?: string }) =>
     request<Member>('PATCH', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, patch),
   removeOrgMember: (orgId: string, userId: string) => request<null>('DELETE', `/api/v1/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`),
   departments: (orgId: string) =>
     request<{ id: string; name: string; parentId: string | null; memberCount: number }[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`),
+  autoGroups: (orgId: string) => request<AutoGroup[]>('GET', `/api/v1/orgs/${encodeURIComponent(orgId)}/auto-groups`),
+  createAutoGroups: (orgId: string, body: { scope: 'org' | 'dept' | 'all_departments'; name?: string; departmentId?: string }) =>
+    request<AutoGroup[]>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/auto-groups`, body),
+  joinAutoGroup: (orgId: string, id: string) => request<AutoGroup[]>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/auto-groups/${encodeURIComponent(id)}/join`),
   createDepartment: (orgId: string, name: string, parentId?: string) =>
     request<{ id: string }>('POST', `/api/v1/orgs/${encodeURIComponent(orgId)}/departments`, { name, parentId: parentId || undefined }),
   renameDepartment: (orgId: string, id: string, name: string) =>
@@ -891,6 +1258,9 @@ export const api = {
   /** A grant, or {status:'waiting'} while the host has not admitted us yet. */
   join: (id: string) => request<JoinGrant | { status: 'waiting' }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/join`),
   lobby: (id: string) => request<LobbyEntry[]>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/lobby`),
+  guestLink: (id: string) => request<GuestLink>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
+  openGuestLink: (id: string) => request<GuestLink>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
+  closeGuestLink: (id: string) => request<null>('DELETE', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
   decide: (id: string, uid: string, decision: 'admit' | 'deny') =>
     request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/lobby/${encodeURIComponent(uid)}`, { decision }),
   roomSettings: (id: string, s: RoomSettings) => request<Meeting>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}/room`, s),

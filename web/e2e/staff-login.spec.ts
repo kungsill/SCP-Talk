@@ -53,8 +53,8 @@ test('imported staff: national-ID login, forced new password, HRD reset', async 
   await p.getByRole('button', { name: 'บันทึกรหัสผ่าน' }).click();
   await expect(p.getByRole('alert')).toContainText('ไม่ซ้ำ');
 
-  await p.getByLabel('รหัสผ่านใหม่', { exact: true }).fill('MyOwn2569x');
-  await p.getByLabel('ยืนยันรหัสผ่านใหม่').fill('MyOwn2569x');
+  await p.getByLabel('รหัสผ่านใหม่', { exact: true }).fill('MyOwn.2569x');
+  await p.getByLabel('ยืนยันรหัสผ่านใหม่').fill('MyOwn.2569x');
   await p.getByRole('button', { name: 'บันทึกรหัสผ่าน' }).click();
   await expect(p.getByRole('navigation', { name: 'เมนูหลัก' })).toBeVisible();
   await p.reload();

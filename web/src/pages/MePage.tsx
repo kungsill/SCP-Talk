@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Building2, Camera, Check, Globe, KeyRound, LogOut, Monitor, Pencil, ShieldCheck, Smartphone, Trash2, X } from 'lucide-react';
 import { changePassword, errorMessage, me, removeAvatar, setAvatar, updateProfile, type DeviceSession } from '../lib/api';
-import { squareAvatar } from '../lib/avatarImage';
 import { listTime } from '../lib/chatview';
 import { passwordChecks, platformLabel } from '../lib/password';
 import { ROLE_LABEL } from '../lib/tabs';
 import { useSession } from '../lib/session';
 import { Avatar } from './Avatar';
+import { AvatarCrop } from './AvatarCrop';
+import { PasswordInput, PasswordRules } from './PasswordInput';
+import { TwoStep } from './TwoStep';
+import { isAdmin } from '../lib/workbench';
 import { useOrg } from './Layout';
 
 function standalone(): boolean {
@@ -23,12 +26,22 @@ export function MePage() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
 
-  async function pickPhoto(file: File | undefined) {
+  const [cropping, setCropping] = useState<File | null>(null);
+
+  function pickPhoto(file: File | undefined) {
     if (!file) return;
+    if (!file.type.startsWith('image/')) return setPhotoError('กรุณาเลือกไฟล์รูปภาพ');
+    if (file.size > 10 * 1024 * 1024) return setPhotoError('รูปใหญ่เกิน 10 MB');
+    setPhotoError('');
+    setCropping(file);
+  }
+
+  async function savePhoto(jpeg: Blob) {
+    setCropping(null);
     setPhotoBusy(true);
     setPhotoError('');
     try {
-      await setAvatar(await squareAvatar(file));
+      await setAvatar(jpeg);
       setNotice('เปลี่ยนรูปโปรไฟล์แล้ว');
     } catch (e) {
       setPhotoError(errorMessage(e));
@@ -39,6 +52,7 @@ export function MePage() {
 
   return (
     <div className="me-page">
+      {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onDone={(b) => void savePhoto(b)} />}
       <section className="card me-card">
         <div className={'me-photo' + (photoBusy ? ' busy' : '')}>
           <Avatar name={user?.displayName ?? '?'} userId={user?.id} fileId={user?.avatarFileId} />
@@ -50,7 +64,7 @@ export function MePage() {
               aria-label="เปลี่ยนรูปโปรไฟล์"
               disabled={photoBusy}
               onChange={(e) => {
-                void pickPhoto(e.target.files?.[0]);
+                pickPhoto(e.target.files?.[0]);
                 e.target.value = '';
               }}
             />
@@ -252,20 +266,16 @@ function PasswordSection({ onDone }: { onDone: () => void }) {
         <form className="form" onSubmit={save}>
           <label>
             รหัสผ่านปัจจุบัน
-            <input type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+            <PasswordInput required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           </label>
           <label>
             รหัสผ่านใหม่
-            <input type="password" required autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+            <PasswordInput required autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
           </label>
-          <ul className="pw-rules small" aria-label="เงื่อนไขรหัสผ่าน">
-            <li className={checks.length ? 'ok' : ''}>อย่างน้อย 8 ตัวอักษร</li>
-            <li className={checks.letter ? 'ok' : ''}>มีตัวอักษร</li>
-            <li className={checks.digit ? 'ok' : ''}>มีตัวเลข</li>
-          </ul>
+          <PasswordRules pw={next} />
           <label>
             ยืนยันรหัสผ่านใหม่
-            <input type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <PasswordInput required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </label>
           {error && (
             <p className="error" role="alert">
@@ -287,6 +297,9 @@ function PasswordSection({ onDone }: { onDone: () => void }) {
 }
 
 function Devices() {
+  const { org } = useOrg();
+  const { user } = useSession();
+  const important = isAdmin(org?.myRole ?? '') || !!user?.superadmin;
   const [list, setList] = useState<DeviceSession[] | null>(null);
   const [mfa, setMfa] = useState<boolean | null>(null);
   const [error, setError] = useState('');
@@ -309,7 +322,8 @@ function Devices() {
         </h2>
         {mfa !== null && <span className={'sbadge ' + (mfa ? 'ok' : 'mute')}>{mfa ? 'ยืนยันตัวตน 2 ขั้นตอน: เปิด' : 'ยืนยันตัวตน 2 ขั้นตอน: ปิด'}</span>}
       </div>
-      <p className="muted small">ถ้าเห็นอุปกรณ์ที่ไม่ใช่ของคุณ กด "ตัดการเข้าใช้" แล้วเปลี่ยนรหัสผ่าน{mfa === false && ' · เปิดการยืนยัน 2 ขั้นตอนได้ในแอป SCP Talk เมนู ฉัน → ความปลอดภัยบัญชี'}</p>
+      <p className="muted small">ถ้าเห็นอุปกรณ์ที่ไม่ใช่ของคุณ กด "ตัดการเข้าใช้" แล้วเปลี่ยนรหัสผ่าน</p>
+      {mfa !== null && <TwoStep enabled={mfa} important={important} onChange={load} />}
       {error && <p className="error">{error}</p>}
       <ul className="device-list">
         {list?.map((d) => (

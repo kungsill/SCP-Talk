@@ -37,11 +37,11 @@ test('HRD draws the clock-in boundary on the map', async ({ browser, request }) 
   const h = await open(browser, head, '/attendance?tab=settings', C);
 
   // Circle mode shows labelled fields.
-  await h.getByLabel('วงกลม (จุดกลาง + รัศมี)').check();
-  await expect(h.getByText('ละติจูด', { exact: true })).toBeVisible();
-  await expect(h.getByText('รัศมี (ม.)', { exact: true })).toBeVisible();
+  await h.getByRole('radio', { name: /วงกลม/ }).check();
+  await expect(h.getByLabel('ละติจูด')).toBeVisible();
+  await expect(h.getByLabel('รัศมี (ม.)')).toBeVisible();
 
-  await h.getByLabel('ขอบเขต (วาดบนแผนที่)').check();
+  await h.getByRole('radio', { name: /วาดขอบเขต/ }).check();
   const map = h.locator('.area-map');
   await expect(map).toBeVisible();
   for (const [x, y] of [
@@ -55,7 +55,7 @@ test('HRD draws the clock-in boundary on the map', async ({ browser, request }) 
   await expect(h.getByTestId('area-size')).toContainText('4 จุด');
   await expect(h.getByTestId('area-size')).not.toContainText(' 0 ตร.ม.');
   await h.getByRole('button', { name: 'บันทึก' }).click();
-  await expect(h.locator('.notice')).toHaveText('บันทึกแล้ว');
+  await expect(h.locator('.save-bar')).toContainText('บันทึกแล้ว');
 
   const saved = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
   expect(saved.areaMode).toBe('polygon');
@@ -63,7 +63,7 @@ test('HRD draws the clock-in boundary on the map', async ({ browser, request }) 
   expect(saved.areaMarginM).toBe(20);
 
   await h.reload();
-  await expect(h.getByLabel('ขอบเขต (วาดบนแผนที่)')).toBeChecked();
+  await expect(h.getByRole('radio', { name: /วาดขอบเขต/ })).toBeChecked();
   await expect(h.getByTestId('area-size')).toContainText('4 จุด');
 });
 
@@ -88,8 +88,15 @@ test('clock-in opens only inside the boundary', async ({ browser, request }) => 
   const n = await open(browser, nurse, '/attendance', { latitude: C.latitude, longitude: C.longitude + mLng(350) });
   const btn = n.getByRole('button', { name: 'ลงเวลาเข้างาน' });
   await expect(n.getByTestId('area-status')).toContainText('ยังไม่ถึงพื้นที่ลงเวลา');
-  await expect(btn).toBeDisabled();
   await expect(n.locator('.area-map')).toBeVisible();
+  // Outside, clocking asks why first (orange button); closing it records nothing.
+  await expect(btn).toHaveClass(/outside/);
+  await btn.click();
+  const why = n.getByRole('dialog', { name: 'ลงเวลาเข้างานนอกพื้นที่' });
+  await expect(why).toBeVisible();
+  await n.keyboard.press('Escape');
+  await why.locator('..').click({ position: { x: 5, y: 5 } }); // tap outside the dialog
+  await expect(why).toHaveCount(0);
 
   await n.context().setGeolocation(C);
   await expect(n.getByTestId('area-status')).toContainText('อยู่ในพื้นที่ลงเวลา');

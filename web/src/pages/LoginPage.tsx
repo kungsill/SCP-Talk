@@ -1,18 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, errorMessage, login, register } from '../lib/api';
+import { passwordProblem } from '../lib/password';
 import { useSession } from '../lib/session';
+import { PasswordInput, PasswordRules } from './PasswordInput';
+
+export { passwordProblem };
 
 /** Only same-site paths may be used as a post-login destination. */
 export function safeNext(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
-}
-
-/** Mirrors the server rule: 8+ characters with letters and digits. */
-export function passwordProblem(pw: string): string {
-  if ([...pw].length < 8) return 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร';
-  if (!/[0-9]/.test(pw) || !/[^0-9\s]/.test(pw)) return 'รหัสผ่านต้องมีทั้งตัวอักษรและตัวเลข';
-  return '';
 }
 
 export function LoginPage() {
@@ -111,25 +108,19 @@ export function LoginPage() {
         </label>
         <label>
           รหัสผ่าน
-          <input
-            type="password"
+          <PasswordInput
             autoComplete={registering ? 'new-password' : 'current-password'}
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            aria-describedby={registering ? 'pw-hint' : undefined}
           />
         </label>
-        {registering && (
-          <span id="pw-hint" className="muted small hint">
-            อย่างน้อย 8 ตัว มีทั้งตัวอักษรและตัวเลข
-          </span>
-        )}
+        {registering && <PasswordRules pw={password} />}
         {registering && (
           <>
             <label>
               ยืนยันรหัสผ่าน
-              <input type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              <PasswordInput autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </label>
             <label>
               {regMode === 'invite' ? 'รหัสเชิญองค์กร' : 'รหัสเชิญองค์กร (ถ้ามี)'}

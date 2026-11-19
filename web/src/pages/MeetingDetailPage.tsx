@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Check, ChevronLeft, Clock, DoorOpen, HelpCircle, Link2, MapPin, Pencil, UserRound, Video, X } from 'lucide-react';
-import { api, errorMessage, type Attendance, type Meeting } from '../lib/api';
+import { api, errorMessage, isMeetingHost, type Attendance, type Meeting } from '../lib/api';
 import { dateTile, durationText, replyCounts, startsText } from '../lib/meetview';
 import { useSession } from '../lib/session';
 import { canJoin, formatDate, formatRange, formatTime, meetingPhase } from '../lib/time';
 import { Avatar } from './Avatar';
+import { GuestLinkCard } from './GuestLink';
 import { Loading } from './Loading';
 import { phaseLabel, phaseTone, useNow } from './MeetingsPage';
 
@@ -188,6 +189,12 @@ export function MeetingDetailPage() {
           </p>
         )}
       </article>
+
+      {open && isMeetingHost(m, user?.id) && (
+        <section className="card meet-section">
+          <GuestLinkCard meetingId={m.id} title={m.title} />
+        </section>
+      )}
 
       <section className="card meet-section">
         <div className="meet-section-head">

@@ -70,7 +70,7 @@ func TestSuperadmin(t *testing.T) {
 		if st := c.call("GET", "/api/v1/orgs", nil, nil); st != 403 {
 			t.Fatalf("usable before change: %d", st)
 		}
-		if st := c.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": tmp, "newPassword": "Nurse2569x"}, nil); st != 204 {
+		if st := c.call("POST", "/api/v1/me/password", map[string]any{"currentPassword": tmp, "newPassword": "Nurse2569!"}, nil); st != 204 {
 			t.Fatalf("change: %d", st)
 		}
 		nurse = c
@@ -107,7 +107,7 @@ func TestSuperadmin(t *testing.T) {
 			t.Fatalf("suspended session still works: %d", st)
 		}
 		var er apiErr
-		if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": nurse.user["email"], "password": "Nurse2569x"}, &er); st != 403 || er.Error.Code != "account_disabled" {
+		if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": nurse.user["email"], "password": "Nurse2569!"}, &er); st != 403 || er.Error.Code != "account_disabled" {
 			t.Fatalf("suspended login: %d %+v", st, er)
 		}
 		var us []map[string]any
@@ -121,7 +121,7 @@ func TestSuperadmin(t *testing.T) {
 		if st := boss.call("POST", "/api/v1/admin/users/"+nurse.id()+"/enable", nil, nil); st != 204 {
 			t.Fatalf("enable: %d", st)
 		}
-		if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": nurse.user["email"], "password": "Nurse2569x"}, nil); st != 200 {
+		if st := e.call("", "POST", "/api/v1/auth/login", map[string]any{"email": nurse.user["email"], "password": "Nurse2569!"}, nil); st != 200 {
 			t.Fatalf("login after enable: %d", st)
 		}
 		if st := boss.call("POST", "/api/v1/admin/users/nope/disable", nil, nil); st != 404 {

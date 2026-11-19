@@ -39,6 +39,7 @@ export const dayTone: Record<DayStatus['status'], string> = {
   absent: 'off',
   leave: 'info',
   off: 'mute',
+  holiday: 'info',
   upcoming: 'mute',
   working: 'brand',
   incomplete: 'wait',

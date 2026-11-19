@@ -92,7 +92,7 @@ class HomePageState extends State<HomePage> {
             api: st.api,
             me: st.me!.id,
             updates: st.engine?.calls,
-            onAnswer: (call) => openCallScreen(context, call.id, answer: true),
+            onAnswer: (call) => openCallScreen(context, call.id, answer: true, video: call.isVideo),
           ),
         ))
         .whenComplete(() => _ringing = null);

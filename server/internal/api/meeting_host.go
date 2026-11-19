@@ -44,6 +44,12 @@ func (s *Server) hostRemove(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.DB.Exec(r.Context(), `DELETE FROM meeting_admissions WHERE meeting_id = ? AND user_id = ?`, m.ID, target); err != nil {
 		return err
 	}
+	// A removed guest cannot come straight back with the same pass.
+	if id, ok := strings.CutPrefix(target, guestIdentityPrefix); ok {
+		if _, err := s.DB.Exec(r.Context(), `UPDATE meeting_guests SET status = 'denied', decided_at = ?, decided_by = ? WHERE id = ? AND meeting_id = ?`, now(), userID(r), id, m.ID); err != nil {
+			return err
+		}
+	}
 	s.audit(r.Context(), s.DB, r, m.OrgID, "meeting.host_remove", m.ID, target)
 	w.WriteHeader(204)
 	return nil

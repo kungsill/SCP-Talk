@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext, type APIResponse } from '@playwri
 // Every name, number and message here is invented; no real staff data.
 // Times are relative to when the seed runs, so run it shortly before a demo.
 
-const PASSWORD = process.env.DEMO_PASSWORD ?? 'demo1234';
+const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo.1234';
 const DOMAIN = 'scp.demo';
 const MIN = 60_000;
 const HOUR = 60 * MIN;

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { announcementPending, announcements, type Announcement } from '../lib/api';
 import { subscribe } from '../lib/realtime';
 import { formatDate, formatTime } from '../lib/time';
+import { AnnouncementFiles, AnnouncementLinks, LinkedText } from './AnnouncementParts';
 
 /**
  * Pops up the oldest announcement still waiting for this person: read it
@@ -52,7 +53,9 @@ export function AnnouncementPopup({ orgId }: { orgId: string }) {
             <h2>{a.title}</h2>
           </div>
         </div>
-        {a.body && <p className="pre ann-body">{a.body}</p>}
+        {a.body && <LinkedText className="pre ann-body" text={a.body} />}
+        <AnnouncementFiles files={a.files} />
+        <AnnouncementLinks links={a.links} />
         {queue.length > 1 && <p className="muted small">ยังมีประกาศอีก {queue.length - 1} รายการ</p>}
         <div className="actions">
           <button

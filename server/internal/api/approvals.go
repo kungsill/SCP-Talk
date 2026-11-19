@@ -895,3 +895,14 @@ func (s *Server) commentApproval(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 201, out)
 	return nil
 }
+
+// approvalsOn closes an approvals route while the feature is switched off
+// (SCP_APPROVALS=off); nothing is deleted.
+func (s *Server) approvalsOn(fn handler) handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if s.Cfg.ApprovalsOff {
+			return errf(404, "feature_off", "ระบบอนุมัติปิดใช้งานอยู่")
+		}
+		return fn(w, r)
+	}
+}

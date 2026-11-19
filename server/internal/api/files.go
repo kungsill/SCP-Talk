@@ -22,6 +22,68 @@ func (s *Server) storagePath(key string) string {
 	return filepath.Join(s.Cfg.StorageDir, filepath.FromSlash(key))
 }
 
+// voiceMime marks recorded voice messages as audio: the browser records them
+// as .webm/.ogg, which the extension table calls video.
+func voiceMime(name, ctype string) string {
+	if !strings.HasPrefix(name, "ข้อความเสียง-") {
+		return ctype
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".webm":
+		return "audio/webm"
+	case ".ogg":
+		return "audio/ogg"
+	case ".m4a", ".mp4":
+		return "audio/mp4"
+	}
+	return ctype
+}
+
+// setFileThumb links a picture to a video the caller just uploaded to the same
+// chat: PUT /api/v1/files/{id}/thumb {"thumbId": "..."}.
+func (s *Server) setFileThumb(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		ThumbID string `json:"thumbId"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	type row struct {
+		uploader, mime string
+		conv           sql.NullString
+		deleted        sql.NullInt64
+	}
+	load := func(id string) (row, error) {
+		var x row
+		err := s.DB.QueryRow(ctx, `SELECT uploader_id, mime, conversation_id, deleted_at FROM files WHERE id = ?`, id).Scan(&x.uploader, &x.mime, &x.conv, &x.deleted)
+		if err == sql.ErrNoRows {
+			return x, errNotFound
+		}
+		return x, err
+	}
+	video, err := load(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	pic, err := load(in.ThumbID)
+	if err != nil {
+		return err
+	}
+	me := userID(r)
+	if video.uploader != me || pic.uploader != me || video.deleted.Valid || pic.deleted.Valid {
+		return errNotFound
+	}
+	if !video.conv.Valid || video.conv != pic.conv || !strings.HasPrefix(video.mime, "video/") || !inlineSafe[pic.mime] || !strings.HasPrefix(pic.mime, "image/") {
+		return badRequest("ใช้เป็นภาพตัวอย่างของวิดีโอนี้ไม่ได้")
+	}
+	if _, err := s.DB.Exec(ctx, `UPDATE files SET thumb_file_id = ? WHERE id = ?`, in.ThumbID, r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
 func sanitizeFilename(name string) string {
 	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
 	name = strings.Map(func(r rune) rune {
@@ -44,8 +106,16 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	orgID := r.URL.Query().Get("orgId")
 	folderID := r.URL.Query().Get("folderId")
 	replace := r.URL.Query().Get("replace")
+	forAnnouncement := r.URL.Query().Get("announcementOrg") // a file to attach to an announcement
 	ctx := r.Context()
 	switch {
+	case forAnnouncement != "":
+		if convID != "" || orgID != "" || replace != "" {
+			return badRequest("ไฟล์ประกาศอัปโหลดแยกจากแชตและไฟล์องค์กร")
+		}
+		if _, err := s.requireOrg(r, forAnnouncement, "admin"); err != nil {
+			return err
+		}
 	case replace != "":
 		if convID != "" || orgID != "" {
 			return badRequest("ระบุไฟล์ที่จะแทนที่อย่างเดียว")
@@ -169,6 +239,7 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	if i := strings.Index(ctype, ";"); i > 0 {
 		ctype = ctype[:i]
 	}
+	ctype = voiceMime(name, ctype)
 	sum := hex.EncodeToString(h.Sum(nil))
 	if replace != "" {
 		err := s.DB.InTx(ctx, func(tx *db.Tx) error {
@@ -252,6 +323,9 @@ func (s *Server) authorizeFile(r *http.Request) (*storedFile, error) {
 	}
 	if f.Uploader != userID(r) {
 		if !f.ConvID.Valid {
+			if s.canSeeAnnouncementFile(ctx, f.ID, userID(r)) {
+				return f, nil
+			}
 			return nil, errNotFound
 		}
 		if _, _, err := convMembership(ctx, s.DB, f.ConvID.String, userID(r)); err != nil {
@@ -270,7 +344,10 @@ func (s *Server) fileMeta(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-var inlineSafe = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "application/pdf": true}
+var inlineSafe = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "application/pdf": true,
+	// Media cannot run script; a real type lets every browser play it in the chat.
+	"audio/webm": true, "audio/ogg": true, "audio/mpeg": true, "audio/mp4": true, "audio/x-m4a": true, "audio/aac": true, "audio/wav": true,
+	"video/mp4": true, "video/webm": true, "video/quicktime": true, "video/ogg": true}
 
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) error {
 	f, err := s.authorizeFile(r)
@@ -312,6 +389,13 @@ func asciiName(n string) string {
 }
 
 func (s *Server) removeStoredFile(ctx context.Context, id string) {
+	// A deleted video takes its thumbnail with it.
+	var thumb sql.NullString
+	if s.DB.QueryRow(ctx, `SELECT thumb_file_id FROM files WHERE id = ? AND deleted_at IS NOT NULL`, id).Scan(&thumb) == nil && thumb.Valid && thumb.String != id {
+		if _, err := s.DB.Exec(ctx, `UPDATE files SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now(), thumb.String); err == nil {
+			s.removeStoredFile(ctx, thumb.String)
+		}
+	}
 	var key string
 	if s.DB.QueryRow(ctx, `SELECT storage_key FROM files WHERE id = ?`, id).Scan(&key) == nil {
 		var references int

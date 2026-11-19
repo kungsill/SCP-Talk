@@ -1,4 +1,4 @@
-import { BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Megaphone, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
+import { BarChart3, BookOpen, Building2, CircleCheck, ClipboardCheck, ClipboardList, Clock, FileText, Folder, Megaphone, ShieldCheck, Video, type LucideIcon } from 'lucide-react';
 
 /** One app on the DingTalk-style workbench — the same list as the Android app (app/lib/ui/workbench_items.dart). */
 export interface WorkbenchItem {
@@ -31,6 +31,7 @@ export function workbenchItems(admin: boolean, superadmin = false): WorkbenchIte
     { label: 'คลังความรู้', path: '/wiki', section: KNOWLEDGE, color: '#14B8A6', icon: BookOpen },
   ];
   if (admin) items.push({ label: 'องค์กร', path: '/org', section: ADMIN, color: '#64748B', icon: Building2 });
+  if (admin) items.push({ label: 'สถิติการใช้งาน', path: '/stats', section: ADMIN, color: '#7C3AED', icon: BarChart3 });
   if (superadmin) items.push({ label: 'ผู้ดูแลระบบ', path: '/admin', section: ADMIN, color: '#DC2626', icon: ShieldCheck });
   return items;
 }

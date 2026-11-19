@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
+
+	"scptalk/server/internal/db"
 )
 
 func (s *Server) initPush() {
@@ -61,17 +63,33 @@ func (s *Server) registerPush(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 func (s *Server) queuePush(ctx context.Context, users []string, title, body string, data map[string]string) {
-	if s.fcmHTTP == nil {
+	if s.fcmHTTP == nil && !s.webPushReady() {
 		return
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return
 	}
-	for _, uid := range users {
-		if _, err := s.DB.Exec(ctx, `INSERT INTO push_jobs (id,user_id,title,body,data,next_at) VALUES (?,?,?,?,?,?)`, newID(), uid, title, body, string(raw), now()); err != nil {
-			s.Log.Error("queue push failed", "err", err)
+	// Only people with a phone or browser to notify (big groups have many who do not).
+	reachable := map[string]bool{}
+	if ids, err := queryStrings(ctx, s.DB, `SELECT user_id FROM web_push_subs UNION SELECT user_id FROM push_tokens`); err == nil {
+		for _, id := range ids {
+			reachable[id] = true
 		}
+	}
+	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
+		for _, uid := range users {
+			if !reachable[uid] {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO push_jobs (id,user_id,title,body,data,next_at) VALUES (?,?,?,?,?,?)`, newID(), uid, title, body, string(raw), now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.Log.Error("queue push failed", "err", err)
 	}
 }
 func (s *Server) pushMessage(ctx context.Context, m *messageDTO, members []string) {
@@ -86,6 +104,7 @@ func (s *Server) pushMessage(ctx context.Context, m *messageDTO, members []strin
 		}
 		users = append(users, uid)
 	}
+	users = s.offDutyGroupSilence(ctx, m, users)
 	title := "SCP Talk"
 	if m.Ding {
 		title = "DING · SCP Talk"
@@ -109,7 +128,7 @@ func fcmPayload(token, title, body string, fields map[string]string) []byte {
 }
 
 func (s *Server) RunPush(ctx context.Context) {
-	if s.fcmHTTP == nil {
+	if s.fcmHTTP == nil && !s.webPushReady() {
 		return
 	}
 	t := time.NewTicker(2 * time.Second)
@@ -152,6 +171,12 @@ func (s *Server) pushOnce(ctx context.Context) {
 			}
 		}
 		failed := false
+		if s.webPushReady() && s.webPushJob(ctx, uid, title, body, fields) {
+			failed = true
+		}
+		if s.fcmHTTP == nil {
+			tokens = nil
+		}
 		for _, token := range tokens {
 			payload := fcmPayload(token, title, body, fields)
 			req, _ := http.NewRequestWithContext(ctx, "POST", "https://fcm.googleapis.com/v1/projects/"+url.PathEscape(s.Cfg.FCMProject)+"/messages:send", bytes.NewReader(payload))

@@ -45,6 +45,22 @@ type Config struct {
 	LiveKitURL    string // wss://media.example.org (ws:// only for loopback)
 	LiveKitKey    string
 	LiveKitSecret string
+	// Face checks at clock-in: the local face service (tools/face_service) on
+	// this machine. Empty URL: face scanning is "not ready" and records go to
+	// HRD for review.
+	// ApprovalsOff (SCP_APPROVALS=off) switches the approvals feature off: its
+	// API answers "not found" and the web hides it (data is kept).
+	ApprovalsOff bool
+	// TermsOff (SCP_TERMS=off) skips asking people to accept the terms and
+	// privacy notice (test setups); the hospital server keeps it on.
+	TermsOff bool
+	FaceURL   string // http://127.0.0.1:8092 (loopback only)
+	FaceToken string
+	// BACKoffice time attendance API: SCP Talk clock-ins are sent there as one
+	// more device. All three set: sending is on.
+	BackofficeURL      string // https://host (the API is under /api/v1/time_attendance/)
+	BackofficeToken    string
+	BackofficeDeviceSN string
 	// GIF search through GIPHY (empty key: off). Searches go from this server
 	// to GIPHY, never from users' devices.
 	GiphyKey string
@@ -199,6 +215,36 @@ func Load() (*Config, error) {
 	c.LiveKitURL = strings.TrimRight(env("SCP_LIVEKIT_URL", ""), "/")
 	c.LiveKitKey = env("SCP_LIVEKIT_KEY", "")
 	c.LiveKitSecret = env("SCP_LIVEKIT_SECRET", "")
+	switch strings.ToLower(env("SCP_APPROVALS", "on")) {
+	case "off", "false", "0", "no":
+		c.ApprovalsOff = true
+	}
+	if strings.EqualFold(env("SCP_TERMS", "on"), "off") {
+		c.TermsOff = true
+	}
+	c.FaceURL = strings.TrimRight(env("SCP_FACE_URL", ""), "/")
+	c.FaceToken = env("SCP_FACE_TOKEN", "")
+	if c.FaceURL != "" {
+		u, e := url.Parse(c.FaceURL)
+		if e != nil || u.Scheme != "http" || !isLoopback(u.Hostname()) {
+			return nil, fmt.Errorf("SCP_FACE_URL must be http:// on this machine (127.0.0.1)")
+		}
+		if len(c.FaceToken) < 24 {
+			return nil, fmt.Errorf("SCP_FACE_TOKEN (24+ characters) must be set with SCP_FACE_URL")
+		}
+	}
+	c.BackofficeURL = strings.TrimRight(env("SCP_BACKOFFICE_URL", ""), "/")
+	c.BackofficeToken = env("SCP_BACKOFFICE_TOKEN", "")
+	c.BackofficeDeviceSN = env("SCP_BACKOFFICE_DEVICE_SN", "")
+	if c.BackofficeURL != "" {
+		u, e := url.Parse(c.BackofficeURL)
+		if e != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return nil, fmt.Errorf("SCP_BACKOFFICE_URL must be http(s)://host")
+		}
+		if c.BackofficeToken == "" || c.BackofficeDeviceSN == "" {
+			return nil, fmt.Errorf("SCP_BACKOFFICE_TOKEN and SCP_BACKOFFICE_DEVICE_SN must be set with SCP_BACKOFFICE_URL")
+		}
+	}
 	c.GiphyKey = env("SCP_GIPHY_KEY", "")
 	c.GiphyAPI = strings.TrimRight(env("SCP_GIPHY_API", "https://api.giphy.com"), "/")
 	if c.PublicURL != "" {

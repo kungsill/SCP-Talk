@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"scptalk/server/internal/auth"
@@ -25,6 +26,9 @@ type userDTO struct {
 	// Only on the user's own record: they still use a temporary password.
 	MustChangePassword bool `json:"mustChangePassword,omitempty"`
 	Superadmin         bool `json:"superadmin,omitempty"`
+	// Only on the user's own record: the terms/privacy version they accepted.
+	TermsVersion    string `json:"termsVersion,omitempty"`
+	TermsAcceptedAt *int64 `json:"termsAcceptedAt,omitempty"`
 }
 
 func (s *Server) loadUser(ctx context.Context, q db.Querier, id string) (*userDTO, error) {
@@ -51,8 +55,12 @@ func (s *Server) loadSelf(ctx context.Context, q db.Querier, id string) (*userDT
 	if err != nil {
 		return nil, err
 	}
-	if err := q.QueryRow(ctx, `SELECT must_change_password, is_superadmin FROM users WHERE id = ?`, id).Scan(&u.MustChangePassword, &u.Superadmin); err != nil {
+	var accepted sql.NullInt64
+	if err := q.QueryRow(ctx, `SELECT must_change_password, is_superadmin, terms_version, terms_accepted_at FROM users WHERE id = ?`, id).Scan(&u.MustChangePassword, &u.Superadmin, &u.TermsVersion, &accepted); err != nil {
 		return nil, err
+	}
+	if accepted.Valid {
+		u.TermsAcceptedAt = &accepted.Int64
 	}
 	return u, nil
 }
@@ -74,17 +82,21 @@ func validatePassword(pw string) error {
 	if len(pw) > 72 {
 		return badRequest("รหัสผ่านยาวเกินไป (สูงสุด 72 ไบต์)")
 	}
-	var letter, digit bool
+	var upper, lower, digit, special bool
 	for _, c := range pw {
 		switch {
+		case c >= 'A' && c <= 'Z':
+			upper = true
+		case c >= 'a' && c <= 'z':
+			lower = true
 		case c >= '0' && c <= '9':
 			digit = true
-		case c > ' ':
-			letter = true
+		case c > ' ' && !unicode.IsLetter(c) && !unicode.IsNumber(c):
+			special = true
 		}
 	}
-	if !letter || !digit {
-		return badRequest("รหัสผ่านต้องมีทั้งตัวอักษรและตัวเลข")
+	if !upper || !lower || !digit || !special {
+		return badRequest("รหัสผ่านต้องมีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก ตัวเลข และอักขระพิเศษ")
 	}
 	return nil
 }

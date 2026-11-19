@@ -41,6 +41,8 @@ if (-not $SkipBuild) {
         go build -o (Join-Path $Out 'bin\scptalk-server.exe') ./cmd/scptalk-server
         if ($LASTEXITCODE) { throw 'server build failed' }
     } finally { Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue; Pop-Location }
+    # Face models for the face service and the web page's face scan.
+    & (Join-Path $PSScriptRoot 'fetch-face-models.ps1')
     Push-Location (Join-Path $root 'web')
     try { npm run build | Out-Null; if ($LASTEXITCODE) { throw 'web build failed' } } finally { Pop-Location }
 }
@@ -53,10 +55,22 @@ else { Write-Warning 'no SCP Office web apps (.local\office): "แก้ไข�
 $livekit = Join-Path $root '.local\media\server\bin\livekit-server.exe'
 if (-not (Test-Path $livekit)) { throw "LiveKit not found: $livekit" }
 Copy-Item $livekit (Join-Path $Out 'bin\livekit-server.exe') -Force
+# Face service: portable Python with MediaPipe/OpenCV (.local\face-python, made
+# once with tools\setup-face-python.ps1), the service and its models.
+$facePy = Join-Path $root '.local\face-python'
+if (Test-Path (Join-Path $facePy 'python.exe')) {
+    Copy-Tree $facePy (Join-Path $Out 'face\python') @('*.pyc')
+    Copy-Item (Join-Path $root 'tools\face_service\face_service.py') (Join-Path $Out 'face') -Force
+    Copy-Tree (Join-Path $root 'tools\face_service\models') (Join-Path $Out 'face\models')
+} else { Write-Warning 'no face service Python (.local\face-python): face scan at clock-in will be "not ready". Make it with tools\setup-face-python.ps1' }
 $apk = Join-Path $root '.local\webdev\data\app'
 if (Test-Path (Join-Path $apk 'android.json')) { Copy-Tree $apk (Join-Path $Out 'app') }
 else { Write-Warning 'no published Android build (tools\publish-android.ps1): the app download link will be empty' }
 foreach ($f in Get-ChildItem (Join-Path $PSScriptRoot 'server-bundle')) { Copy-Item $f.FullName (Join-Path $Out $f.Name) -Force }
+# Calls over 4G: LiveKit on a VPS (use-media-vps.ps1). Linux needs LF line endings.
+New-Item -ItemType Directory -Force (Join-Path $Out 'vps') | Out-Null
+$sh = [IO.File]::ReadAllText((Join-Path $root 'deploy\media-vps\setup-media-vps.sh')).Replace("`r`n", "`n")
+[IO.File]::WriteAllText((Join-Path $Out 'vps\setup-media-vps.sh'), $sh, (New-Object Text.UTF8Encoding $false))
 Copy-Item (Join-Path $root 'docs\14-install-lan-server.md') (Join-Path $Out 'คู่มือติดตั้ง.md') -Force
 
 # Secrets are made once and kept: changing them would log everyone out and break
@@ -117,7 +131,9 @@ if (-not (Test-Path $envFile)) {
     Write-Host '== keeping the existing config (secrets) and data'
 }
 
-$rev = (git -C $root rev-parse --short HEAD 2>$null)
+$gitExe = (Get-Command git -ErrorAction SilentlyContinue).Source
+if (-not $gitExe -and (Test-Path "$env:ProgramFiles\Git\cmd\git.exe")) { $gitExe = "$env:ProgramFiles\Git\cmd\git.exe" }
+$rev = if ($gitExe) { (& $gitExe -C $root rev-parse --short HEAD 2>$null) } else { 'local' }
 "SCP Talk server bundle $(Get-Date -Format 'yyyy-MM-dd HH:mm') git $rev  talk=$talk meet=$meet ip=$ServerIP" | Set-Content (Join-Path $Out 'VERSION.txt') -Encoding utf8
 $size = [math]::Round(((Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
 Write-Host ''

@@ -26,6 +26,9 @@ const base: AttendanceSettings = {
   areaMode: 'none',
   areaPolygon: [],
   areaMarginM: 20,
+  photoRequired: false,
+  faceRequired: false,
+  faceThreshold: 80,
 };
 const at = (p: LatLng, accuracy = 10) => ({ lat: p[0], lng: p[1], accuracy });
 

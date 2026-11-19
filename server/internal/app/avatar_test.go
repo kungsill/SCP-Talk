@@ -136,7 +136,7 @@ func TestAvatar(t *testing.T) {
 		t.Fatalf("deleted avatar still served: %d", st)
 	}
 	// Too big is refused before it fills the disk.
-	if st, _, _ := a.raw("POST", "/api/v1/me/avatar", "image/png", append(red, make([]byte, 3<<20)...)); st != 413 {
+	if st, _, _ := a.raw("POST", "/api/v1/me/avatar", "image/png", append(red, make([]byte, 11<<20)...)); st != 413 {
 		t.Fatalf("oversized: %d", st)
 	}
 }

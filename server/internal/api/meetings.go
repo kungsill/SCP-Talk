@@ -499,7 +499,9 @@ func (s *Server) cleanup(ctx context.Context) {
 	orphanCut := time.Now().Add(-24 * time.Hour).UnixMilli()
 	rows, err := s.DB.Query(ctx, `SELECT f.id FROM files f WHERE f.deleted_at IS NULL AND f.org_id IS NULL AND f.created_at < ?
 		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.file_id = f.id)
-		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_file_id = f.id)`, orphanCut)
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM files v WHERE v.thumb_file_id = f.id AND v.deleted_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)`, orphanCut)
 	if err != nil {
 		return
 	}

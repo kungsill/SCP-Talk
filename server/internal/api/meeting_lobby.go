@@ -86,6 +86,7 @@ type lobbyEntry struct {
 	UserID      string `json:"userId"`
 	DisplayName string `json:"displayName"`
 	RequestedAt int64  `json:"requestedAt"`
+	Guest       bool   `json:"guest,omitempty"` // from outside, through the guest link
 }
 
 func (s *Server) listLobby(w http.ResponseWriter, r *http.Request) error {
@@ -108,8 +109,15 @@ func (s *Server) listLobby(w http.ResponseWriter, r *http.Request) error {
 		}
 		out = append(out, e)
 	}
-	writeJSON(w, 200, out)
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	guests, err := s.waitingGuests(r.Context(), m.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, append(out, guests...))
+	return nil
 }
 
 func (s *Server) decideLobby(w http.ResponseWriter, r *http.Request) error {
@@ -128,6 +136,14 @@ func (s *Server) decideLobby(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("decision ต้องเป็น admit หรือ deny")
 	}
 	target := r.PathValue("uid")
+	if guest, err := s.decideGuest(r.Context(), m, userID(r), target, status); guest {
+		if err != nil {
+			return err
+		}
+		s.audit(r.Context(), s.DB, r, m.OrgID, "meeting.guest_"+in.Decision, m.ID, target)
+		w.WriteHeader(204)
+		return nil
+	}
 	res, err := s.DB.Exec(r.Context(), `UPDATE meeting_admissions SET status = ?, decided_at = ?, decided_by = ? WHERE meeting_id = ? AND user_id = ? AND status = 'waiting'`,
 		status, now(), userID(r), m.ID, target)
 	if err != nil {

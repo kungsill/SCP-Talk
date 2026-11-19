@@ -80,7 +80,7 @@ if (-not (Test-Path $marker)) {
     try {
         Write-Host 'Filling the demo with made-up hospital data...'
         # A fresh password per fill: the demo may be reachable from the internet.
-        $password = 'scp' + (Get-Random -Minimum 100000 -Maximum 999999)
+        $password = 'Scp.' + (Get-Random -Minimum 100000 -Maximum 999999)
         Set-Content $pwFile $password
         Push-Location (Join-Path $root 'web')
         try {

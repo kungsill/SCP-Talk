@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"scptalk/server/internal/auth"
 	"scptalk/server/internal/db"
@@ -248,6 +250,7 @@ type memberDTO struct {
 	Online         bool    `json:"online"`
 	Managed        bool    `json:"managed,omitempty"` // created by this org's staff import; HRD may reset its password
 	AvatarID       *string `json:"avatarFileId,omitempty"`
+	BackofficeID   string  `json:"backofficeId"` // user id in BACKoffice / the fingerprint scanner
 }
 
 func likePattern(q string) string {
@@ -262,14 +265,14 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	sqlq := `SELECT u.id, u.display_name, u.email, u.phone, CASE WHEN m.title <> '' THEN m.title ELSE u.title END, m.role, m.department_id, d.name, m.joined_at,
-		CASE WHEN u.managed_org_id = m.org_id THEN TRUE ELSE FALSE END, u.avatar_file_id
+		CASE WHEN u.managed_org_id = m.org_id THEN TRUE ELSE FALSE END, u.avatar_file_id, m.backoffice_id
 		FROM org_members m JOIN users u ON u.id = m.user_id LEFT JOIN departments d ON d.id = m.department_id
 		WHERE m.org_id = ? AND m.status = 'active' AND u.disabled = FALSE`
 	args := []any{orgID}
 	if q != "" {
-		sqlq += ` AND (LOWER(u.display_name) LIKE ? ESCAPE '\' OR LOWER(u.email) LIKE ? ESCAPE '\' OR LOWER(d.name) LIKE ? ESCAPE '\')`
+		sqlq += ` AND (LOWER(u.display_name) LIKE ? ESCAPE '\' OR LOWER(u.email) LIKE ? ESCAPE '\' OR LOWER(d.name) LIKE ? ESCAPE '\' OR m.backoffice_id = ?)`
 		p := likePattern(q)
-		args = append(args, p, p, p)
+		args = append(args, p, p, p, q)
 	}
 	if dep := r.URL.Query().Get("departmentId"); dep != "" {
 		sqlq += ` AND m.department_id = ?`
@@ -285,7 +288,7 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var m memberDTO
 		var dep, depName, avatar sql.NullString
-		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Email, &m.Phone, &m.Title, &m.Role, &dep, &depName, &m.JoinedAt, &m.Managed, &avatar); err != nil {
+		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.Email, &m.Phone, &m.Title, &m.Role, &dep, &depName, &m.JoinedAt, &m.Managed, &avatar, &m.BackofficeID); err != nil {
 			return err
 		}
 		if avatar.Valid {
@@ -317,6 +320,10 @@ func (s *Server) updateMember(w http.ResponseWriter, r *http.Request) error {
 		Role         *string `json:"role"`
 		Title        *string `json:"title"`
 		DepartmentID *string `json:"departmentId"`
+		// DisplayName: HRD corrects the name of staff the organization imported
+		// (or their own). BackofficeID: the person's user id in BACKoffice.
+		DisplayName  *string `json:"displayName"`
+		BackofficeID *string `json:"backofficeId"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -377,10 +384,57 @@ func (s *Server) updateMember(w http.ResponseWriter, r *http.Request) error {
 			}
 			s.audit(ctx, tx, r, orgID, "org.member_department", target, *in.DepartmentID)
 		}
+		if in.DisplayName != nil {
+			name := strings.TrimSpace(*in.DisplayName)
+			if name == "" || utf8.RuneCountInString(name) > 80 {
+				return badRequest("ชื่อต้องมี 1–80 ตัวอักษร")
+			}
+			var managedHere int
+			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE id = ? AND managed_org_id = ?`, target, orgID).Scan(&managedHere); err != nil {
+				return err
+			}
+			if managedHere == 0 && target != userID(r) {
+				return errf(403, "forbidden", "แก้ชื่อได้เฉพาะพนักงานที่นำเข้าจาก HR ขององค์กรนี้ (คนอื่นแก้ชื่อเองที่หน้า ฉัน)")
+			}
+			if _, err := tx.Exec(ctx, `UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?`, name, now(), target); err != nil {
+				return err
+			}
+			s.audit(ctx, tx, r, orgID, "org.member_name", target, name)
+		}
+		if in.BackofficeID != nil {
+			bo := strings.TrimSpace(*in.BackofficeID)
+			if bo != "" {
+				if _, err := strconv.ParseUint(bo, 10, 32); err != nil {
+					return badRequest("BACKoffice ID ต้องเป็นตัวเลข")
+				}
+				var who string
+				err := tx.QueryRow(ctx, `SELECT u.display_name FROM org_members m JOIN users u ON u.id = m.user_id
+					WHERE m.org_id = ? AND m.backoffice_id = ? AND m.user_id <> ? AND m.status = 'active'`, orgID, bo, target).Scan(&who)
+				if err == nil {
+					return errf(409, "duplicate_backoffice_id", "BACKoffice ID "+bo+" เป็นของ "+who+" อยู่แล้ว")
+				}
+				if !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE org_members SET backoffice_id = ? WHERE org_id = ? AND user_id = ?`, bo, orgID, target); err != nil {
+				return err
+			}
+			// Clock-ins that waited for an id can go now.
+			if bo != "" {
+				if _, err := tx.Exec(ctx, `UPDATE attendance_records SET backoffice_status = 'pending', backoffice_next_at = 0 WHERE org_id = ? AND user_id = ? AND backoffice_status = 'no_id'`, orgID, target); err != nil {
+					return err
+				}
+			}
+			s.audit(ctx, tx, r, orgID, "org.member_backoffice", target, bo)
+		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if in.DepartmentID != nil {
+		s.syncAutoGroupsLater(orgID) // moved: department groups follow
 	}
 	w.WriteHeader(204)
 	return nil

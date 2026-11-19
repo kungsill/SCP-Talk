@@ -74,10 +74,11 @@ test('direct and group chat in real time, files, and a meeting from chat', async
   await expect(b.locator('.messages img[src="x"]')).toHaveCount(0);
 
   // A file goes through upload and arrives as a download link.
-  await a.locator('input[type=file]').setInputFiles({ name: 'รายงาน.txt', mimeType: 'text/plain', buffer: Buffer.from('ข้อมูลทดสอบ') });
-  await expect(b.locator('.file-link', { hasText: 'รายงาน.txt' })).toBeVisible({ timeout: 10_000 });
+  await a.getByLabel('แนบไฟล์', { exact: true }).setInputFiles({ name: 'รายงาน.txt', mimeType: 'text/plain', buffer: Buffer.from('ข้อมูลทดสอบ') });
+  await a.getByRole('button', { name: 'ส่ง 1 รายการ' }).click(); // check before sending
+  await expect(b.locator('.file-card', { hasText: 'รายงาน.txt' })).toBeVisible({ timeout: 10_000 });
   const download = b.waitForEvent('download');
-  await b.locator('.file-link', { hasText: 'รายงาน.txt' }).click();
+  await b.locator('.file-card', { hasText: 'รายงาน.txt' }).locator('.file-card-main').click();
   expect((await download).suggestedFilename()).toBe('รายงาน.txt');
   await shot(b, '17-chat-direct');
 
@@ -142,8 +143,8 @@ test('mention, reply, edit, pin, DING, read status, forward, recall, search, con
   await expect(menu(b, 'วันศุกร์')).toContainText('แก้ไขแล้ว', { timeout: 10_000 });
 
   // Pin for everyone.
-  await choose(a, 'วันศุกร์', 'ปักหมุด');
-  await expect(b.locator('.pins-bar')).toContainText('ปักหมุด 1', { timeout: 10_000 });
+  await choose(a, 'วันศุกร์', 'ตั้งเป็นประกาศ');
+  await expect(b.locator('.chat-ann')).toContainText('วันศุกร์', { timeout: 10_000 });
 
   // DING: Ben must acknowledge; Ann sees who did.
   await box.fill('ด่วน ส่งรายงานก่อน 5 โมง');
@@ -191,7 +192,8 @@ test('mention, reply, edit, pin, DING, read status, forward, recall, search, con
   await expect(b.locator('.chat-item', { hasText: 'วันศุกร์' })).toHaveCount(1);
 
   // Group admin removes Cat; Cat loses the group.
-  await a.getByRole('button', { name: 'ข้อมูลแชต' }).click();
+  await a.getByRole('button', { name: 'เมนูแชต' }).click();
+  await a.getByRole('menuitem', { name: /ข้อมูลกลุ่ม/ }).click();
   await a.getByRole('dialog').locator('li', { hasText: 'Cat' }).getByRole('button', { name: 'นำออก' }).click();
   await c.goto('/chats');
   await expect(c.locator('.chat-item', { hasText: 'ทีม ' + tag })).toHaveCount(0, { timeout: 10_000 });

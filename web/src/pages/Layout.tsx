@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useApprovalsEnabled, useTermsVersion } from '../lib/features';
+import { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
+  BellRing,
   BookOpen,
   Building2,
   CircleCheck,
@@ -19,12 +22,16 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
-import { api, errorMessage, logout, type Org } from '../lib/api';
+import { api, chat, errorMessage, logout, type Message, type Org } from '../lib/api';
+import { enablePush, playDing, pushPermission, refreshPush, setUnreadTitle } from '../lib/notify';
+import { subscribe } from '../lib/realtime';
 import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
 import { useMobile } from '../lib/useMobile';
+import { isAdmin } from '../lib/workbench';
 import { AnnouncementPopup } from './AnnouncementPopup';
+import { TermsDialog } from './Terms';
 import { Avatar } from './Avatar';
 import { IncomingCall } from './IncomingCall';
 import { Loading } from './Loading';
@@ -69,15 +76,17 @@ const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: Lu
   },
 ];
 
-function SideNav({ superadmin }: { superadmin: boolean }) {
+function SideNav({ superadmin, admin }: { superadmin: boolean; admin: boolean }) {
   const manage = [{ to: '/org', label: 'องค์กร', icon: Building2 }];
+  if (admin) manage.push({ to: '/stats', label: 'สถิติการใช้งาน', icon: BarChart3 });
   if (superadmin) manage.push({ to: '/admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck });
+  const approvals = useApprovalsEnabled();
   return (
     <nav className="side" aria-label="เมนูด้านข้าง">
       {[...SIDE_GROUPS, { label: 'จัดการ', items: manage }].map((g) => (
         <div key={g.label}>
           <div className="side-group">{g.label}</div>
-          {g.items.map(({ to, label, icon: Icon }) => (
+          {g.items.filter((i) => approvals || i.to !== '/approvals').map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} title={label}>
               <Icon size={19} aria-hidden />
               <span className="side-label">{label}</span>
@@ -194,6 +203,7 @@ export function Layout() {
   const [embedded] = useState(() => initEmbed(location.search, tabStore(), (id) => prefs.set('org', id)));
   const { pathname } = useLocation();
   const mobile = useMobile() && !embedded;
+  const termsVersion = useTermsVersion();
   const inChat = pathname.startsWith('/chats/');
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [orgId, setOrgId] = useState<string | null>(prefs.get('org'));
@@ -260,7 +270,7 @@ export function Layout() {
           </button>
         </header>
       )}
-      {!embedded && !mobile && ready && <SideNav superadmin={!!user?.superadmin} />}
+      {!embedded && !mobile && ready && <SideNav superadmin={!!user?.superadmin} admin={isAdmin(org?.myRole ?? '')} />}
       <main className="content">
         {error && (
           <p className="error" role="alert">
@@ -287,6 +297,86 @@ export function Layout() {
       {ready && mobile && !inChat && <TabBar pathname={pathname} />}
       {ready && !embedded && org && pathname !== '/announcements' && <AnnouncementPopup key={org.id} orgId={org.id} />}
       {ready && !embedded && <IncomingCall />}
+      {ready && !embedded && <ChatAlerts pathname={pathname} />}
+      {user && termsVersion && user.termsVersion !== termsVersion && <TermsDialog onSignOut={signOut} />}
     </div>
   );
+}
+
+/**
+ * Unread count in the tab title, a sound for new messages while the page is
+ * open (not in that chat), and a one-time offer to turn on notifications.
+ */
+function ChatAlerts({ pathname }: { pathname: string }) {
+  const { user } = useSession();
+  const [ask, setAsk] = useState(() => pushPermission() === 'default' && !localStorageGet('push-asked'));
+  const path = useRef(pathname);
+  path.current = pathname;
+  useEffect(() => {
+    refreshPush();
+    let timer = 0;
+    const count = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        chat
+          .list()
+          .then((list) => setUnreadTitle(list.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0)))
+          .catch(() => undefined);
+      }, 800);
+    };
+    count();
+    const off = subscribe((ev) => {
+      if (ev.type === 'message.new') {
+        const m = ev.data as Message;
+        const here = path.current === '/chats/' + m.conversationId && !document.hidden;
+        if (m.senderId && m.senderId !== user?.id && m.type !== 'system' && !here) playDing(m.ding);
+        count();
+      } else if (ev.type === 'conversation.updated' || ev.type === 'hello') count();
+    });
+    window.addEventListener('focus', count);
+    return () => {
+      off();
+      window.removeEventListener('focus', count);
+      window.clearTimeout(timer);
+      setUnreadTitle(0);
+    };
+  }, [user?.id]);
+  if (!ask) return null;
+  return (
+    <div className="push-offer card" role="dialog" aria-label="เปิดการแจ้งเตือน">
+      <BellRing size={22} aria-hidden />
+      <span className="grow">
+        <strong>เปิดการแจ้งเตือน</strong>
+        <span className="muted small"> ไม่พลาดข้อความ DING และสายเรียกเข้า แม้ปิดหน้านี้อยู่</span>
+      </span>
+      <button
+        className="btn primary small"
+        onClick={() =>
+          void enablePush()
+            .catch(() => false)
+            .finally(() => (localStorageSet('push-asked', '1'), setAsk(false)))
+        }
+      >
+        เปิด
+      </button>
+      <button className="btn ghost small" onClick={() => (localStorageSet('push-asked', '1'), setAsk(false))}>
+        ไว้ทีหลัง
+      </button>
+    </div>
+  );
+}
+
+function localStorageGet(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function localStorageSet(k: string, v: string) {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* private mode */
+  }
 }

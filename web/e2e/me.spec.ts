@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Browser } from '@playwright/
 
 // ฉัน: edit my profile, change my password, cut off a device I don't recognise.
 const PASSWORD = 'Passw0rd!web';
-const NEW_PASSWORD = 'ใหม่กว่าเดิม2569';
+const NEW_PASSWORD = 'NewPass!2569';
 const tag = Date.now().toString(36);
 
 async function register(request: APIRequestContext, name: string, key: string) {
@@ -52,13 +52,17 @@ test('me: profile, password with live rules, and cutting off another device', as
   await expect(other).toHaveCount(0);
   expect((await request.get('/api/v1/me', { headers: { Authorization: 'Bearer ' + ann.token } })).status()).toBe(401);
 
-  // Change the password: the rules tick as she types.
+  // Change the password: the rules tick as she types, and the eye button toggles visibility.
   await a.getByRole('button', { name: 'เปลี่ยนรหัสผ่าน' }).click();
   await a.getByLabel('รหัสผ่านปัจจุบัน').fill(PASSWORD);
-  await a.getByLabel('รหัสผ่านใหม่', { exact: true }).fill('สั้น');
+  const newInput = a.getByLabel('รหัสผ่านใหม่', { exact: true });
+  await newInput.fill('abc');
   await expect(a.locator('.pw-rules li.ok')).toHaveCount(1);
-  await a.getByLabel('รหัสผ่านใหม่', { exact: true }).fill(NEW_PASSWORD);
-  await expect(a.locator('.pw-rules li.ok')).toHaveCount(3);
+  await newInput.fill(NEW_PASSWORD);
+  await expect(a.locator('.pw-rules li.ok')).toHaveCount(5);
+  await expect(newInput).toHaveAttribute('type', 'password');
+  await a.getByRole('button', { name: 'แสดงรหัสผ่าน' }).nth(1).click();
+  await expect(newInput).toHaveAttribute('type', 'text');
   await a.getByLabel('ยืนยันรหัสผ่านใหม่').fill(NEW_PASSWORD);
   await a.getByRole('button', { name: 'บันทึกรหัสผ่านใหม่' }).click();
   await expect(a.getByRole('status')).toContainText('เปลี่ยนรหัสผ่านแล้ว');

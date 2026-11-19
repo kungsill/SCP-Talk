@@ -18,7 +18,8 @@ type fileDTO struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Mime string `json:"mime"`
-	Size int64  `json:"size"`
+	Size  int64   `json:"size"`
+	Thumb *string `json:"thumbId,omitempty"`
 }
 
 type messageDTO struct {
@@ -40,6 +41,7 @@ type messageDTO struct {
 	EditedAt       *int64        `json:"editedAt"`
 	Mentions       []string      `json:"mentions"` // user ids, or "all"
 	Reactions      []reactionDTO `json:"reactions,omitempty"`
+	PollID         *string       `json:"pollId,omitempty"` // a poll shown by this message
 }
 
 type convDTO struct {
@@ -71,7 +73,7 @@ type convMember struct {
 	AvatarID    *string `json:"avatarFileId,omitempty"`
 }
 
-const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions, m.sticker`
+const messageCols = `m.id, m.conversation_id, m.seq, m.sender_id, COALESCE(u.display_name, ''), m.client_msg_id, m.type, m.body, m.reply_to, m.created_at, m.recalled_at, f.id, f.name, f.mime, f.size, m.ding, m.forwarded_from, m.expires_at, m.edited_at, m.mentions, m.sticker, m.poll_id, f.thumb_file_id`
 const messageFrom = ` FROM messages m LEFT JOIN users u ON u.id = m.sender_id LEFT JOIN files f ON f.id = m.file_id `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -82,7 +84,8 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	var recalled, fsize sql.NullInt64
 	var expires, edited sql.NullInt64
 	var mentions, sticker string
-	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions, &sticker); err != nil {
+	var poll, thumb sql.NullString
+	if err := sc.Scan(&m.ID, &m.ConversationID, &m.Seq, &sender, &m.SenderName, &client, &m.Type, &m.Body, &reply, &m.CreatedAt, &recalled, &fid, &fname, &fmime, &fsize, &m.Ding, &m.ForwardedFrom, &expires, &edited, &mentions, &sticker, &poll, &thumb); err != nil {
 		return nil, err
 	}
 	if sticker != "" {
@@ -93,6 +96,9 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	}
 	if edited.Valid {
 		m.EditedAt = &edited.Int64
+	}
+	if poll.Valid {
+		m.PollID = &poll.String
 	}
 	m.Mentions = []string{}
 	if mentions != "" {
@@ -117,6 +123,9 @@ func scanMessage(sc scanner) (*messageDTO, error) {
 	}
 	if fid.Valid && !m.Recalled {
 		m.File = &fileDTO{ID: fid.String, Name: fname.String, Mime: fmime.String, Size: fsize.Int64}
+		if thumb.Valid {
+			m.File.Thumb = &thumb.String
+		}
 	}
 	return m, nil
 }
@@ -205,21 +214,94 @@ func (s *Server) loadConversation(ctx context.Context, q db.Querier, convID, uid
 }
 
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error {
-	ids, err := queryStrings(r.Context(), s.DB, `SELECT c.id FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
-		WHERE m.user_id = ? AND m.left_at IS NULL ORDER BY c.updated_at DESC LIMIT 500`, userID(r))
+	out, err := s.myConversations(r.Context(), userID(r))
 	if err != nil {
 		return err
 	}
-	out := make([]*convDTO, 0, len(ids))
-	for _, id := range ids {
-		c, err := s.loadConversation(r.Context(), s.DB, id, userID(r), false)
-		if err != nil {
-			return err
-		}
-		out = append(out, c)
-	}
 	writeJSON(w, 200, out)
 	return nil
+}
+
+// myConversations is the chat list: the same as loadConversation for each of
+// my chats, read in three queries instead of three or four per chat.
+func (s *Server) myConversations(ctx context.Context, uid string) ([]*convDTO, error) {
+	rows, err := s.DB.Query(ctx, `SELECT c.id, c.type, c.org_id, c.name, c.last_seq, c.updated_at, m.last_read_seq, m.muted, m.role, c.secret, c.retention_seconds,
+		(SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id AND x.left_at IS NULL)
+		FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
+		WHERE m.user_id = ? AND m.left_at IS NULL ORDER BY c.updated_at DESC LIMIT 500`, uid)
+	if err != nil {
+		return nil, err
+	}
+	out := []*convDTO{}
+	byID := map[string]*convDTO{}
+	for rows.Next() {
+		c := &convDTO{}
+		var org sql.NullString
+		if err := rows.Scan(&c.ID, &c.Type, &org, &c.Name, &c.LastSeq, &c.UpdatedAt, &c.LastReadSeq, &c.Muted, &c.MyRole, &c.Secret, &c.RetentionSeconds, &c.MemberCount); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if org.Valid {
+			c.OrgID = &org.String
+		}
+		c.Unread = max(c.LastSeq-c.LastReadSeq, 0)
+		out = append(out, c)
+		byID[c.ID] = c
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	// The last message of each chat.
+	rows, err = s.DB.Query(ctx, `SELECT `+messageCols+messageFrom+`
+		JOIN conversations lc ON lc.id = m.conversation_id AND lc.last_seq = m.seq
+		JOIN conversation_members me ON me.conversation_id = m.conversation_id AND me.user_id = ? AND me.left_at IS NULL`, uid)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if c := byID[m.ConversationID]; c != nil {
+			c.LastMessage = m
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The other person in each direct chat.
+	rows, err = s.DB.Query(ctx, `SELECT cm.conversation_id, u.id, u.display_name, u.avatar_file_id FROM conversation_members cm
+		JOIN users u ON u.id = cm.user_id
+		JOIN conversations c ON c.id = cm.conversation_id AND c.type = 'direct'
+		JOIN conversation_members me ON me.conversation_id = cm.conversation_id AND me.user_id = ? AND me.left_at IS NULL
+		WHERE cm.user_id <> ? AND cm.left_at IS NULL`, uid, uid)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var convID, peer, name string
+		var avatar sql.NullString
+		if err := rows.Scan(&convID, &peer, &name, &avatar); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if c := byID[convID]; c != nil {
+			c.PeerID, c.Name = &peer, name
+			if avatar.Valid {
+				a := avatar.String
+				c.PeerAvatarID = &a
+			}
+		}
+	}
+	rows.Close()
+	return out, rows.Err()
 }
 
 func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
@@ -524,7 +606,8 @@ func (s *Server) removeConvMember(w http.ResponseWriter, r *http.Request) error 
 	var orgID string
 	_ = s.DB.QueryRow(ctx, `SELECT org_id FROM conversations WHERE id = ?`, convID).Scan(&orgID)
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE conversation_members SET left_at = ? WHERE conversation_id = ? AND user_id = ?`, now(), convID, target); err != nil {
+		// auto = FALSE: an auto group's sync does not put back someone who left or was taken out.
+		if _, err := tx.Exec(ctx, `UPDATE conversation_members SET left_at = ?, auto = FALSE WHERE conversation_id = ? AND user_id = ?`, now(), convID, target); err != nil {
 			return err
 		}
 		if targetRole == "owner" {

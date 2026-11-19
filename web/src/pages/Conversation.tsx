@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { BellRing, Check, ChevronLeft, FileText, Forward, Info, Lock, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Pin, Presentation, Reply, SendHorizontal, Smile, SmilePlus, Sticker, Video, X } from 'lucide-react';
-import { api, calls, chat, errorMessage, fun, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
+import { BarChart3, BellRing, Camera, Check, ChevronDown, ChevronLeft, Forward, Image as ImageIcon, Info, Lock, Megaphone, MessageCircle, MoreVertical, NotebookText, Search, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, Plus, Presentation, Reply, SendHorizontal, Smile, SmilePlus, Sticker, Video, X } from 'lucide-react';
+import { api, calls, chat, errorMessage, fun, uploadWithProgress, type Call, type Conversation, type ConversationMember, type Member, type Message } from '../lib/api';
 import { callRecord } from '../lib/calls';
 import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
+import { FileCard } from './FileCard';
+import { firstLink, LinkPreview } from './LinkPreview';
+import { isPhoto, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoViewer';
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
@@ -13,6 +16,12 @@ import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';
 import { insertEmoji, myReaction, reactionChips, type StickerCatalog } from '../lib/chatfun';
 import { SendToDialog } from './SendToDialog';
+import { ChatBoard, type BoardTab } from './ChatBoard';
+import { AudioMessage, isVoice, PollCard, PollCreate, TypingLine, VideoMessage, VoiceRecorder, useTyping, useTypingSender } from './ChatExtras';
+import { ChatLookDialog } from './ChatLook';
+import { presenceLabel, useChatLook, usePresence } from '../lib/chatlook';
+import type { Presence, ServerInfo } from '../lib/api';
+import { MAX_STAGED, releaseStaged, stageFiles, UploadPreview, videoThumbnail, type Staged } from './UploadPreview';
 import { EmojiPicker, ReactionBar, ReactionChips, StickerPicker, StickerView, useStickers } from './ChatPickers';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -50,6 +59,15 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' });
+  const [board, setBoard] = useState<BoardTab | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [makingPoll, setMakingPoll] = useState(false);
+  const [announcing, setAnnouncing] = useState(false);
+  const [lookOpen, setLookOpen] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const typingNames = useTyping(id);
+  const look = useChatLook(id);
+  const [profile, setProfile] = useState<{ userId: string; name: string; fileId?: string | null } | null>(null);
   const [error, setError] = useState('');
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -78,13 +96,29 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       .catch((e) => setError(errorMessage(e)));
   }, [id, merge, loadConv, loadPins, loadDings]);
 
+  // Where I had read up to when this chat opened: the "unread" line goes there.
+  // Taken from the chat itself before anything is marked read.
+  const [readFrom, setReadFrom] = useState<{ id: string; seq: number } | null>(null);
+  const [captured, setCaptured] = useState('');
+  useEffect(() => {
+    if (!conv || conv.id !== id || captured === id) return;
+    setReadFrom(conv.unread > 0 ? { id, seq: conv.lastReadSeq } : null);
+    setCaptured(id);
+  }, [conv, id, captured]);
+  const scrolled = useRef('');
+
   const lastSeq = msgs.length ? msgs[msgs.length - 1].seq : 0;
   useEffect(() => {
-    if (!lastSeq) return;
+    if (!lastSeq || captured !== id) return;
     chat.read(id, lastSeq).then(onChanged).catch(() => undefined);
     const target = location.hash.startsWith('#m-') ? document.getElementById(location.hash.slice(1)) : null;
-    (target ?? bottom.current)?.scrollIntoView({ block: target ? 'center' : 'end' });
-  }, [id, lastSeq, onChanged]);
+    // First time in: jump to the first unread message; afterwards follow new ones.
+    const unread = scrolled.current !== id ? document.getElementById('unread-line') : null;
+    scrolled.current = id;
+    if (target) target.scrollIntoView({ block: 'center' });
+    else if (unread) unread.scrollIntoView({ block: 'start' });
+    else bottom.current?.scrollIntoView({ block: 'end' });
+  }, [id, lastSeq, onChanged, captured]);
 
   const lastSeqRef = useRef(0);
   lastSeqRef.current = lastSeq;
@@ -111,6 +145,13 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           case 'conversation.updated':
             void loadConv();
             break;
+          case 'conversation.read': {
+            const r = ev.data as { userId: string; seq: number };
+            setConv((c) =>
+              c?.members ? { ...c, members: c.members.map((m) => (m.userId === r.userId ? { ...m, lastReadSeq: Math.max(m.lastReadSeq ?? 0, r.seq) } : m)) } : c,
+            );
+            break;
+          }
           case 'hello':
             if (lastSeqRef.current) chat.messages(id, { after: lastSeqRef.current, limit: 200 }).then(merge).catch(() => undefined);
             void loadDings();
@@ -119,6 +160,15 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       }),
     [id, merge, loadPins, loadDings, loadConv],
   );
+
+  function jumpTo(seq: number) {
+    const el = document.getElementById('m-' + seq);
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      el.classList.add('flash');
+      window.setTimeout(() => el.classList.remove('flash'), 1600);
+    } else setError('ข้อความนี้อยู่ไกลขึ้นไป เลื่อนขึ้นเพื่อโหลดข้อความก่อนหน้า แล้วลองอีกครั้ง');
+  }
 
   async function older() {
     if (!msgs.length) return;
@@ -178,43 +228,186 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const names = useMemo(() => new Map((conv?.members ?? []).map((m) => [m.userId, m.displayName])), [conv?.members]);
   const stickers = useStickers(conv?.orgId ?? org?.id ?? null);
   const isGroup = conv?.type === 'group';
+  const presence = usePresence(conv ? (isGroup ? (conv.members ?? []).map((m) => m.userId) : conv.peerId ? [conv.peerId] : []) : []);
+  const onDuty = Object.values(presence).filter((p) => p.status === 'on_duty').length;
+  const peer = conv?.peerId ? presence[conv.peerId] : undefined;
   const runs = useMemo(() => messageRuns(msgs), [msgs]);
+  // Pictures sent together show as one grid; the viewer swipes through all of them.
+  const { sets: photoSetsById, inSet } = useMemo(() => photoSets(msgs), [msgs]);
+  const pictures = useMemo(() => msgs.filter(isPhoto), [msgs]);
+  // How far everyone else has read, for "อ่านแล้ว" beside my messages.
+  const othersRead = useMemo(() => (conv?.members ?? []).filter((m) => m.userId !== user?.id).map((m) => m.lastReadSeq ?? 0), [conv?.members, user?.id]);
+  const unreadAt = readFrom?.id === id ? msgs.find((m) => m.seq > readFrom.seq && m.senderId !== user?.id && m.type !== 'system')?.id : undefined;
   let lastDay = '';
 
   return (
-    <div className="conversation card">
+    <div className={'conversation card' + (look.dark ? ' chat-dark' : ' chat-light')}>
       <header className="conv-head">
         <Link to="/chats" className="icon-btn back" aria-label="กลับไปรายการแชต">
           <ChevronLeft size={22} aria-hidden />
         </Link>
-        {conv && <Avatar name={conv.name} group={isGroup} userId={conv.peerId} fileId={conv.peerAvatarFileId} />}
+        {conv &&
+          (!isGroup && conv.peerId ? (
+            <button type="button" className="avatar-btn" aria-label={`โปรไฟล์ของ ${conv.name}`} onClick={() => setProfile({ userId: conv.peerId!, name: conv.name, fileId: conv.peerAvatarFileId })}>
+              <Avatar name={conv.name} userId={conv.peerId} fileId={conv.peerAvatarFileId} />
+            </button>
+          ) : (
+            <Avatar name={conv.name} group={isGroup} userId={conv.peerId} fileId={conv.peerAvatarFileId} />
+          ))}
         <div className="grow conv-title">
           <h2>
             {conv?.secret && <Lock size={14} aria-label="เข้ารหัส" className="inline-icon" />}
             {conv?.name ?? '…'}
           </h2>
-          {conv && <span className="muted small">{isGroup ? `สมาชิก ${conv.memberCount} คน` : 'แชตส่วนตัว'}</span>}
+          {conv && (
+            <span className="muted small">
+              {isGroup ? (
+                <>
+                  สมาชิก {conv.memberCount} คน{onDuty > 0 && <span className="duty-count"> · 🟢 ปฏิบัติงาน {onDuty} คน</span>}
+                </>
+              ) : peer ? (
+                <PresenceText p={peer} />
+              ) : (
+                'แชตส่วนตัว'
+              )}
+            </span>
+          )}
         </div>
         {conv && !conv.secret && (
           <>
             <button className="icon-btn" onClick={() => startCall('audio')} aria-label="โทรเสียง" title="โทรเสียง">
               <Phone size={20} aria-hidden />
             </button>
-            <button className="icon-btn" onClick={() => startCall('video')} aria-label="วิดีโอคอล" title="วิดีโอคอล">
+            <button className="icon-btn hide-phone" onClick={() => startCall('video')} aria-label="วิดีโอคอล" title="วิดีโอคอล">
               <Video size={21} aria-hidden />
             </button>
-            <button className="btn small conv-meet" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้" aria-label="ประชุม">
+            <button className="btn small conv-meet hide-phone" onClick={startMeeting} title="สร้างห้องประชุมกับทุกคนในแชตนี้" aria-label="ประชุม">
               <Presentation size={17} aria-hidden />
               <span className="conv-meet-label">ประชุม</span>
             </button>
           </>
         )}
         {conv && (
-          <button className="icon-btn" onClick={() => setOverlay({ kind: 'info' })} aria-label="ข้อมูลแชต" title="ข้อมูลแชต">
-            <Info size={20} aria-hidden />
-          </button>
+          <>
+            <button className="icon-btn hide-phone" onClick={() => setBoard('search')} aria-label="ค้นหาในแชต" title="ค้นหาในแชต">
+              <Search size={20} aria-hidden />
+            </button>
+            <button className="icon-btn hide-phone" onClick={() => setBoard('notes')} aria-label="โน้ตและอัลบั้ม" title="โน้ตและอัลบั้ม">
+              <NotebookText size={20} aria-hidden />
+            </button>
+            <span className="conv-menu-wrap">
+              <button className="icon-btn" onClick={() => setMenuOpen(!menuOpen)} aria-label="เมนูแชต" title="เมนูแชต" aria-expanded={menuOpen}>
+                <MoreVertical size={20} aria-hidden />
+              </button>
+              {menuOpen && (
+                <div className="conv-menu" role="menu" onClick={() => setMenuOpen(false)}>
+                  {/* On phones the header keeps only call and this menu. */}
+                  <button role="menuitem" className="phone-only" onClick={() => setBoard('search')}>
+                    ค้นหาในแชต
+                  </button>
+                  {!conv.secret && (
+                    <>
+                      <button role="menuitem" className="phone-only" onClick={() => void startCall('video')}>
+                        วิดีโอคอล
+                      </button>
+                      <button role="menuitem" className="phone-only" onClick={() => void startMeeting()}>
+                        ประชุม
+                      </button>
+                    </>
+                  )}
+                  <hr className="phone-only" />
+                  <button role="menuitem" onClick={() => void run(async () => (await chat.mute(id, !conv.muted), await loadConv()))}>
+                    {conv.muted ? 'เปิดแจ้งเตือน' : 'ปิดแจ้งเตือน'}
+                  </button>
+                  {isGroup && (
+                    <button role="menuitem" onClick={() => setOverlay({ kind: 'info' })}>
+                      เชิญ / สมาชิก
+                    </button>
+                  )}
+                  <hr />
+                  {(
+                    [
+                      ['albums', 'อัลบั้ม'],
+                      ['image', 'รูป & วิดีโอ'],
+                      ['file', 'ไฟล์'],
+                      ['link', 'ลิงก์'],
+                      ['notes', 'โน้ต'],
+                    ] as const
+                  ).map(([t, label]) => (
+                    <button key={t} role="menuitem" onClick={() => setBoard(t)}>
+                      {label}
+                    </button>
+                  ))}
+                  <button role="menuitem" onClick={() => setMakingPoll(true)}>
+                    โหวต
+                  </button>
+                  <button role="menuitem" onClick={() => setLookOpen(true)}>
+                    ตั้งค่าพื้นหลังแชต
+                  </button>
+                  <hr />
+                  {!conv.secret && (
+                    <button role="menuitem" onClick={() => void run(async () => saveBlob(await chat.exportChat(id), `แชต-${conv.name}.txt`))}>
+                      บันทึกแชต
+                    </button>
+                  )}
+                  <button role="menuitem" onClick={() => setOverlay({ kind: 'info' })}>
+                    <Info size={14} aria-hidden /> {isGroup ? 'ข้อมูลกลุ่ม / ออกจากกลุ่ม' : 'ข้อมูลแชต'}
+                  </button>
+                </div>
+              )}
+            </span>
+          </>
         )}
       </header>
+      {board && conv && (
+        <ChatBoard
+          conv={conv}
+          tab={board}
+          onTab={setBoard}
+          onClose={() => setBoard(null)}
+          onJump={jumpTo}
+        />
+      )}
+      {viewing && (
+        <PhotoViewer
+          items={pictures}
+          start={viewing}
+          onClose={() => setViewing(null)}
+          onForward={conv?.secret ? undefined : (msg) => (setViewing(null), setOverlay({ kind: 'forward', msg }))}
+        />
+      )}
+      {announcing && conv && (
+        <AnnounceDialog
+          onClose={() => setAnnouncing(false)}
+          onSend={async (body) => {
+            const m = await chat.send(id, { body, clientMsgId: uuid() });
+            merge([m]);
+            await chat.pin(id, m.id, true);
+            await loadPins();
+            setAnnouncing(false);
+          }}
+        />
+      )}
+      {makingPoll && conv && <PollCreate convId={conv.id} onClose={() => setMakingPoll(false)} onError={setError} />}
+      {lookOpen && conv && <ChatLookDialog convId={conv.id} prefs={look.prefs} onClose={() => setLookOpen(false)} />}
+      {profile && (
+        <ProfileCard
+          person={profile}
+          presence={presence[profile.userId]}
+          me={user?.id ?? ''}
+          onClose={() => setProfile(null)}
+          onCall={async (kind) => {
+            const target = !isGroup && conv?.peerId === profile.userId ? id : (await chat.openDirect(profile.userId)).id;
+            const r = await calls.start(target, kind);
+            navigate(`/call/${r.call.id}`, { state: r });
+          }}
+          onChat={async () => {
+            const c = await chat.openDirect(profile.userId);
+            setProfile(null);
+            navigate('/chats/' + c.id);
+          }}
+        />
+      )}
 
       {liveCall && (
         <div className="live-call-bar">
@@ -227,23 +420,35 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       )}
 
       {pins.length > 0 && (
-        <div className="pins-bar">
-          <button className="pins-toggle" onClick={() => setShowPins((v) => !v)}>
-            <Pin size={14} aria-hidden className="pin-icon" />
-            <span className="ellipsis">
-              <strong>ปักหมุด {pins.length}</strong> · {preview(pins[0])}
-            </span>
+        <div className={'chat-ann' + (showPins ? ' open' : '')}>
+          <button className="chat-ann-head" onClick={() => setShowPins((v) => !v)} aria-expanded={showPins} aria-label="ประกาศในแชต">
+            <Megaphone size={18} aria-hidden className="chat-ann-icon" />
+            <span className="chat-ann-text">{preview(pins[0])}</span>
+            {pins.length > 1 && <span className="chat-ann-count">{pins.length}</span>}
+            <ChevronDown size={18} aria-hidden className="chat-ann-chevron" />
           </button>
           {showPins && (
-            <ul>
+            <ul className="chat-ann-list">
               {pins.map((p) => (
                 <li key={p.id}>
-                  <a href={`#m-${p.seq}`} onClick={() => setShowPins(false)}>
-                    <strong>{p.senderName}</strong>: {preview(p)}
-                  </a>
-                  <button className="btn ghost small" onClick={() => run(() => chat.pin(id, p.id, false).then(loadPins))}>
-                    เลิกปักหมุด
-                  </button>
+                  <div className="chat-ann-meta">
+                    <strong>{p.senderName}</strong> · {formatDate(p.createdAt)} {formatTime(p.createdAt)}
+                  </div>
+                  <p className="chat-ann-body">{preview(p)}</p>
+                  <div className="chat-ann-actions">
+                    <button
+                      className="btn ghost small"
+                      onClick={() => {
+                        setShowPins(false);
+                        jumpTo(p.seq);
+                      }}
+                    >
+                      ไปที่ข้อความ
+                    </button>
+                    <button className="btn ghost small danger-text" onClick={() => run(() => chat.pin(id, p.id, false).then(loadPins))}>
+                      ยกเลิกประกาศ
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -274,7 +479,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
         </div>
       )}
 
-      <div className="messages" aria-live="polite">
+      <div className="messages" aria-live="polite" style={{ background: look.background }}>
         {more && msgs.length > 0 && (
           <button className="btn ghost small load-older" onClick={older}>
             โหลดข้อความก่อนหน้า
@@ -285,11 +490,19 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           const sep = day !== lastDay;
           lastDay = day;
           const mine = m.senderId === user?.id;
+          if (inSet.has(m.id)) return <div key={m.id} id={`m-${m.seq}`} className="photo-anchor" />;
+          const album = photoSetsById.get(m.id);
+          const tailSeq = album ? album[album.length - 1].seq : m.seq;
           return (
             <div key={m.id} id={`m-${m.seq}`} className={runs[i]?.first ? 'run-start' : undefined}>
               {sep && (
                 <div className="day-sep">
                   <span>{day}</span>
+                </div>
+              )}
+              {m.id === unreadAt && (
+                <div className="unread-line" id="unread-line">
+                  <span>ข้อความที่ยังไม่อ่าน</span>
                 </div>
               )}
               <MessageRow
@@ -298,6 +511,9 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 last={runs[i]?.last ?? true}
                 mine={mine}
                 group={isGroup}
+                readCount={mine ? othersRead.filter((s) => s >= tailSeq).length : 0}
+                album={album}
+                onOpenPhoto={setViewing}
                 photo={m.senderId ? photos.get(m.senderId) : undefined}
                 me={user?.id ?? ''}
                 myName={user?.displayName ?? ''}
@@ -312,11 +528,14 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                 onPin={() => run(() => chat.pin(id, m.id, !pinned.has(m.id)).then(loadPins))}
                 onEdit={() => setEditing(m)}
                 onRecall={() => {
-                  if (window.confirm('ยกเลิกข้อความนี้สำหรับทุกคน?')) void run(() => chat.recall(m.id).then(() => chat.messages(id).then(merge)));
+                  const all = album ?? [m];
+                  if (window.confirm(all.length > 1 ? `ยกเลิกรูปทั้ง ${all.length} รูปสำหรับทุกคน?` : 'ยกเลิกข้อความนี้สำหรับทุกคน?'))
+                    void run(() => Promise.all(all.map((x) => chat.recall(x.id))).then(() => chat.messages(id).then(merge)));
                 }}
                 onReads={() => setOverlay({ kind: 'reads', msg: m })}
                 onDing={() => setOverlay({ kind: 'ding', msg: m })}
                 onTask={() => setOverlay({ kind: 'task', msg: m })}
+                onProfile={() => m.senderId && setProfile({ userId: m.senderId, name: m.senderName, fileId: photos.get(m.senderId) })}
               />
             </div>
           );
@@ -330,6 +549,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
         </p>
       )}
 
+      <TypingLine names={typingNames} />
       {conv?.secret ? (
         <p className="notice secret-notice">
           <Lock size={16} aria-hidden /> แชตเข้ารหัส: กุญแจอยู่ในอุปกรณ์ของสมาชิก อ่านและส่งข้อความได้ในแอป SCP Talk เท่านั้น
@@ -351,6 +571,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           }}
           onError={setError}
           stickers={stickers}
+          onPoll={() => setMakingPoll(true)}
+          onAnnounce={() => setAnnouncing(true)}
         />
       ) : null}
 
@@ -397,6 +619,11 @@ interface RowProps {
   last: boolean;
   mine: boolean;
   group: boolean;
+  /** How many others have read this (my messages only). */
+  readCount: number;
+  /** Pictures sent together, shown as one grid (this row is the first). */
+  album?: Message[];
+  onOpenPhoto: (msgId: string) => void;
   /** The sender's profile picture id, if they have one. */
   photo?: string;
   me: string;
@@ -415,12 +642,15 @@ interface RowProps {
   onReads: () => void;
   onDing: () => void;
   onTask: () => void;
+  onProfile: () => void;
 }
 
 function MessageRow(p: RowProps) {
   const { m, mine } = p;
   const [menu, setMenu] = useState(false);
   const [reacting, setReacting] = useState(false);
+  const press = useLongPress(() => (setMenu(true), setReacting(false)));
+  const swipe = useSwipeReply(p.secret || m.recalled || m.type === 'system' ? null : p.onReply);
   const rec = callRecord(m);
   if (rec) {
     const missed = rec.outcome !== 'completed';
@@ -453,18 +683,36 @@ function MessageRow(p: RowProps) {
   const mineReaction = myReaction(m.reactions, p.me);
   const chips = m.recalled ? [] : reactionChips(m.reactions, p.me, p.nameOf);
   return (
-    <div className={'msg' + (mine ? ' mine' : '') + (p.first ? ' first' : '') + (p.last ? ' last' : '') + (!mine && p.group ? ' with-avatar' : '')} data-seq={m.seq}>
-      {!mine && p.group && p.first && (
-        <div className="msg-sender" style={{ '--c': avatarColor(m.senderName) } as React.CSSProperties}>
-          {m.senderName}
-        </div>
+    <div className={'msg' + (mine ? ' mine' : '') + (p.first ? ' first' : '') + (p.last ? ' last' : '') + (!mine && p.group ? ' with-avatar' : '')} data-seq={m.seq} {...swipe.handlers}>
+      {swipe.dx > 0 && (
+        <span className={'swipe-reply' + (swipe.dx >= SWIPE_REPLY ? ' ready' : '')} aria-hidden>
+          <Reply size={18} />
+        </span>
       )}
-      <div className="msg-line">
-        {!mine && p.group && (p.last ? <Avatar name={m.senderName} size="sm" userId={m.senderId ?? undefined} fileId={p.photo} /> : <span className="avatar-gap" aria-hidden />)}
-        <div className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + (m.type === 'image' && !m.recalled ? ' media' : '') + (sticker ? ' sticker-bubble' : '')}>
+      <div className="msg-line" style={swipe.dx ? { transform: `translateX(${-swipe.dx}px)`, transition: "none" } : undefined}>
+        {!mine &&
+          p.group &&
+          (p.first ? (
+            <button type="button" className="avatar-btn" aria-label={`โปรไฟล์ของ ${m.senderName}`} onClick={p.onProfile}>
+              <Avatar name={m.senderName} size="sm" userId={m.senderId ?? undefined} fileId={p.photo} />
+            </button>
+          ) : (
+            <span className="avatar-gap" aria-hidden />
+          ))}
+        <div className="msg-col">
+        {!mine && p.group && p.first && (
+          <div className="msg-sender" style={{ '--c': avatarColor(m.senderName) } as React.CSSProperties}>
+            {m.senderName}
+          </div>
+        )}
+        <div className="msg-body">
+        <div
+          className={'bubble' + (m.ding ? ' ding' : '') + (mentionsMe && !mine ? ' mention' : '') + ((m.type === 'image' || (m.type === 'file' && m.file?.mime.startsWith('video/') && !isVoice(m.file))) && !m.recalled ? ' media' : '') + (sticker ? ' sticker-bubble' : '')}
+          {...(m.recalled ? {} : press)}
+        >
           {p.pinned && (
-            <span className="pin-mark" title="ปักหมุดแล้ว">
-              <Pin size={12} aria-hidden />
+            <span className="pin-mark" title="เป็นประกาศของแชตนี้">
+              <Megaphone size={12} aria-hidden />
             </span>
           )}
           {m.ding && (
@@ -494,20 +742,40 @@ function MessageRow(p: RowProps) {
             <em className="muted">
               <Lock size={13} aria-hidden className="inline-icon" /> ข้อความเข้ารหัส เปิดอ่านในแอป
             </em>
+          ) : p.album ? (
+            <PhotoGrid items={p.album} onOpen={p.onOpenPhoto} />
           ) : m.type === 'image' && m.file ? (
-            <ImageThumb id={m.file.id} name={m.file.name} />
+            <ImageThumb id={m.file.id} name={m.file.name} onOpen={() => p.onOpenPhoto(m.id)} />
+          ) : m.type === 'file' && m.file && isVoice(m.file) ? (
+            <AudioMessage id={m.file.id} name={m.file.name} mime={m.file.mime} />
+          ) : m.type === 'file' && m.file && m.file.mime.startsWith('video/') ? (
+            <VideoMessage id={m.file.id} name={m.file.name} size={m.file.size} mime={m.file.mime} thumbId={m.file.thumbId} />
           ) : m.type === 'file' && m.file ? (
-            <FileLink id={m.file.id} name={m.file.name} size={m.file.size} />
+            <FileLink id={m.file.id} name={m.file.name} size={m.file.size} mime={m.file.mime} />
+          ) : m.pollId ? (
+            <PollCard pollId={m.pollId} />
           ) : sticker ? (
             <StickerView id={m.body} catalog={p.stickers} />
           ) : (
-            <RichText text={m.body} myName={p.myName} />
+            <>
+              <RichText text={m.body} myName={p.myName} />
+              {!p.secret && firstLink(m.body) && <LinkPreview url={firstLink(m.body)!} />}
+            </>
           )}
-          <span className="msg-time">
-            {m.editedAt && 'แก้ไขแล้ว · '}
-            {formatTime(m.createdAt)}
-          </span>
         </div>
+        <span className="msg-side">
+          {mine && p.readCount > 0 && !m.recalled &&
+            (p.group ? (
+              <button type="button" className="read-mark" onClick={p.onReads} title="ดูว่าใครอ่านแล้ว">
+                อ่านแล้ว {p.readCount}
+              </button>
+            ) : (
+              <span className="read-mark">อ่านแล้ว</span>
+            ))}
+          {m.editedAt && <span>แก้ไขแล้ว</span>}
+          <span className="msg-time">{formatTime((p.album ? p.album[p.album.length - 1] : m).createdAt)}</span>
+        </span>
+        {(menu || reacting) && <div className="menu-backdrop" onClick={() => (setMenu(false), setReacting(false))} aria-hidden />}
         {!m.recalled && (
           <div className="msg-menu">
             {!encrypted && (
@@ -552,7 +820,7 @@ function MessageRow(p: RowProps) {
                   </button>
                 )}
                 <button role="menuitem" onClick={act(p.onPin)}>
-                  {p.pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}
+                  {p.pinned ? 'ยกเลิกประกาศ' : 'ตั้งเป็นประกาศ'}
                 </button>
                 {mine && m.type === 'text' && !encrypted && recent && (
                   <button role="menuitem" onClick={act(p.onEdit)}>
@@ -578,10 +846,86 @@ function MessageRow(p: RowProps) {
             )}
           </div>
         )}
+        </div>
+        <ReactionChips chips={chips} onToggle={(e, mine) => p.onReact(mine ? null : e)} />
+        </div>
       </div>
-      <ReactionChips chips={chips} onToggle={(e, mine) => p.onReact(mine ? null : e)} />
     </div>
   );
+}
+
+const SWIPE_REPLY = 64;
+
+/** Swipe a message to the left (touch) to reply to it, like LINE. */
+function useSwipeReply(onReply: (() => void) | null) {
+  const [dx, setDx] = useState(0);
+  const start = useRef<{ x: number; y: number; on: boolean; dx: number } | null>(null);
+  const reset = () => {
+    start.current = null;
+    setDx(0);
+  };
+  if (!onReply) return { dx: 0, handlers: {} };
+  return {
+    dx,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.pointerType === 'touch') start.current = { x: e.clientX, y: e.clientY, on: false, dx: 0 };
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const s = start.current;
+        if (!s) return;
+        const left = s.x - e.clientX;
+        if (!s.on) {
+          if (Math.abs(e.clientY - s.y) > 12) return reset(); // scrolling up or down
+          if (left < 12) return;
+          s.on = true;
+        }
+        // Kept in the ref too: a quick flick ends before the screen catches up.
+        s.dx = Math.max(0, Math.min(left, SWIPE_REPLY + 16));
+        setDx(s.dx);
+      },
+      onPointerUp: () => {
+        if (start.current?.on && start.current.dx >= SWIPE_REPLY) {
+          navigator.vibrate?.(10);
+          onReply();
+        }
+        reset();
+      },
+      onPointerCancel: reset,
+    },
+  };
+}
+
+/** Long press on a bubble (phones) opens the message menu, like LINE. */
+function useLongPress(onLong: () => void) {
+  const timer = useRef<number | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const clear = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      start.current = { x: e.clientX, y: e.clientY };
+      clear();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        navigator.vibrate?.(15);
+        onLong();
+      }, 450);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const s = start.current;
+      if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e: React.MouseEvent) => {
+      // Phones fire this on long press too; keep the browser's own menu off.
+      if (matchMedia('(hover: none)').matches) e.preventDefault();
+    },
+  };
 }
 
 /** Plain text with links and @mentions highlighted; never rendered as HTML. */
@@ -615,6 +959,27 @@ interface ComposerProps {
   onSent: (m: Message) => void;
   onError: (e: string) => void;
   stickers: StickerCatalog | null;
+  onPoll?: () => void;
+  onAnnounce?: () => void;
+}
+
+let serverInfoOnce: Promise<ServerInfo | null> | null = null;
+function serverInfo(): Promise<ServerInfo | null> {
+  serverInfoOnce ??= api.serverInfo().catch(() => ((serverInfoOnce = null), null));
+  return serverInfoOnce;
+}
+
+/** The server's upload limit in bytes (0 while unknown). */
+function useMaxUpload(): number {
+  const [max, setMax] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void serverInfo().then((i) => live && setMax(i?.maxUploadBytes ?? 0));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return max;
 }
 
 let gifSearchInfo: Promise<boolean> | null = null;
@@ -623,7 +988,7 @@ function useGifSearch(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
     let live = true;
-    gifSearchInfo ??= api.serverInfo().then((i) => !!i.gifSearch, () => ((gifSearchInfo = null), false));
+    gifSearchInfo ??= serverInfo().then((i) => !!i?.gifSearch);
     void gifSearchInfo.then((v) => live && setOn(v));
     return () => {
       live = false;
@@ -632,7 +997,7 @@ function useGifSearch(): boolean {
   return on;
 }
 
-function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers }: ComposerProps) {
+function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers, onPoll, onAnnounce }: ComposerProps) {
   const [text, setText] = useState('');
   const [picker, setPicker] = useState<'none' | 'emoji' | 'sticker'>('none');
   const gifSearch = useGifSearch();
@@ -641,6 +1006,26 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
   const [sending, setSending] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const [plus, setPlus] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [staged, setStaged] = useState<Staged[]>([]);
+  const [progress, setProgress] = useState<{ index: number; part: number } | null>(null);
+  const maxBytes = useMaxUpload();
+  const stagedRef = useRef<Staged[]>([]);
+  stagedRef.current = staged;
+  useEffect(() => () => releaseStaged(stagedRef.current), []);
+  useEffect(() => {
+    if (!plus) return;
+    const close = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t?.closest('.plus-panel, .plus-btn')) setPlus(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [plus]);
+  const sendTyping = useTypingSender(conv.id);
   const isGroup = conv.type === 'group';
   const canAll = isGroup && (conv.myRole === 'owner' || conv.myRole === 'admin');
 
@@ -736,6 +1121,53 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
     }
   }
 
+  /** Pictures, videos and files wait in "check before sending". */
+  function stage(files: FileList | File[] | null) {
+    if (files?.length) {
+      const room = MAX_STAGED - staged.length;
+      const list = Array.from(files);
+      if (list.length > room) onError(`ส่งได้ครั้งละไม่เกิน ${MAX_STAGED} รายการ ใส่ให้ ${Math.max(room, 0)} รายการแรก ที่เหลือส่งรอบถัดไป หรือใช้อัลบั้ม (ครั้งละ 100 รูป)`);
+      const add = stageFiles(list.slice(0, Math.max(room, 0)));
+      setStaged((cur) => [...cur, ...add]);
+      setPlus(false);
+      setPicker('none');
+    }
+    for (const el of [fileInput.current, imageInput.current, cameraInput.current]) if (el) el.value = '';
+  }
+
+  function unstage(key: string) {
+    setStaged((cur) => {
+      releaseStaged(cur.filter((x) => x.key === key));
+      return cur.filter((x) => x.key !== key);
+    });
+  }
+
+  async function sendStaged() {
+    const items = staged;
+    let sent = 0;
+    setSending(true);
+    try {
+      for (const [i, item] of items.entries()) {
+        setProgress({ index: i, part: 0 });
+        const info = await uploadWithProgress(conv.id, item.file, (part) => setProgress({ index: i, part }));
+        if (item.kind === 'video') {
+          // A still of the clip, so everyone sees what it is before playing it.
+          const still = await videoThumbnail(item.file);
+          if (still) await chat.upload(conv.id, still).then((t) => chat.setThumb(info.id, t.id)).catch(() => undefined);
+        }
+        onSent(await chat.send(conv.id, { type: info.mime.startsWith('image/') ? 'image' : 'file', fileId: info.id, clientMsgId: uuid() }));
+        sent++;
+      }
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      releaseStaged(items.slice(0, sent));
+      setStaged((cur) => cur.filter((x) => !items.slice(0, sent).includes(x)));
+      setProgress(null);
+      setSending(false);
+    }
+  }
+
   async function attach(files: FileList | File[] | null) {
     const f = files?.[0];
     if (!f) return;
@@ -747,7 +1179,7 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
       onError(errorMessage(err));
     } finally {
       setSending(false);
-      if (fileInput.current) fileInput.current.value = '';
+      for (const el of [fileInput.current, imageInput.current, cameraInput.current]) if (el) el.value = '';
     }
   }
 
@@ -805,41 +1237,133 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
           onClose={() => setPicker('none')}
         />
       )}
-      <form className="composer" onSubmit={send}>
-        <input ref={fileInput} type="file" hidden onChange={(e) => attach(e.target.files)} aria-label="แนบไฟล์" />
+      {staged.length > 0 && (
+        <UploadPreview
+          items={staged}
+          maxBytes={maxBytes}
+          progress={progress}
+          onRemove={unstage}
+          onCancel={() => (releaseStaged(staged), setStaged([]))}
+          onSend={() => void sendStaged()}
+        />
+      )}
+      {plus && !editing && staged.length === 0 && (
+        <div className="plus-panel" role="menu" aria-label="ส่งอย่างอื่น">
+          <button type="button" role="menuitem" onClick={() => (setPlus(false), fileInput.current?.click())}>
+            <span className="plus-icon c-file"><Paperclip size={22} aria-hidden /></span>
+            ไฟล์
+          </button>
+          <button type="button" role="menuitem" onClick={() => (setPlus(false), imageInput.current?.click())}>
+            <span className="plus-icon c-photo"><ImageIcon size={22} aria-hidden /></span>
+            รูป/วิดีโอ
+          </button>
+          <button type="button" role="menuitem" onClick={() => (setPlus(false), cameraInput.current?.click())}>
+            <span className="plus-icon c-camera"><Camera size={22} aria-hidden /></span>
+            กล้อง
+          </button>
+          <button type="button" role="menuitem" onClick={() => (setPlus(false), setPicker('emoji'))}>
+            <span className="plus-icon c-emoji"><Smile size={22} aria-hidden /></span>
+            อิโมจิ
+          </button>
+          {conv.retentionSeconds === 0 && (
+            <button type="button" role="menuitemcheckbox" aria-checked={ding} onClick={() => (setPlus(false), setDing((v) => !v))}>
+              <span className={'plus-icon c-ding' + (ding ? ' on' : '')}><BellRing size={22} aria-hidden /></span>
+              {ding ? 'ปิด DING' : 'DING'}
+            </button>
+          )}
+          {onAnnounce && (
+            <button type="button" role="menuitem" onClick={() => (setPlus(false), onAnnounce())}>
+              <span className="plus-icon c-ann"><Megaphone size={22} aria-hidden /></span>
+              ประกาศ
+            </button>
+          )}
+          {onPoll && (
+            <button type="button" role="menuitem" onClick={() => (setPlus(false), onPoll())}>
+              <span className="plus-icon c-poll"><BarChart3 size={22} aria-hidden /></span>
+              โหวต
+            </button>
+          )}
+        </div>
+      )}
+      {ding && !editing && (
+        <div className="composer-context ding-on phone-only">
+          <span>
+            <BellRing size={15} aria-hidden /> <strong>DING</strong> ผู้รับต้องกดรับทราบ
+          </span>
+          <button type="button" className="icon-btn" aria-label="ปิด DING" onClick={() => setDing(false)}>
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+      )}
+      <form className={'composer' + (text.trim() ? ' typing' : '') + (recording ? ' recording' : '')} onSubmit={send}>
+        <input ref={fileInput} type="file" multiple hidden onChange={(e) => stage(e.target.files)} aria-label="แนบไฟล์" />
+        <input ref={imageInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => stage(e.target.files)} aria-label="แนบรูป" />
+        <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => stage(e.target.files)} aria-label="ถ่ายรูป" />
         {!editing && (
-          <button type="button" className="icon-btn" onClick={() => fileInput.current?.click()} disabled={sending} title="แนบไฟล์หรือรูป" aria-label="แนบไฟล์หรือรูป">
+          <button type="button" data-picker-toggle className={'icon-btn plus-btn' + (plus ? ' on' : '')} onClick={() => (setPlus((v) => !v), setPicker('none'))} disabled={sending} title="ส่งไฟล์ รูป DING โหวต" aria-label="เพิ่มเติม" aria-expanded={plus}>
+            <Plus size={24} aria-hidden />
+          </button>
+        )}
+        {!editing && (
+          <button type="button" className="icon-btn phone-only extra" onClick={() => cameraInput.current?.click()} disabled={sending} aria-label="กล้อง" title="ถ่ายรูป">
+            <Camera size={22} aria-hidden />
+          </button>
+        )}
+        {!editing && (
+          <button type="button" className="icon-btn extra" onClick={() => imageInput.current?.click()} disabled={sending} aria-label="รูปภาพ" title="ส่งรูปหรือวิดีโอ">
+            <ImageIcon size={22} aria-hidden />
+          </button>
+        )}
+        {!editing && (
+          <button type="button" className="icon-btn hide-phone" onClick={() => fileInput.current?.click()} disabled={sending} title="แนบไฟล์หรือรูป" aria-label="แนบไฟล์หรือรูป">
             <Paperclip size={20} aria-hidden />
           </button>
         )}
-        {!editing && (
-          <button type="button" data-picker-toggle className={'icon-btn' + (picker === 'sticker' ? ' on' : '')} onClick={() => setPicker((v) => (v === 'sticker' ? 'none' : 'sticker'))} disabled={sending} title="สติกเกอร์" aria-label="สติกเกอร์" aria-expanded={picker === 'sticker'}>
-            <Sticker size={20} aria-hidden />
+        <div className="composer-field">
+          <textarea
+            ref={box}
+            rows={1}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (e.target.value.trim() && !editing) sendTyping();
+            }}
+            onFocus={() => setPlus(false)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length && !editing) {
+                e.preventDefault();
+                stage(files);
+              }
+            }}
+            onKeyDown={onKey}
+            placeholder="ข้อความ"
+            aria-label="พิมพ์ข้อความ"
+            maxLength={5000}
+          />
+          {!editing && (
+            <button type="button" data-picker-toggle className={'field-btn' + (picker === 'sticker' ? ' on' : '')} onClick={() => (setPicker((v) => (v === 'sticker' ? 'none' : 'sticker')), setPlus(false))} disabled={sending} title="สติกเกอร์" aria-label="สติกเกอร์" aria-expanded={picker === 'sticker'}>
+              <Sticker size={21} aria-hidden />
+            </button>
+          )}
+          <button type="button" data-picker-toggle className={'field-btn hide-phone' + (picker === 'emoji' ? ' on' : '')} onClick={() => (setPicker((v) => (v === 'emoji' ? 'none' : 'emoji')), setPlus(false))} title="อิโมจิ" aria-label="อิโมจิ" aria-expanded={picker === 'emoji'}>
+            <Smile size={21} aria-hidden />
           </button>
-        )}
-        <textarea
-          ref={box}
-          rows={1}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={isGroup ? 'พิมพ์ข้อความ… พิมพ์ @ เพื่อกล่าวถึง' : 'พิมพ์ข้อความ…'}
-          aria-label="พิมพ์ข้อความ"
-          maxLength={5000}
-        />
-        <button type="button" data-picker-toggle className={'icon-btn' + (picker === 'emoji' ? ' on' : '')} onClick={() => setPicker((v) => (v === 'emoji' ? 'none' : 'emoji'))} title="อิโมจิ" aria-label="อิโมจิ" aria-expanded={picker === 'emoji'}>
-          <Smile size={20} aria-hidden />
-        </button>
+        </div>
         {!editing && conv.retentionSeconds === 0 && (
-          <label className={'ding-toggle' + (ding ? ' on' : '')} title="DING: ผู้รับต้องกดรับทราบ">
+          <label className={'ding-toggle hide-phone' + (ding ? ' on' : '')} title="DING: ผู้รับต้องกดรับทราบ">
             <input type="checkbox" checked={ding} onChange={(e) => setDing(e.target.checked)} />
             <BellRing size={16} aria-hidden />
             <span>DING</span>
           </label>
         )}
-        <button className="send-btn" disabled={sending || !text.trim()} aria-label={editing ? 'บันทึก' : 'ส่ง'} title={editing ? 'บันทึก' : 'ส่ง (Enter)'}>
-          {editing ? <Check size={20} aria-hidden /> : <SendHorizontal size={20} aria-hidden />}
-        </button>
+        {!editing && !text.trim() ? (
+          <VoiceRecorder disabled={sending} onRecorded={(f) => void attach([f])} onError={onError} onRecording={setRecording} />
+        ) : (
+          <button className="send-btn" disabled={sending || !text.trim()} aria-label={editing ? 'บันทึก' : 'ส่ง'} title={editing ? 'บันทึก' : 'ส่ง (Enter)'}>
+            {editing ? <Check size={20} aria-hidden /> : <SendHorizontal size={20} aria-hidden />}
+          </button>
+        )}
       </form>
     </div>
   );
@@ -1027,53 +1551,131 @@ function InfoPanel({ conv, onClose, onChanged, onLeft }: { conv: Conversation; o
   );
 }
 
-function useBlobUrl(id: string) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    let u = '';
-    chat
-      .fileBlob(id)
-      .then((b) => setUrl((u = URL.createObjectURL(b))))
-      .catch(() => setUrl(''));
-    return () => {
-      if (u) URL.revokeObjectURL(u);
-    };
-  }, [id]);
-  return url;
-}
-
-function ImageThumb({ id, name }: { id: string; name: string }) {
-  const url = useBlobUrl(id);
+function ImageThumb({ id, name, onOpen }: { id: string; name: string; onOpen: () => void }) {
+  const url = usePhoto(id);
   return url ? (
-    <a href={url} target="_blank" rel="noopener noreferrer">
+    <button type="button" className="img-open" onClick={onOpen} aria-label={'ดูรูป ' + name}>
       <img src={url} alt={name} className="msg-img" />
-    </a>
+    </button>
   ) : (
     <span className="muted small">กำลังโหลดรูป…</span>
   );
 }
 
-const fileSize = (b: number) => (b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
-function FileLink({ id, name, size }: { id: string; name: string; size: number }) {
-  const [busy, setBusy] = useState(false);
-  async function download() {
-    setBusy(true);
-    try {
-      await saveBlob(await chat.fileBlob(id), name);
-    } finally {
-      setBusy(false);
-    }
-  }
+function FileLink({ id, name, size, mime }: { id: string; name: string; size: number; mime?: string }) {
+  return <FileCard name={name} size={size} mime={mime} load={() => chat.fileBlob(id)} />;
+}
+
+/** A person's card: big picture, name, chat / call / video call. */
+function PresenceText({ p }: { p: Presence }) {
   return (
-    <button type="button" className="file-link" onClick={download} disabled={busy}>
-      <span className="file-icon" aria-hidden>
-        <FileText size={20} />
-      </span>
-      <span className="file-text">
-        <span className="file-name">{name}</span>
-        <span className="small file-size">{busy ? 'กำลังดาวน์โหลด…' : fileSize(size)}</span>
-      </span>
-    </button>
+    <span className={'presence ' + p.status}>
+      <i aria-hidden />
+      {presenceLabel[p.status]}
+      {p.since && p.status === 'on_duty' && ` · เข้างาน ${formatTime(p.since)}`}
+      {p.since && p.status === 'off_duty' && ` · ออกงาน ${formatTime(p.since)}`}
+    </span>
+  );
+}
+
+function ProfileCard({
+  person,
+  presence,
+  me,
+  onClose,
+  onCall,
+  onChat,
+}: {
+  person: { userId: string; name: string; fileId?: string | null };
+  presence?: Presence;
+  me: string;
+  onClose: () => void;
+  onCall: (kind: 'audio' | 'video') => Promise<void>;
+  onChat: () => Promise<void>;
+}) {
+  const [error, setError] = useState('');
+  const go = (fn: () => Promise<void>) => () => void fn().catch((e) => setError(errorMessage(e)));
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div className="dialog card profile-card" role="dialog" aria-label={`โปรไฟล์ของ ${person.name}`} onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn profile-close" aria-label="ปิด" onClick={onClose}>
+          <X size={18} aria-hidden />
+        </button>
+        <div className="profile-top">
+          <span className="profile-avatar">
+            <Avatar name={person.name} userId={person.userId} fileId={person.fileId} />
+          </span>
+          <strong>{person.name}</strong>
+          {presence && <PresenceText p={presence} />}
+        </div>
+        {person.userId !== me && (
+          <div className="profile-actions">
+            <button onClick={go(onChat)}>
+              <MessageCircle size={22} aria-hidden />
+              แชต
+            </button>
+            <button onClick={go(() => onCall('audio'))}>
+              <Phone size={22} aria-hidden />
+              โทร
+            </button>
+            <button onClick={go(() => onCall('video'))}>
+              <Video size={22} aria-hidden />
+              วิดีโอคอล
+            </button>
+          </div>
+        )}
+        {error && <p className="error">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** A new announcement for this chat: sent as a message and shown on top. */
+function AnnounceDialog({ onSend, onClose }: { onSend: (body: string) => Promise<void>; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form
+        className="dialog card form"
+        role="dialog"
+        aria-label="ประกาศในแชต"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          setBusy(true);
+          setError('');
+          onSend(text.trim())
+            .catch((err) => setError(errorMessage(err)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <header>
+          <h2>
+            <Megaphone size={18} aria-hidden className="inline-icon" /> ประกาศในแชต
+          </h2>
+          <button type="button" className="icon-btn" aria-label="ปิด" onClick={onClose}>
+            <X size={18} aria-hidden />
+          </button>
+        </header>
+        <label>
+          ข้อความประกาศ
+          <textarea rows={4} maxLength={2000} value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder="เช่น คลาสเวทเทรนนิ่งพรุ่งนี้ เลื่อนเป็นวันอังคาร 17.00 น. ที่ฟิตเนส" />
+        </label>
+        <p className="muted small">ประกาศจะอยู่บนสุดของแชตจนกว่าจะยกเลิก ทุกคนในแชตเห็น</p>
+        {error && <p className="error small">{error}</p>}
+        <div className="upload-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            ยกเลิก
+          </button>
+          <button className="btn primary" disabled={busy || !text.trim()}>
+            ประกาศ
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

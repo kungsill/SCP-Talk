@@ -102,6 +102,19 @@ func (h *Hub) IsOnline(userID string) bool {
 	return len(h.clients[userID]) > 0
 }
 
+// OnlineCount is how many people have the app open on this server.
+func (h *Hub) OnlineCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	n := 0
+	for _, cs := range h.clients {
+		if len(cs) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // Deliver routes an envelope to local connections.
 func (h *Hub) Deliver(env Envelope) {
 	payload, err := json.Marshal(env.Event)

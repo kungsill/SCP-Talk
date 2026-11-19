@@ -27,3 +27,7 @@ experiments/**/.flutter-plugins-dependencies
 /*.exe
 /*.tar.gz
 /*.zip
+
+# Face models and MediaPipe WebAssembly (tools/fetch-face-models.ps1)
+tools/face_service/models/
+web/public/face/
