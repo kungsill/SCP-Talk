@@ -4,10 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"scptalk/server/internal/auth"
@@ -201,6 +206,11 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(r.Context(), s.DB, r, org, "bot.save", id, in.Name)
+	if creating {
+		if err := s.ensureDefaultAvatar(r.Context(), botUser, botPicture); err != nil {
+			s.Log.Error("bot avatar", "err", err) // the bot works without a picture; an admin can upload one
+		}
+	}
 	s.publishBotRooms(r.Context(), id)
 	b, err := scanBot(s.DB.QueryRow(r.Context(), `SELECT `+botCols+botFrom+` WHERE b.id=?`, id))
 	if err != nil {
@@ -226,6 +236,59 @@ func (s *Server) botAvatar(w http.ResponseWriter, r *http.Request) error {
 		s.publishBotRooms(r.Context(), r.PathValue("id"))
 	}
 	return err
+}
+
+// deleteBot removes a bot for good: it leaves the directory and every
+// person's room with it disappears from their chat list. The messages stay
+// in the database (they are tied to sent notifications), the bot's inert
+// account stays disabled, and the SCP Notify site keeps working; the site can
+// get a new bot later, which starts fresh rooms.
+func (s *Server) deleteBot(w http.ResponseWriter, r *http.Request) error {
+	ctx, id := r.Context(), r.PathValue("id")
+	var org, name string
+	if err := s.DB.QueryRow(ctx, `SELECT org_id,name FROM chat_bots WHERE id=?`, id).Scan(&org, &name); err != nil {
+		return err
+	}
+	if _, err := s.requireOrg(r, org, "admin"); err != nil {
+		return err
+	}
+	type room struct{ user, id string }
+	var rooms []room
+	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT user_id,conversation_id FROM bot_rooms WHERE bot_id=?`, id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var x room
+			if err := rows.Scan(&x.user, &x.id); err != nil {
+				rows.Close()
+				return err
+			}
+			rooms = append(rooms, x)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE conversation_members SET left_at=? WHERE left_at IS NULL AND conversation_id IN (SELECT conversation_id FROM bot_rooms WHERE bot_id=?)`, now(), id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM bot_rooms WHERE bot_id=?`, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM chat_bots WHERE id=?`, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, s.DB, r, org, "bot.delete", id, name)
+	for _, x := range rooms {
+		s.Pub.To(ctx, []string{x.user}, "conversation.removed", map[string]string{"conversationId": x.id})
+	}
+	w.WriteHeader(204)
+	return nil
 }
 
 func (s *Server) publishBotRooms(ctx context.Context, id string) {
@@ -336,6 +399,29 @@ func (s *Server) botReply(w http.ResponseWriter, r *http.Request, convID, client
 	if !s.msgLimiter.allow("bot:"+userID(r), 120) {
 		return errf(429, "rate_limited", "ส่งคำสั่งถี่เกินไป")
 	}
+	// Pre-fetch live bot answer OUTSIDE the DB transaction so external HTTP calls never hold a SQLite lock.
+	var preLiveText string
+	var preLiveActions []botAction
+	var hasPreLive bool
+	if bPre, err := s.conversationBot(r.Context(), s.DB, convID); err == nil && bPre != nil && bPre.Enabled {
+		var chosenPre *botAction
+		textPre := text
+		if actionIndex >= 0 && actionIndex < len(bPre.Actions) {
+			chosenPre = &bPre.Actions[actionIndex]
+			textPre = chosenPre.Label
+		} else if strings.TrimSpace(text) != "" {
+			for i := range bPre.Actions {
+				a := &bPre.Actions[i]
+				if strings.EqualFold(strings.TrimSpace(text), a.Label) || (a.Keyword != "" && strings.EqualFold(strings.TrimSpace(text), a.Keyword)) {
+					chosenPre = a
+					break
+				}
+			}
+		}
+		var myName string
+		_ = s.DB.QueryRow(r.Context(), `SELECT display_name FROM users WHERE id=?`, userID(r)).Scan(&myName)
+		preLiveText, preLiveActions, hasPreLive = s.liveBotAnswer(r.Context(), bPre, myName, textPre, chosenPre)
+	}
 	var sent, reply *messageDTO
 	var botUser string
 	duplicate := false
@@ -390,7 +476,7 @@ func (s *Server) botReply(w http.ResponseWriter, r *http.Request, convID, client
 		if err != nil {
 			return err
 		}
-		answer := "เลือกเมนูด้านล่าง หรือพิมพ์ชื่อเมนูที่ต้องการได้เลยครับ"
+		answer := "เลือกเมนูด้านล่าง หรือพิมพ์คำสั่ง เช่น เวรวันนี้, เวรพรุ่งนี้, เวรของฉัน ได้เลยครับ"
 		actions := b.Actions
 		if chosen != nil {
 			if chosen.Type == "reply" {
@@ -400,6 +486,10 @@ func (s *Server) botReply(w http.ResponseWriter, r *http.Request, convID, client
 				answer = "เปิดเว็บไซต์เพื่อทำรายการ: " + chosen.Label
 				actions = []botAction{*chosen}
 			}
+		}
+		if hasPreLive {
+			answer = preLiveText
+			actions = preLiveActions
 		}
 		reply, err = s.insertBotMessage(r.Context(), tx, b, convID, answer, actions)
 		return err
@@ -455,4 +545,170 @@ func (s *Server) mirrorNotifyToBot(ctx context.Context, tx *db.Tx, appID, uid, t
 		actions = []botAction{{Label: "ดูรายละเอียด", Type: "link", URL: link}}
 	}
 	return s.insertBotMessage(ctx, tx, b, cid, text, actions)
+}
+
+var botReferHTTPClient = &http.Client{Timeout: 8 * time.Second}
+
+type botReferCacheEntry struct {
+	data      *botReferScheduleResp
+	expiresAt time.Time
+}
+
+var (
+	botReferCacheMu sync.RWMutex
+	botReferCache   = map[string]botReferCacheEntry{}
+)
+
+type botReferScheduleResp struct {
+	Success  bool `json:"success"`
+	Calendar []struct {
+		Day    int `json:"day"`
+		Shifts struct {
+			Morning   []string `json:"morning"`
+			Afternoon []string `json:"afternoon"`
+			Night     []string `json:"night"`
+		} `json:"shifts"`
+	} `json:"calendar"`
+}
+
+var botThaiMonthsShort = [...]string{"", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."}
+var botThaiWeekdays = [...]string{"อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"}
+
+func fetchBotReferSchedule(ctx context.Context, year, month int) (*botReferScheduleResp, error) {
+	key := fmt.Sprintf("%04d-%02d", year, month)
+	botReferCacheMu.RLock()
+	if ent, ok := botReferCache[key]; ok && time.Now().Before(ent.expiresAt) && ent.data != nil {
+		botReferCacheMu.RUnlock()
+		return ent.data, nil
+	}
+	botReferCacheMu.RUnlock()
+
+	u := fmt.Sprintf("https://refer.kpsnana.com/api/get_schedule.php?year=%d&month=%d", year, month)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "SCPTalk-Bot/1.0")
+	// get_schedule.php answers only signed-in staff or SCP Talk with the shared bridge key.
+	if token := os.Getenv("SCP_ASSISTANT_BRIDGE_REFER"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-SCP-Bridge", token)
+	}
+	resp, err := botReferHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var out botReferScheduleResp
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if out.Success {
+		botReferCacheMu.Lock()
+		botReferCache[key] = botReferCacheEntry{data: &out, expiresAt: time.Now().Add(60 * time.Second)}
+		botReferCacheMu.Unlock()
+	}
+	return &out, nil
+}
+
+func (s *Server) liveBotAnswer(ctx context.Context, b *botDTO, displayName, text string, chosen *botAction) (string, []botAction, bool) {
+	if !strings.Contains(strings.ToLower(b.Name), "refer") && !strings.Contains(strings.ToLower(b.AppID), "refer") {
+		return "", nil, false
+	}
+	// Do not override explicit external link clicks
+	if chosen != nil && chosen.Type == "link" {
+		return "", nil, false
+	}
+	q := strings.ToLower(strings.TrimSpace(text))
+	if chosen != nil && chosen.Keyword != "" {
+		q += " " + strings.ToLower(chosen.Keyword)
+	}
+
+	loc := time.FixedZone("Asia/Bangkok", 7*3600)
+	nowT := time.Now().In(loc)
+
+	linkActions := []botAction{
+		{Label: "เปิดหน้าจองคิว Refer", Type: "link", URL: "https://refer.kpsnana.com/"},
+		{Label: "ดูตารางเวรรวมทั้งเดือน", Type: "link", URL: "https://refer.kpsnana.com/view_schedule.php"},
+	}
+
+	if strings.Contains(q, "พรุ่งนี้") {
+		target := nowT.AddDate(0, 0, 1)
+		return formatReferDay(ctx, target, "พรุ่งนี้"), linkActions, true
+	}
+	if strings.Contains(q, "วันนี้") {
+		return formatReferDay(ctx, nowT, "วันนี้"), linkActions, true
+	}
+	if strings.Contains(q, "ของฉัน") || strings.Contains(q, "เวรฉัน") || strings.Contains(q, "ตารางฉัน") {
+		return formatReferMine(ctx, nowT, displayName), linkActions, true
+	}
+	return "", nil, false
+}
+
+func formatReferDay(ctx context.Context, target time.Time, label string) string {
+	sched, err := fetchBotReferSchedule(ctx, target.Year(), int(target.Month()))
+	if err != nil || !sched.Success {
+		return fmt.Sprintf("ไม่สามารถดึงตารางเวร Refer จากระบบได้ในขณะนี้ (%v)\nกรุณาเปิดดูที่เว็บไซต์ https://refer.kpsnana.com/view_schedule.php", err)
+	}
+	d := target.Day()
+	var m, a, n []string
+	for _, entry := range sched.Calendar {
+		if entry.Day == d {
+			m, a, n = entry.Shifts.Morning, entry.Shifts.Afternoon, entry.Shifts.Night
+			break
+		}
+	}
+	joinOrEmpty := func(list []string) string {
+		if len(list) == 0 {
+			return "— ยังไม่มีผู้จอง —"
+		}
+		return strings.Join(list, ", ")
+	}
+	beYear := target.Year() + 543
+	header := fmt.Sprintf("📅 ตารางเวร Refer %s (วัน%sที่ %d %s %d)", label, botThaiWeekdays[int(target.Weekday())], d, botThaiMonthsShort[int(target.Month())], beYear)
+	return fmt.Sprintf("%s\n\n☀️ เวรเช้า (08:30–16:30)\n%s\n\n🌤️ เวรบ่าย (16:30–00:30)\n%s\n\n🌙 เวรดึก (00:30–08:30)\n%s",
+		header, joinOrEmpty(m), joinOrEmpty(a), joinOrEmpty(n))
+}
+
+func formatReferMine(ctx context.Context, target time.Time, displayName string) string {
+	sched, err := fetchBotReferSchedule(ctx, target.Year(), int(target.Month()))
+	if err != nil || !sched.Success {
+		return fmt.Sprintf("ไม่สามารถดึงตารางเวร Refer ได้ในขณะนี้ (%v)", err)
+	}
+	// Strip common Thai prefixes for flexible matching
+	clean := strings.TrimSpace(displayName)
+	for _, pref := range []string{"น.ส.", "นางสาว", "นาง", "นาย", "พญ.", "นพ."} {
+		clean = strings.TrimSpace(strings.TrimPrefix(clean, pref))
+	}
+	parts := strings.Fields(clean)
+	matchName := clean
+	if len(parts) > 0 {
+		matchName = parts[0] // first name is usually unique & matches even if prefix differs
+	}
+	beYear := target.Year() + 543
+	var lines []string
+	for _, entry := range sched.Calendar {
+		check := func(list []string, icon, slot string) {
+			for _, person := range list {
+				if clean != "" && (strings.Contains(person, clean) || (len(parts) >= 2 && strings.Contains(person, parts[0]) && strings.Contains(person, parts[1])) || (len(parts) == 1 && strings.Contains(person, matchName))) {
+					lines = append(lines, fmt.Sprintf("• วันที่ %d %s — %s เวร%s", entry.Day, botThaiMonthsShort[int(target.Month())], icon, slot))
+				}
+			}
+		}
+		check(entry.Shifts.Morning, "☀️", "เช้า")
+		check(entry.Shifts.Afternoon, "🌤️", "บ่าย")
+		check(entry.Shifts.Night, "🌙", "ดึก")
+	}
+	if len(lines) == 0 {
+		return fmt.Sprintf("🩺 ตารางเวร Refer ของคุณ %s (%s %d)\n\nยังไม่พบรายการเวรในเดือนนี้ครับ", displayName, botThaiMonthsShort[int(target.Month())], beYear)
+	}
+	return fmt.Sprintf("🩺 ตารางเวร Refer ของคุณ %s (%s %d)\n\n%s\n\nรวมทั้งหมด %d เวรครับ",
+		displayName, botThaiMonthsShort[int(target.Month())], beYear, strings.Join(lines, "\n"), len(lines))
 }

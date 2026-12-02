@@ -445,6 +445,54 @@ func (s *Server) announcementReceipts(w http.ResponseWriter, r *http.Request) er
 	return rows.Err()
 }
 
+func (s *Server) nudgeAnnouncement(w http.ResponseWriter, r *http.Request) error {
+	id, orgID, err := s.announcementOrg(r, "admin")
+	if err != nil {
+		return err
+	}
+	if !s.msgLimiter.allow("ann-nudge:"+id, 5) {
+		return errf(429, "rate_limited", "ส่งเตือนซ้ำถี่เกินไป กรุณารอสักครู่")
+	}
+	ctx := r.Context()
+	var title, body string
+	var requireAck bool
+	if err := s.DB.QueryRow(ctx, `SELECT title, body, require_ack FROM announcements WHERE id = ? AND deleted_at IS NULL`, id).Scan(&title, &body, &requireAck); err != nil {
+		return err
+	}
+	q := `SELECT r.user_id FROM announcement_receipts r JOIN users u ON u.id = r.user_id WHERE r.announcement_id = ? AND u.disabled = FALSE AND `
+	if requireAck {
+		q += `r.acked_at IS NULL`
+	} else {
+		q += `r.read_at IS NULL`
+	}
+	rows, err := s.DB.Query(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	pending := []string{}
+	for rows.Next() {
+		var uid string
+		if err := rows.Scan(&uid); err != nil {
+			return err
+		}
+		pending = append(pending, uid)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		prefix := "เตือนซ้ำ · กรุณาอ่าน: "
+		if requireAck {
+			prefix = "เตือนซ้ำ · กรุณากดรับทราบ: "
+		}
+		s.notify(ctx, pending, "announcement.new", prefix+clip(title, 70), clip(strings.TrimSpace(body), 140), map[string]string{"announcementId": id, "orgId": orgID})
+		s.audit(ctx, s.DB, r, orgID, "announcement.nudge", id, clip(title, 80))
+	}
+	writeJSON(w, 200, map[string]int{"nudged": len(pending)})
+	return nil
+}
+
 func (s *Server) updateAnnouncement(w http.ResponseWriter, r *http.Request) error {
 	id, orgID, err := s.announcementOrg(r, "admin")
 	if err != nil {

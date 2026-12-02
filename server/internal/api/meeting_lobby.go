@@ -168,6 +168,7 @@ func (s *Server) updateRoomSettings(w http.ResponseWriter, r *http.Request) erro
 		LobbyEnabled *bool   `json:"lobbyEnabled"`
 		Locked       *bool   `json:"locked"`
 		ScreenShare  *string `json:"screenShare"`
+		Transcribe   *bool   `json:"transcribe"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -192,6 +193,11 @@ func (s *Server) updateRoomSettings(w http.ResponseWriter, r *http.Request) erro
 	}
 	if in.ScreenShare != nil {
 		if err := set("screen_share", *in.ScreenShare); err != nil {
+			return err
+		}
+	}
+	if in.Transcribe != nil {
+		if err := set("transcribe", *in.Transcribe); err != nil {
 			return err
 		}
 	}

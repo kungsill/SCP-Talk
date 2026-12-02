@@ -113,6 +113,11 @@ func (s *Server) getAvatar(w http.ResponseWriter, r *http.Request) error {
 			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM chat_bots b JOIN org_members m ON m.org_id=b.org_id AND m.user_id=? AND m.status='active' WHERE b.user_id=?`, me, target).Scan(&shared); err != nil {
 				return err
 			}
+		}
+		if shared == 0 { // น้องชมพู: shown to the members of its organization
+			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM ai_assistants a JOIN org_members m ON m.org_id=a.org_id AND m.user_id=? AND m.status='active' WHERE a.user_id=?`, me, target).Scan(&shared); err != nil {
+				return err
+			}
 			if shared == 0 {
 				return errNotFound
 			}

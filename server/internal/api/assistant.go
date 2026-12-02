@@ -75,6 +75,7 @@ func (s *Server) getAssistant(w http.ResponseWriter, r *http.Request) error {
 	if a != nil {
 		out.Enabled, out.Name, out.UserID, out.DefaultMode, out.DualAccess, out.GroupMention = a.Enabled, a.Name, a.UserID, a.DefaultMode, a.DualAccess, a.GroupMention
 		out.CanDual = canDual(a, role)
+		out.Enabled = a.Enabled && s.assistantAllowed(ctx, s.DB, orgID, me, role)
 		var conv, mode string
 		if s.DB.QueryRow(ctx, `SELECT conversation_id,mode FROM ai_rooms WHERE org_id=? AND user_id=?`, orgID, me).Scan(&conv, &mode) == nil {
 			out.ConversationID, out.Mode = conv, mode
@@ -90,6 +91,25 @@ func (s *Server) getAssistant(w http.ResponseWriter, r *http.Request) error {
 func localAIURL() string {
 	return strings.TrimRight(envOr("SCP_AI_LOCAL_URL", "http://127.0.0.1:11434/v1"), "/")
 }
+// routerURL: the น้องชมพู router service (docker compose in scp-talk-ai).
+func routerURL() string {
+	return strings.TrimRight(envOr("SCP_AI_ROUTER_URL", "http://127.0.0.1:8010"), "/")
+}
+
+// Names and notes of the two router rows; migration 0044 uses the same text.
+func routerName(route string) string {
+	if route == ai.RouteLocal {
+		return "น้องชมพู Router · ในเครื่อง (Typhoon)"
+	}
+	return "น้องชมพู Router · KKU Cloud + ค้นหาเว็บ"
+}
+func routerNote(route string) string {
+	if route == ai.RouteLocal {
+		return "สมองหลักในเครื่อง: Typhoon ใน router จำบทสนทนาต่อเนื่อง ข้อมูลภายในไม่ออกไปภายนอก"
+	}
+	return "สมองหลัก: KKU Cloud หลายโมเดลสลับอัตโนมัติ + ค้นหาเว็บ (SearXNG) จำบทสนทนาต่อเนื่อง รับเฉพาะข้อมูลเผยแพร่ (Public)"
+}
+
 func localAIModel() string {
 	return envOr("SCP_AI_LOCAL_MODEL", "hf.co/typhoon-ai/typhoon2.5-qwen3-4b-gguf:latest")
 }
@@ -134,17 +154,20 @@ func (s *Server) enableAssistant(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		kkuKey := os.Getenv("SCP_AI_KEY_KKU") != ""
+		copilotKey := os.Getenv("SCP_AI_KEY_COPILOT") != ""
 		defaults := []struct {
 			kind, name, base, model, keyEnv, level, roles, note string
 			priority                                            int
 			limit                                               int64
 			enabled                                             bool
 		}{
-			{ai.KindOllama, "Typhoon 2.5 (ในเครื่องโรงพยาบาล)", localAIURL(), localAIModel(), "", "internal", "general,it,analysis,medical", "ประมวลผลในเซิร์ฟเวอร์ของโรงพยาบาล ข้อมูลภายในไม่ออกไปภายนอก", 1, 0, true},
+			{ai.KindRouter, routerName(ai.RouteExternal), routerURL(), ai.RouteExternal, "", "public", "general,analysis,it", routerNote(ai.RouteExternal), 0, 0, true},
+			{ai.KindRouter, routerName(ai.RouteLocal), routerURL(), ai.RouteLocal, "", "internal", "general,it,analysis,medical", routerNote(ai.RouteLocal), 1, 0, true},
+			{ai.KindOllama, "Typhoon 2.5 (ในเครื่องโรงพยาบาล)", localAIURL(), localAIModel(), "", "internal", "general,it,analysis,medical", "ประมวลผลในเซิร์ฟเวอร์ของโรงพยาบาล ข้อมูลภายในไม่ออกไปภายนอก (สำรองเมื่อ router ไม่ตอบ)", 2, 0, true},
 			{ai.KindOpenAI, "KKU IntelSphere · gemma4-e4b", "https://gen.ai.kku.ac.th/api/v1", "gemma4-e4b", "SCP_AI_KEY_KKU", "public", "general,analysis,it", "บริการของมหาวิทยาลัยขอนแก่น ค่าเริ่มต้นรับเฉพาะข้อมูลเผยแพร่ (Public)", 5, 1000000, kkuKey},
 			{ai.KindOpenAI, "KKU IntelSphere · gemini-3.8-flash", "https://gen.ai.kku.ac.th/api/v1", "gemini-3.8-flash", "SCP_AI_KEY_KKU", "public", "analysis", "ส่งต่อไปบริการภายนอกมหาวิทยาลัย (Google) ใช้กับข้อมูลเผยแพร่เท่านั้น", 6, 350000, kkuKey},
 			{ai.KindOpenAI, "KKU IntelSphere · medgemma1.5-4b", "https://gen.ai.kku.ac.th/api/v1", "medgemma1.5-4b", "SCP_AI_KEY_KKU", "public", "medical", "โมเดลด้านการแพทย์ ปิดไว้จนกว่าทีมแพทย์/เภสัชกรรับรองการใช้งาน", 7, 0, false},
-			{ai.KindCopilot, "GitHub Copilot (รอสิทธิ์ SDK)", "", "", "", "public", "it", "adapter จำลอง: เปิดได้เมื่อโรงพยาบาลมีสิทธิ์ Copilot SDK ที่อนุญาตให้บริการหลายผู้ใช้ (บัญชีส่วนตัวไม่นับ)", 9, 0, false},
+			{ai.KindCopilot, "Microsoft / GitHub Copilot SDK", ai.DefaultCopilotBaseURL, ai.DefaultCopilotModel, "SCP_AI_KEY_COPILOT", "public", "general,it,analysis", "เชื่อมต่อผ่าน Microsoft Copilot SDK / GitHub Models (ตั้งค่า SCP_AI_KEY_COPILOT ใน scptalk.env หรือใช้ copilot-sdk runtime)", 9, 500000, copilotKey},
 		}
 		for _, d := range defaults {
 			if _, err := tx.Exec(ctx, `INSERT INTO ai_providers (id,org_id,kind,name,base_url,model,key_env,max_level,roles,priority,daily_token_limit,enabled,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -158,6 +181,11 @@ func (s *Server) enableAssistant(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(ctx, s.DB, r, in.OrgID, "assistant.enable", in.OrgID, "")
+	if a, err := s.loadAssistant(ctx, s.DB, in.OrgID); err == nil && a != nil {
+		if err := s.ensureAssistantAvatar(ctx, a.UserID); err != nil {
+			s.Log.Error("assistant avatar", "err", err) // the assistant works without a picture
+		}
+	}
 	return s.getAssistantFor(w, r, in.OrgID)
 }
 
@@ -168,7 +196,7 @@ func (s *Server) getAssistantFor(w http.ResponseWriter, r *http.Request, orgID s
 	return s.getAssistant(w, r)
 }
 
-var validModes = map[string]bool{ai.ModeAuto: true, ai.ModeLocalOnly: true, ai.ModeDual: true}
+var validModes = map[string]bool{ai.ModeAuto: true, ai.ModeExternal: true, ai.ModeSearch: true, ai.ModeLocalOnly: true, ai.ModeDual: true}
 
 // updateAssistant: PUT /api/v1/assistant/settings (admins).
 func (s *Server) updateAssistant(w http.ResponseWriter, r *http.Request) error {
@@ -259,13 +287,17 @@ func (s *Server) openAssistant(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if _, err := s.requireOrg(r, in.OrgID, "member"); err != nil {
+	role, err := s.requireOrg(r, in.OrgID, "member")
+	if err != nil {
 		return err
+	}
+	if !s.assistantAllowed(r.Context(), s.DB, in.OrgID, userID(r), role) {
+		return errf(403, "assistant_pilot", "น้องชมพูอยู่ระหว่างทดลอง กรุณาติดต่อผู้ดูแลเพื่อเข้าร่วม")
 	}
 	ctx, me := r.Context(), userID(r)
 	var cid string
 	var welcome *messageDTO
-	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
+	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		a, err := s.loadAssistant(ctx, tx, in.OrgID)
 		if err != nil {
 			return err
@@ -323,6 +355,9 @@ func (s *Server) setAssistantMode(w http.ResponseWriter, r *http.Request) error 
 	role, err := s.requireOrg(r, in.OrgID, "member")
 	if err != nil {
 		return err
+	}
+	if !s.assistantAllowed(r.Context(), s.DB, in.OrgID, userID(r), role) {
+		return errf(403, "assistant_pilot", "บัญชีนี้ยังไม่ได้รับสิทธิ์ทดลอง")
 	}
 	ctx := r.Context()
 	a, err := s.loadAssistant(ctx, s.DB, in.OrgID)
@@ -385,7 +420,7 @@ func (s *Server) providerRows(ctx context.Context, orgID string) ([]providerDTO,
 			return nil, err
 		}
 		p.KeySet = p.KeyEnv != "" && os.Getenv(p.KeyEnv) != ""
-		p.Local = ai.ProviderConfig{Kind: p.Kind, BaseURL: p.BaseURL}.Local()
+		p.Local = ai.ProviderConfig{Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model}.Local()
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -399,7 +434,7 @@ func providerConfigs(rows []providerDTO) []ai.ProviderConfig {
 			Priority: p.Priority, Enabled: p.Enabled, Remaining: -1}
 		if p.KeyEnv != "" {
 			c.Key = os.Getenv(p.KeyEnv)
-			if c.Key == "" && p.Kind == ai.KindOpenAI {
+			if c.Key == "" && (p.Kind == ai.KindOpenAI || (p.Kind == ai.KindCopilot && p.BaseURL != "copilot-sdk" && !strings.HasPrefix(p.BaseURL, "cli://") && !c.Local())) {
 				c.Enabled = false // no key on this server
 			}
 		}
@@ -434,7 +469,7 @@ func (s *Server) listProviders(w http.ResponseWriter, r *http.Request) error {
 
 var (
 	keyEnvRe   = regexp.MustCompile(`^SCP_AI_KEY_[A-Z0-9_]{1,40}$`) // never another server secret
-	validKinds = map[string]bool{ai.KindOllama: true, ai.KindOpenAI: true, ai.KindCopilot: true}
+	validKinds = map[string]bool{ai.KindOllama: true, ai.KindOpenAI: true, ai.KindCopilot: true, ai.KindRouter: true}
 	validRoles = map[string]bool{"general": true, "it": true, "analysis": true, "medical": true}
 )
 
@@ -462,13 +497,41 @@ func (in *providerInput) check() error {
 		return badRequest("ตั้งชื่อผู้ให้บริการ")
 	}
 	in.BaseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
-	if in.Kind != ai.KindCopilot {
+	if in.Kind == ai.KindCopilot {
+		if in.BaseURL == "" {
+			in.BaseURL = ai.DefaultCopilotBaseURL
+		}
+		if strings.TrimSpace(in.Model) == "" {
+			in.Model = ai.DefaultCopilotModel
+		}
+		if in.BaseURL != "copilot-sdk" && !strings.HasPrefix(in.BaseURL, "cli://") &&
+			!(strings.HasPrefix(in.BaseURL, "https://") || strings.HasPrefix(in.BaseURL, "http://127.0.0.1") || strings.HasPrefix(in.BaseURL, "http://localhost")) {
+			return badRequest("ที่อยู่ Copilot ต้องเป็น https://, http://127.0.0.1 หรือ copilot-sdk")
+		}
+		if in.KeyEnv == "" && strings.HasPrefix(in.BaseURL, "https://") {
+			in.KeyEnv = "SCP_AI_KEY_COPILOT"
+		}
+		if in.Enabled {
+			hasKey := in.KeyEnv != "" && os.Getenv(in.KeyEnv) != ""
+			isLocalSDK := in.BaseURL == "copilot-sdk" || strings.HasPrefix(in.BaseURL, "cli://") || strings.HasPrefix(in.BaseURL, "http://127.0.0.1") || strings.HasPrefix(in.BaseURL, "http://localhost")
+			if !hasKey && !(isLocalSDK && os.Getenv("SCP_AI_KEY_COPILOT") != "") {
+				return badRequest("Copilot ยังเปิดไม่ได้: ต้องตั้งค่ากุญแจ SCP_AI_KEY_COPILOT ในเซิร์ฟเวอร์ก่อน")
+			}
+		}
+	} else {
 		if in.BaseURL == "" || !(strings.HasPrefix(in.BaseURL, "https://") || strings.HasPrefix(in.BaseURL, "http://127.0.0.1") || strings.HasPrefix(in.BaseURL, "http://localhost")) {
 			return badRequest("ที่อยู่ต้องเป็น https:// หรือบริการในเครื่องนี้ (http://127.0.0.1)")
 		}
 		if strings.TrimSpace(in.Model) == "" {
 			return badRequest("ระบุชื่อโมเดล")
 		}
+	}
+	if in.Kind == ai.KindRouter {
+		in.Model = strings.ToLower(strings.TrimSpace(in.Model))
+		if in.Model != ai.RouteLocal && in.Model != ai.RouteExternal {
+			return badRequest("โหมดของ router ต้องเป็น local (ในเครื่อง) หรือ external (KKU Cloud และค้นหาเว็บ)")
+		}
+		in.KeyEnv = "" // the router keeps its own KKU key
 	}
 	if in.KeyEnv != "" && !keyEnvRe.MatchString(in.KeyEnv) {
 		return badRequest("ชื่อตัวแปรกุญแจต้องขึ้นต้นด้วย SCP_AI_KEY_ (กุญแจเก็บในไฟล์ตั้งค่าของเซิร์ฟเวอร์ ไม่เก็บในฐานข้อมูล)")
@@ -491,9 +554,6 @@ func (in *providerInput) check() error {
 	in.Roles = strings.Join(roles, ",")
 	if in.DailyTokenLimit < 0 {
 		in.DailyTokenLimit = 0
-	}
-	if in.Kind == ai.KindCopilot && in.Enabled {
-		return badRequest("Copilot ยังเปิดไม่ได้: ต้องมีสิทธิ์ Copilot SDK สำหรับองค์กรก่อน")
 	}
 	in.Note = clip(strings.TrimSpace(in.Note), 300)
 	return nil
@@ -593,7 +653,7 @@ func (s *Server) testProvider(w http.ResponseWriter, r *http.Request) error {
 		if err := ai.Check(r.Context(), c); err != nil {
 			msg := err.Error()
 			if err == ai.ErrNotLicensed {
-				msg = "ยังไม่มีสิทธิ์ใช้งาน (adapter จำลอง)"
+				msg = "ยังไม่ได้ตั้งค่ากุญแจ SCP_AI_KEY_COPILOT ใน scptalk.env หรือยังไม่ได้เชื่อม Copilot SDK runtime"
 			}
 			writeJSON(w, 200, map[string]any{"ok": false, "message": clip(msg, 200)})
 			return nil

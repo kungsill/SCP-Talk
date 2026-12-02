@@ -20,7 +20,7 @@ export class FileStore {
 function identity(value) {
   const id = String(value ?? '').trim();
   // รหัสนี้ต้องมาจาก session/เจ้าของรายการที่ backend ตรวจแล้ว ไม่ใช่ input สาธารณะ
-  if (!/^[A-Za-z0-9@._:-]{1,160}$/.test(id)) throw new Error('รหัสบัญชีไม่ถูกต้อง');
+  if (!/^[A-Za-z0-9@._:-]{1,160}$/.test(id) || ['__proto__', 'constructor', 'prototype'].includes(id)) throw new Error('รหัสบัญชีไม่ถูกต้อง');
   return id;
 }
 
@@ -51,6 +51,7 @@ export class NotifyService {
     const id = identity(userId);
     if (!/^[A-Za-z0-9._:-]{1,80}$/.test(recordId) || !/^[A-Za-z0-9._-]{1,40}$/.test(type)) throw new Error('รหัสเหตุการณ์ไม่ถูกต้อง');
     const eventId = `${type}:${recordId}:${id}`; // คนละผู้รับต้องมี event ID แยกกัน
+    if (eventId.length > 190) throw new Error('eventId ยาวเกิน 190 ตัวอักษร ใช้รหัสรายการที่สั้นลง');
     const input = { userId: id, payload: { eventId, title: subject, body: buildMessage({ name, subject, date, detail }), url } };
     const existing = this.store.value.jobs[eventId];
     if (existing) {

@@ -209,8 +209,49 @@ func (s *Server) attendanceLog(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"date": date, "records": out})
+	failures, err := s.scanFailuresOn(r.Context(), orgID, date)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"date": date, "records": out, "failures": failures})
 	return nil
+}
+
+// scanFailureEntry is a face scan that clocked nothing, in HRD's daily log.
+type scanFailureEntry struct {
+	UserID      string `json:"userId"`
+	DisplayName string `json:"displayName"`
+	Department  string `json:"department"`
+	Kind        string `json:"kind"`
+	At          int64  `json:"at"`
+	Reason      string `json:"reason"`
+	Score       *int   `json:"score"`
+}
+
+func (s *Server) scanFailuresOn(ctx context.Context, orgID, date string) ([]scanFailureEntry, error) {
+	rows, err := s.DB.Query(ctx, `SELECT f.user_id, u.display_name, COALESCE(d.name, ''), f.kind, f.at, f.reason, f.score
+		FROM attendance_scan_failures f JOIN users u ON u.id = f.user_id
+		LEFT JOIN org_members m ON m.org_id = f.org_id AND m.user_id = f.user_id
+		LEFT JOIN departments d ON d.id = m.department_id
+		WHERE f.org_id = ? AND f.work_date = ? ORDER BY f.at`, orgID, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []scanFailureEntry{}
+	for rows.Next() {
+		var e scanFailureEntry
+		var score sql.NullInt64
+		if err := rows.Scan(&e.UserID, &e.DisplayName, &e.Department, &e.Kind, &e.At, &e.Reason, &score); err != nil {
+			return nil, err
+		}
+		if score.Valid {
+			v := int(score.Int64)
+			e.Score = &v
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 var attendancePhotoPurgedAt atomic.Int64

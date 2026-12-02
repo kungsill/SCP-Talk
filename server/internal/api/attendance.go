@@ -52,6 +52,63 @@ type attendanceSettings struct {
 	// Explicit exceptions to area/network restrictions. Omitted on save keeps
 	// the list unchanged for older clients; an empty list revokes everyone.
 	OutsideUserIDs []string `json:"outsideUserIds"`
+	// Per-user access control for clocking in/out via SCP Talk:
+	// "all" (everyone) or "selected" (only members listed in ClockUserIDs).
+	ClockAccessMode string   `json:"clockAccessMode"`
+	ClockUserIDs    []string `json:"clockUserIds"`
+	// EarlyOutLock keeps clocking out closed until WorkEnd once someone has
+	// clocked in (workdays only). Left out of a save (nil), it stays as it is.
+	EarlyOutLock *bool `json:"earlyOutLock"`
+}
+
+// outOpensAt says when clocking out opens today: WorkEnd on a workday that is
+// not a holiday, while the lock is on and that time has not come yet. The
+// second result is false when clocking out is open now.
+func (st *attendanceSettings) outOpensAt(t time.Time) (string, bool) {
+	if st.EarlyOutLock != nil && !*st.EarlyOutLock {
+		return "", false
+	}
+	t = t.In(bangkok)
+	start, ok1 := parseHM(st.WorkStart)
+	end, ok2 := parseHM(st.WorkEnd)
+	if !ok1 || !ok2 || end <= start || t.Hour()*60+t.Minute() >= end {
+		return "", false
+	}
+	wd := int(t.Weekday())
+	if wd == 0 {
+		wd = 7
+	}
+	workday := false
+	for _, d := range st.Workdays {
+		workday = workday || d == wd
+	}
+	date := t.Format("2006-01-02")
+	for _, h := range st.Holidays {
+		if h.Date == date {
+			return "", false
+		}
+	}
+	if !workday {
+		return "", false
+	}
+	return st.WorkEnd, true
+}
+
+// errTooEarlyOut is returned while clocking out is still closed.
+func errTooEarlyOut(at string) error {
+	return errf(409, "too_early_out", "ยังไม่ถึงเวลาออกงาน สแกนออกได้ตั้งแต่ "+at+" น. ถ้าต้องออกก่อน (ลา/ป่วย/ราชการ) กรุณายื่นคำขอแก้เวลาหรือติดต่อ HRD")
+}
+
+func (st *attendanceSettings) canClock(uid string) bool {
+	if st.ClockAccessMode != "selected" {
+		return true
+	}
+	for _, id := range st.ClockUserIDs {
+		if id == uid {
+			return true
+		}
+	}
+	return false
 }
 
 type holiday struct {
@@ -96,13 +153,25 @@ func (st *attendanceSettings) polygon() []geo.Point {
 }
 
 func (s *Server) loadAttendanceSettings(ctx context.Context, q db.Querier, orgID string) (*attendanceSettings, error) {
-	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20, FaceThreshold: 80, OutsideUserIDs: []string{}}
-	var days, nets, poly, outsideIDs string
+	st := &attendanceSettings{WorkStart: "08:00", WorkEnd: "17:00", GraceMinutes: 5, Workdays: []int{1, 2, 3, 4, 5}, AllowedNetworks: []string{}, AreaMode: "none", AreaPolygon: [][2]float64{}, AreaMarginM: 20, FaceThreshold: 80, OutsideUserIDs: []string{}, ClockAccessMode: "all", ClockUserIDs: []string{}}
+	lock := true
+	st.EarlyOutLock = &lock
+	var days, nets, poly, outsideIDs, clockMode, clockIDs string
 	var lat, lng sql.NullFloat64
-	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids FROM attendance_settings WHERE org_id = ?`, orgID).
-		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM, &st.PhotoRequired, &st.FaceRequired, &st.FaceThreshold, &outsideIDs)
+	err := q.QueryRow(ctx, `SELECT work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids, clock_access_mode, clock_user_ids, early_out_lock FROM attendance_settings WHERE org_id = ?`, orgID).
+		Scan(&st.WorkStart, &st.WorkEnd, &st.GraceMinutes, &days, &nets, &lat, &lng, &st.OfficeRadiusM, &st.AreaMode, &poly, &st.AreaMarginM, &st.PhotoRequired, &st.FaceRequired, &st.FaceThreshold, &outsideIDs, &clockMode, &clockIDs, st.EarlyOutLock)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
+	}
+	if clockMode == "selected" {
+		st.ClockAccessMode = "selected"
+	} else {
+		st.ClockAccessMode = "all"
+	}
+	if clockIDs != "" {
+		if err := json.Unmarshal([]byte(clockIDs), &st.ClockUserIDs); err != nil {
+			return nil, err
+		}
 	}
 	if outsideIDs != "" {
 		if err := json.Unmarshal([]byte(outsideIDs), &st.OutsideUserIDs); err != nil {
@@ -250,8 +319,17 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 	}
 	polyJSON, _ := json.Marshal(in.AreaPolygon)
 	ctx := r.Context()
+	var prev *attendanceSettings
+	loadPrev := func() (*attendanceSettings, error) {
+		if prev != nil {
+			return prev, nil
+		}
+		var err error
+		prev, err = s.loadAttendanceSettings(ctx, s.DB, orgID)
+		return prev, err
+	}
 	if in.OutsideUserIDs == nil {
-		previous, err := s.loadAttendanceSettings(ctx, s.DB, orgID)
+		previous, err := loadPrev()
 		if err != nil {
 			return err
 		}
@@ -275,14 +353,61 @@ func (s *Server) putAttendanceSettings(w http.ResponseWriter, r *http.Request) e
 			}
 		}
 	}
+	switch in.ClockAccessMode {
+	case "":
+		previous, err := loadPrev()
+		if err != nil {
+			return err
+		}
+		in.ClockAccessMode = previous.ClockAccessMode
+	case "all", "selected":
+	default:
+		return badRequest("รูปแบบสิทธิ์ลงเวลาไม่ถูกต้อง")
+	}
+	if in.ClockUserIDs == nil {
+		previous, err := loadPrev()
+		if err != nil {
+			return err
+		}
+		in.ClockUserIDs = previous.ClockUserIDs
+	} else {
+		if len(in.ClockUserIDs) > 10000 {
+			return badRequest("รายชื่อผู้มีสิทธิ์ลงเวลามากเกินไป")
+		}
+		seen := map[string]bool{}
+		clean := make([]string, 0, len(in.ClockUserIDs))
+		for _, uid := range in.ClockUserIDs {
+			if seen[uid] {
+				continue
+			}
+			seen[uid] = true
+			role, err := orgRole(ctx, s.DB, orgID, uid)
+			if err != nil {
+				return err
+			}
+			if role == "" {
+				return badRequest("เลือกผู้มีสิทธิ์ลงเวลาจากสมาชิกปัจจุบันในองค์กรเท่านั้น")
+			}
+			clean = append(clean, uid)
+		}
+		in.ClockUserIDs = clean
+	}
+	if in.EarlyOutLock == nil {
+		previous, err := loadPrev()
+		if err != nil {
+			return err
+		}
+		in.EarlyOutLock = previous.EarlyOutLock
+	}
 	outsideJSON, _ := json.Marshal(in.OutsideUserIDs)
-	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	clockUsersJSON, _ := json.Marshal(in.ClockUserIDs)
+	_, err := s.DB.Exec(ctx, `INSERT INTO attendance_settings (org_id, work_start, work_end, grace_minutes, workdays, allowed_networks, office_lat, office_lng, office_radius_m, area_mode, area_polygon, area_margin_m, photo_required, face_required, face_threshold, outside_user_ids, clock_access_mode, clock_user_ids, early_out_lock, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (org_id) DO UPDATE SET work_start = excluded.work_start, work_end = excluded.work_end, grace_minutes = excluded.grace_minutes,
 		workdays = excluded.workdays, allowed_networks = excluded.allowed_networks, office_lat = excluded.office_lat, office_lng = excluded.office_lng,
 		office_radius_m = excluded.office_radius_m, area_mode = excluded.area_mode, area_polygon = excluded.area_polygon, area_margin_m = excluded.area_margin_m,
-		photo_required = excluded.photo_required, face_required = excluded.face_required, face_threshold = excluded.face_threshold, outside_user_ids = excluded.outside_user_ids, updated_at = excluded.updated_at`,
-		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, in.PhotoRequired, in.FaceRequired, in.FaceThreshold, string(outsideJSON), now())
+		photo_required = excluded.photo_required, face_required = excluded.face_required, face_threshold = excluded.face_threshold, outside_user_ids = excluded.outside_user_ids, clock_access_mode = excluded.clock_access_mode, clock_user_ids = excluded.clock_user_ids, early_out_lock = excluded.early_out_lock, updated_at = excluded.updated_at`,
+		orgID, in.WorkStart, in.WorkEnd, in.GraceMinutes, strings.Join(days, ","), strings.Join(nets, ","), in.OfficeLat, in.OfficeLng, in.OfficeRadiusM, in.AreaMode, string(polyJSON), in.AreaMarginM, in.PhotoRequired, in.FaceRequired, in.FaceThreshold, string(outsideJSON), in.ClockAccessMode, string(clockUsersJSON), *in.EarlyOutLock, now())
 	if err != nil {
 		return err
 	}
@@ -324,6 +449,10 @@ type dayStatus struct {
 	Corrected   bool   `json:"corrected"`
 	Leave       string `json:"leave,omitempty"`
 	Holiday     string `json:"holiday,omitempty"` // the holiday's name
+	// The first face scan that day that did not pass, for the clock-in or out
+	// still missing ("scanned at 19:28, did not pass"): kind and time.
+	ScanFailedKind string `json:"scanFailedKind,omitempty"`
+	ScanFailedAt   *int64 `json:"scanFailedAt,omitempty"`
 }
 
 // dayRecords loads first-in and last-out per date for a user and range.
@@ -355,6 +484,26 @@ func (s *Server) dayRecords(ctx context.Context, orgID, uid, from, to string) (m
 			d.Out = &v
 		}
 		d.Corrected = d.Corrected || appr.Valid
+	}
+	return out, rows.Err()
+}
+
+// firstScanFailures maps "date|kind" to the time of that day's first failed
+// face scan of that kind.
+func (s *Server) firstScanFailures(ctx context.Context, orgID, uid, from, to string) (map[string]int64, error) {
+	rows, err := s.DB.Query(ctx, `SELECT work_date, kind, MIN(at) FROM attendance_scan_failures WHERE org_id = ? AND user_id = ? AND work_date >= ? AND work_date <= ? GROUP BY work_date, kind`, orgID, uid, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var date, kind string
+		var at int64
+		if err := rows.Scan(&date, &kind, &at); err != nil {
+			return nil, err
+		}
+		out[date+"|"+kind] = at
 	}
 	return out, rows.Err()
 }
@@ -400,6 +549,10 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 		return nil, err
 	}
 	leaves, err := s.leaveDays(ctx, orgID, uid, from, to)
+	if err != nil {
+		return nil, err
+	}
+	failed, err := s.firstScanFailures(ctx, orgID, uid, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +615,11 @@ func (s *Server) monthStatus(ctx context.Context, orgID, uid string, month time.
 		default:
 			day.Status = "absent"
 		}
+		if at, ok := failed[ds+"|in"]; ok && day.In == nil {
+			day.ScanFailedKind, day.ScanFailedAt = "in", &at
+		} else if at, ok := failed[ds+"|out"]; ok && day.In != nil && day.Out == nil {
+			day.ScanFailedKind, day.ScanFailedAt = "out", &at
+		}
 		out = append(out, day)
 	}
 	return out, nil
@@ -508,6 +666,9 @@ func (s *Server) clockAllowed(r *http.Request, orgID string, in clockInput, st *
 		return "", "", badRequest("kind ต้องเป็น in หรือ out")
 	}
 	ctx, me := r.Context(), userID(r)
+	if !st.canClock(me) {
+		return "", "", errf(403, "clock_not_allowed", "บัญชีของคุณยังไม่ได้เปิดสิทธิ์ลงเวลาเข้า-ออกงานผ่านแอป SCP Talk กรุณาลงเวลาผ่านเครื่องสแกนของโรงพยาบาล หรือติดต่อ HRD")
+	}
 	ip := s.clientIP(r)
 	// Only members explicitly selected by an admin may clock outside the area
 	// or off the work network. They must still supply a reason and proof.
@@ -585,6 +746,9 @@ func (s *Server) clockAllowed(r *http.Request, orgID string, in clockInput, st *
 	}
 	if in.Kind == "out" && hasIn == 0 {
 		return "", "", errf(409, "not_in", "ยังไม่ได้ลงเวลาเข้างานวันนี้")
+	}
+	if at, locked := st.outOpensAt(time.Now()); in.Kind == "out" && locked {
+		return "", "", errTooEarlyOut(at)
 	}
 	return ip, date, nil
 }
@@ -695,6 +859,106 @@ func (s *Server) myAttendance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 200, days)
+	return nil
+}
+
+// adminUserAttendance returns a specific member's monthly day-by-day status and raw clock records for HRD.
+func (s *Server) adminUserAttendance(w http.ResponseWriter, r *http.Request) error {
+	orgID, uid := r.PathValue("id"), r.PathValue("uid")
+	if _, err := s.requireOrg(r, orgID, "admin"); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	month, err := parseMonth(r.URL.Query().Get("month"))
+	if err != nil {
+		return err
+	}
+	st, err := s.loadAttendanceSettings(ctx, s.DB, orgID)
+	if err != nil {
+		return err
+	}
+	days, err := s.monthStatus(ctx, orgID, uid, month, st)
+	if err != nil {
+		return err
+	}
+	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, bangkok).Format("2006-01-02")
+	last := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, bangkok).AddDate(0, 1, -1).Format("2006-01-02")
+	rows, err := s.DB.Query(ctx, `SELECT a.id, a.user_id, u.display_name, COALESCE(d.name, ''), a.kind, a.at, a.source, a.lat, a.lng, a.note,
+			CASE WHEN a.photo_file_id IS NULL THEN 'none' WHEN f.deleted_at IS NULL THEN 'ok' ELSE 'expired' END,
+			a.photo_skip_reason, CASE WHEN a.approval_id IS NULL THEN 0 ELSE 1 END, a.face_status, a.face_score, a.face_note, a.backoffice_status, a.backoffice_error, a.outside_type, a.outside_reason, a.outside_distance_m
+		FROM attendance_records a JOIN users u ON u.id = a.user_id
+		LEFT JOIN files f ON f.id = a.photo_file_id
+		LEFT JOIN org_members m ON m.org_id = a.org_id AND m.user_id = a.user_id
+		LEFT JOIN departments d ON d.id = m.department_id
+		WHERE a.org_id = ? AND a.user_id = ? AND a.work_date >= ? AND a.work_date <= ? ORDER BY a.at DESC`, orgID, uid, first, last)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	records := []attendanceLogEntry{}
+	for rows.Next() {
+		var e attendanceLogEntry
+		var lat, lng sql.NullFloat64
+		var corrected int
+		var score, dist sql.NullInt64
+		if err := rows.Scan(&e.ID, &e.UserID, &e.DisplayName, &e.Department, &e.Kind, &e.At, &e.Source, &lat, &lng, &e.Note, &e.Photo, &e.PhotoSkipReason, &corrected, &e.FaceStatus, &score, &e.FaceNote, &e.Backoffice, &e.BackofficeError, &e.OutsideType, &e.OutsideReason, &dist); err != nil {
+			return err
+		}
+		if score.Valid {
+			v := int(score.Int64)
+			e.FaceScore = &v
+		}
+		if dist.Valid {
+			v := int(dist.Int64)
+			e.OutsideDistance = &v
+		}
+		e.OutsideLabel = outsideTypes[e.OutsideType]
+		if lat.Valid && lng.Valid {
+			e.Lat, e.Lng = &lat.Float64, &lng.Float64
+		}
+		e.Corrected = corrected == 1
+		records = append(records, e)
+	}
+	face, _ := s.faceStatus(ctx, orgID, uid)
+	writeJSON(w, 200, map[string]any{"days": days, "records": records, "face": face})
+	return nil
+}
+
+// adminSetAttendanceRecord lets HRD directly add or adjust a member's clock-in or clock-out time for a date.
+func (s *Server) adminSetAttendanceRecord(w http.ResponseWriter, r *http.Request) error {
+	orgID, uid := r.PathValue("id"), r.PathValue("uid")
+	if _, err := s.requireOrg(r, orgID, "admin"); err != nil {
+		return err
+	}
+	var in struct {
+		Date string `json:"date"` // YYYY-MM-DD
+		Kind string `json:"kind"` // in | out
+		Time string `json:"time"` // HH:MM
+		Note string `json:"note"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Kind != "in" && in.Kind != "out" {
+		return badRequest("kind ต้องเป็น in หรือ out")
+	}
+	at, err := time.ParseInLocation("2006-01-02 15:04", in.Date+" "+in.Time, bangkok)
+	if err != nil {
+		return badRequest("รูปแบบวันที่หรือเวลาไม่ถูกต้อง")
+	}
+	ctx := r.Context()
+	// Replace existing records of the same kind on that date so HRD can adjust cleanly
+	_, _ = s.DB.Exec(ctx, `DELETE FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date = ? AND kind = ?`, orgID, uid, in.Date, in.Kind)
+	note := clip(strings.TrimSpace(in.Note), 200)
+	if note == "" {
+		note = "HRD ปรับเวลาให้"
+	}
+	if _, err := s.DB.Exec(ctx, `INSERT INTO attendance_records (id, org_id, user_id, work_date, kind, at, source, note, backoffice_status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'hrd', ?, ?, ?)`,
+		newID(), orgID, uid, in.Date, in.Kind, at.UnixMilli(), note, s.backofficeStatusFor(""), now()); err != nil {
+		return err
+	}
+	s.audit(ctx, s.DB, r, orgID, "attendance.hrd_set."+in.Kind, uid, in.Date+" "+in.Time+" "+note)
+	writeJSON(w, 200, map[string]any{"ok": true})
 	return nil
 }
 

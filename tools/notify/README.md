@@ -1,5 +1,7 @@
 # เชื่อมเว็บไซต์กับ SCP Notify
 
+**ชุดสอนติดตั้งพร้อมโค้ดเต็มและเลขบรรทัด:** [เริ่มอ่านทีละแนวทาง](workshop/START-HERE.md) · [คู่มือ HTML พร้อมทดลองข้อความหลายบรรทัด](../../docs/manual/scp-notify-workshop.html) · [PDF](../../docs/manual/สอนติดตั้ง%20SCP%20Notify%20พร้อมโค้ดและคำอธิบาย.pdf) · [ชุดไฟล์ ZIP](../../docs/manual/SCP-Notify-Workshop.zip) มีตัวอย่างหน้า Google เชื่อมบัญชีด้วยตนเอง, คิว Apps Script/Node/PHP/IPD และ sender ภายนอกพร้อมข้อจำกัด ไม่เปลี่ยนระบบจริงให้อัตโนมัติ
+
 ชุดฝึกติดตั้งทีละวิธีพร้อมโค้ดและคำอธิบายรายบรรทัด (Google Forms สองแบบ, PHP, Node.js, ห้องบอต, LINE/Telegram/MOPH, ข้อความหลายบรรทัด): โฟลเดอร์ [workshop/](workshop/) · [คู่มือ HTML](../../docs/manual/notify-workshop.html) · [PDF 10 หน้า](../../docs/manual/คู่มือชุดฝึกติดตั้ง%20SCP%20Notify.pdf) สร้างด้วย `node tools/notify/build-manual.mjs --workshop` ทดสอบด้วย `node --test tools/notify/workshop/workshop.test.mjs`
 
 IPD (Next.js/Node.js): [MOPH Alert และ LINE OA แบบรหัสผูกบัญชี 6 หลัก พร้อมแนวทางเพิ่ม SCP](ipd-notify-connection.md) · [คู่มือเสริม PDF](../../docs/manual/คู่มือเสริม%20IPD%20Notify%20สำหรับแอดมิน.pdf) สร้าง PDF ด้วย `node tools/notify/build-manual.mjs --ipd`

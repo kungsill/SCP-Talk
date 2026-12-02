@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,15 +31,22 @@ import (
 // one picture per step. The local face service (tools/face_service) measures
 // each picture; this file decides:
 //
-//   - exactly one face, sharp and bright enough, no face covering (masks must
-//     come off), looking straight at the camera in the front picture
+//   - exactly one face, no face covering (masks must come off), looking
+//     straight at the camera in the front picture
 //   - each step picture shows its step and the same person as the front one
 //   - the front picture matches the registered face at HRD's threshold
 //
-// A failed scan records nothing. After three failures the person may send the
-// scan to HRD instead; so do people not yet approved, and every scan while the
-// face service is down. HRD sees those records in the daily log and marks
-// them correct or rejected (rejected ones do not count).
+// Light and sharpness only explain a refusal ("the picture is dark"), they do
+// not cause one: matching holds up in evening light (88-98% on pictures at an
+// eighth of normal light), the old brightness gate refused those scans.
+// Registration still needs a bright, sharp picture.
+//
+// A failed scan clocks nothing but is written down (attendance_scan_failures),
+// and so is a scan given up or left to time out: the person sees "the scan at
+// 19:28 did not pass" in their history and HRD sees why. After three in a day
+// the person may send the scan to HRD instead; so do people not yet approved,
+// and every scan while the face service is down. HRD sees those records in
+// the daily log and marks them correct or rejected (rejected ones do not count).
 
 const (
 	faceMaskLimit    = 30.0 // CIELAB distance forehead ↔ chin; masks measure ~45, bare faces < 15
@@ -47,8 +55,8 @@ const (
 	faceBlinkClosed  = 0.5
 	faceEyesOpen     = 0.4
 	faceSmile        = 0.5
-	faceMinLight     = 40.0
-	faceMinSharp     = 12.0
+	faceMinLight     = 40.0 // registration needs at least this; below it a clock scan's refusal says "dark"
+	faceMinSharp     = 12.0 // the same for blur
 	faceSameScan     = 0.30 // cosine between pictures of one scan
 	faceChallengeTTL = 2 * time.Minute
 	faceMaxAttempts  = 3
@@ -58,7 +66,7 @@ const (
 
 var faceSteps = []string{"turn_left", "turn_right", "blink", "smile"}
 
-var faceStepLabel = map[string]string{"turn_left": "หันซ้าย", "turn_right": "หันขวา", "blink": "กะพริบตา", "smile": "ยิ้ม"}
+var faceStepLabel = map[string]string{"turn_left": "หันซ้าย", "turn_right": "หันขวา", "blink": "หลับตา", "smile": "ยิ้ม"}
 
 type faceMeasure struct {
 	Error      string    `json:"error"`
@@ -71,6 +79,26 @@ type faceMeasure struct {
 	Embedding  []float64 `json:"embedding"`
 	Brightness float64   `json:"brightness"`
 	Sharpness  float64   `json:"sharpness"`
+	// Measured on the face alone (newer face service): a lit face in front of
+	// a dark room is bright enough even when the whole picture is not.
+	FaceBrightness *float64 `json:"face_brightness"`
+	FaceSharpness  *float64 `json:"face_sharpness"`
+}
+
+// light is how bright the face is (the whole picture with an older face service).
+func (m *faceMeasure) light() float64 {
+	if m.FaceBrightness != nil {
+		return *m.FaceBrightness
+	}
+	return m.Brightness
+}
+
+// sharp is the better of the whole picture's and the face's sharpness.
+func (m *faceMeasure) sharp() float64 {
+	if m.FaceSharpness != nil {
+		return math.Max(m.Sharpness, *m.FaceSharpness)
+	}
+	return m.Sharpness
 }
 
 var errFaceDown = errors.New("face service unavailable")
@@ -134,8 +162,8 @@ func facePercent(cos float64) int {
 	}
 }
 
-// faceProblem explains why a picture cannot be used at all, or "".
-func faceProblem(m *faceMeasure) string {
+// faceUnreadable explains why the face in a picture cannot be measured, or "".
+func faceUnreadable(m *faceMeasure) string {
 	switch {
 	case m.Error != "":
 		return "อ่านรูปไม่ได้ กรุณาลองใหม่"
@@ -145,17 +173,42 @@ func faceProblem(m *faceMeasure) string {
 		return "พบหลายใบหน้า ให้มีเพียงคุณคนเดียวในกล้อง"
 	case !m.Landmarks:
 		return "มองเห็นใบหน้าไม่ชัด กรุณาลองใหม่"
-	case m.Brightness < faceMinLight:
+	}
+	return ""
+}
+
+// faceProblem is faceUnreadable plus light and sharpness: what a registration
+// picture must pass (it is matched against for months).
+func faceProblem(m *faceMeasure) string {
+	if p := faceUnreadable(m); p != "" {
+		return p
+	}
+	switch {
+	case m.light() < faceMinLight:
 		return "ภาพมืดเกินไป ไปที่ที่มีแสงสว่างกว่านี้"
-	case m.Sharpness < faceMinSharp:
+	case m.sharp() < faceMinSharp:
 		return "ภาพเบลอ ถือกล้องให้นิ่ง"
 	}
 	return ""
 }
 
-// frontProblem checks the picture that is matched and kept.
+// qualityHint adds what likely went wrong to a clock scan's refusal.
+func qualityHint(m *faceMeasure) string {
+	switch {
+	case m == nil:
+		return ""
+	case m.light() < faceMinLight:
+		return " (ภาพมืด ไปที่ที่สว่างกว่านี้ หรือกดเปิดไฟหน้าจอ)"
+	case m.sharp() < faceMinSharp:
+		return " (ภาพเบลอ ถือมือถือให้นิ่ง)"
+	}
+	return ""
+}
+
+// frontProblem checks the picture that is matched and kept at clock-in/out
+// (light and sharpness do not refuse it, see qualityHint).
 func frontProblem(m *faceMeasure) string {
-	if p := faceProblem(m); p != "" {
+	if p := faceUnreadable(m); p != "" {
 		return p
 	}
 	switch {
@@ -183,7 +236,7 @@ func stepShown(step string, m *faceMeasure) bool {
 	return false
 }
 
-// ---------- challenges and attempts (memory; one server process) ----------
+// ---------- challenges (memory; one server process) and failed scans ----------
 
 type faceChallenge struct {
 	org, user, kind string
@@ -194,8 +247,61 @@ type faceChallenge struct {
 var faceState = struct {
 	sync.Mutex
 	challenges map[string]*faceChallenge
-	attempts   map[string]int // org|user|date|kind → failed scans today
-}{challenges: map[string]*faceChallenge{}, attempts: map[string]int{}}
+}{challenges: map[string]*faceChallenge{}}
+
+// scanFailure is one face scan that clocked nothing, and why.
+type scanFailure struct {
+	org, user, kind, reason, ip string
+	score                       any       // int or nil
+	at                          time.Time // when the scan started; zero: now
+}
+
+// recordScanFailures writes failed scans down for the person and HRD.
+func (s *Server) recordScanFailures(ctx context.Context, fs ...scanFailure) {
+	for _, f := range fs {
+		reason := clip(f.reason, 300)
+		at := f.at
+		if at.IsZero() {
+			at = time.Now()
+		}
+		if _, err := s.DB.Exec(ctx, `INSERT INTO attendance_scan_failures (id, org_id, user_id, work_date, kind, at, reason, score, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID(), f.org, f.user, workDate(at), f.kind, at.UnixMilli(), reason, f.score, f.ip); err != nil {
+			s.Log.Warn("face scan failure not recorded", "err", err)
+		}
+		s.Log.Info("face scan failed", "org", f.org, "user", f.user, "kind", f.kind, "reason", reason)
+	}
+}
+
+// scanAttempts counts today's failed scans of one kind (in or out).
+func (s *Server) scanAttempts(ctx context.Context, org, user, kind string) (int, error) {
+	var n int
+	err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM attendance_scan_failures WHERE org_id = ? AND user_id = ? AND work_date = ? AND kind = ?`,
+		org, user, workDate(time.Now()), kind).Scan(&n)
+	return n, err
+}
+
+const (
+	scanGivenUp  = "สแกนไม่เสร็จ (ปิดหน้าสแกนหรือหมดเวลา)"
+	scanTimedOut = "หมดเวลาสแกน (เกิน 2 นาที)"
+)
+
+// sweepChallenges takes out challenges that will never be answered: expired
+// ones and, when a person starts a new scan, their earlier unfinished scan
+// of the same kind. Each counts as a failed scan, on the day and at the time
+// it was started (a scan left at 20:04 is not counted the next morning).
+func sweepChallenges(org, user, kind string) []scanFailure {
+	var out []scanFailure
+	faceState.Lock()
+	defer faceState.Unlock()
+	for k, c := range faceState.challenges {
+		mine := c.org == org && c.user == user && c.kind == kind
+		if mine || time.Now().After(c.expires) {
+			delete(faceState.challenges, k)
+			out = append(out, scanFailure{org: c.org, user: c.user, kind: c.kind, reason: scanGivenUp, at: c.expires.Add(-faceChallengeTTL)})
+		}
+	}
+	return out
+}
 
 func randomSteps() []string {
 	pick := func(n int) int {
@@ -208,10 +314,6 @@ func randomSteps() []string {
 		b++
 	}
 	return []string{faceSteps[a], faceSteps[b]}
-}
-
-func attemptKey(org, user, kind string) string {
-	return org + "|" + user + "|" + workDate(time.Now()) + "|" + kind
 }
 
 func (s *Server) faceChallenge(w http.ResponseWriter, r *http.Request) error {
@@ -232,30 +334,74 @@ func (s *Server) faceChallenge(w http.ResponseWriter, r *http.Request) error {
 	if !s.limiter.allow("face-challenge:"+me, 30) {
 		return errf(429, "rate_limited", "ขอสแกนบ่อยเกินไป")
 	}
+	// Do not ask for a face scan that the clock-out would refuse anyway.
+	if in.Kind == "out" {
+		st, err := s.loadAttendanceSettings(r.Context(), s.DB, orgID)
+		if err != nil {
+			return err
+		}
+		if at, locked := st.outOpensAt(time.Now()); locked {
+			return errTooEarlyOut(at)
+		}
+	}
+	s.recordScanFailures(r.Context(), sweepChallenges(orgID, me, in.Kind)...)
+	attempts, err := s.scanAttempts(r.Context(), orgID, me, in.Kind)
+	if err != nil {
+		return err
+	}
 	id := newID()
 	c := &faceChallenge{org: orgID, user: me, kind: in.Kind, steps: randomSteps(), expires: time.Now().Add(faceChallengeTTL)}
 	faceState.Lock()
-	for k, v := range faceState.challenges {
-		if time.Now().After(v.expires) {
-			delete(faceState.challenges, k)
-		}
-	}
 	faceState.challenges[id] = c
-	attempts := faceState.attempts[attemptKey(orgID, me, in.Kind)]
 	faceState.Unlock()
 	writeJSON(w, 201, map[string]any{"id": id, "steps": c.steps, "expiresAt": c.expires.UnixMilli(), "attempts": attempts, "maxAttempts": faceMaxAttempts, "ready": s.faceReady()})
 	return nil
 }
 
-func takeChallenge(id, org, user string) *faceChallenge {
+// takeChallenge removes a challenge for its answer. It returns nil when the
+// challenge is unknown or someone else's, and the challenge with expired set
+// when its time ran out.
+func takeChallenge(id, org, user string) (c *faceChallenge, expired bool) {
 	faceState.Lock()
 	defer faceState.Unlock()
-	c := faceState.challenges[id]
-	delete(faceState.challenges, id)
-	if c == nil || c.org != org || c.user != user || time.Now().After(c.expires) {
-		return nil
+	c = faceState.challenges[id]
+	if c == nil || c.org != org || c.user != user {
+		return nil, false
 	}
-	return c
+	delete(faceState.challenges, id)
+	return c, time.Now().After(c.expires)
+}
+
+// abandonFaceScan is the browser saying the person closed the scan or it timed
+// out before the pictures were taken, and what the screen last asked for. It
+// counts as a failed scan.
+func (s *Server) abandonFaceScan(w http.ResponseWriter, r *http.Request) error {
+	orgID := r.PathValue("id")
+	if _, err := s.requireOrg(r, orgID, "member"); err != nil {
+		return err
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	me := userID(r)
+	c, _ := takeChallenge(r.PathValue("cid"), orgID, me)
+	if c == nil {
+		return errNotFound
+	}
+	reason := scanGivenUp
+	if v := strings.TrimSpace(in.Reason); v != "" {
+		reason += ": " + clip(v, 120)
+	}
+	s.recordScanFailures(r.Context(), scanFailure{org: orgID, user: me, kind: c.kind, reason: reason, ip: s.clientIP(r), at: c.expires.Add(-faceChallengeTTL)})
+	attempts, err := s.scanAttempts(r.Context(), orgID, me, c.kind)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"attempts": attempts, "maxAttempts": faceMaxAttempts})
+	return nil
 }
 
 // ---------- pictures from multipart requests ----------
@@ -409,7 +555,11 @@ func (s *Server) enrollFace(w http.ResponseWriter, r *http.Request) error {
 		frames[i], measures[i] = data, m
 	}
 	fail := func(msg string) error { return errf(422, "face_failed", msg) }
-	if p := frontProblem(measures[0]); p != "" {
+	p := faceProblem(measures[0])
+	if p == "" {
+		p = frontProblem(measures[0])
+	}
+	if p != "" {
 		return fail("รูปหน้าตรง: " + p)
 	}
 	for i, step := range []string{"turn_left", "turn_right"} {
@@ -606,6 +756,19 @@ func (s *Server) faceUserPhoto(w http.ResponseWriter, r *http.Request) error {
 	return s.serveJPEG(w, r, photo.String)
 }
 
+// adminDeleteUserFace lets HRD reset/remove a member's face enrollment so they can re-register.
+func (s *Server) adminDeleteUserFace(w http.ResponseWriter, r *http.Request) error {
+	orgID, uid := r.PathValue("id"), r.PathValue("uid")
+	if _, err := s.requireOrg(r, orgID, "admin"); err != nil {
+		return err
+	}
+	if err := s.deleteEnrollments(r.Context(), `org_id = ? AND user_id = ?`, orgID, uid); err != nil {
+		return err
+	}
+	s.audit(r.Context(), s.DB, r, orgID, "face.admin_reset", uid, "")
+	return s.listFaceEnrollments(w, r)
+}
+
 func (s *Server) decideFaceEnrollment(w http.ResponseWriter, r *http.Request) error {
 	orgID, eid := r.PathValue("id"), r.PathValue("eid")
 	if _, err := s.requireOrg(r, orgID, "admin"); err != nil {
@@ -695,8 +858,11 @@ func (s *Server) faceClock(w http.ResponseWriter, r *http.Request) error {
 	if err := parseFrames(w, r); err != nil {
 		return err
 	}
-	c := takeChallenge(r.FormValue("challengeId"), orgID, me)
-	if c == nil {
+	c, expired := takeChallenge(r.FormValue("challengeId"), orgID, me)
+	if c == nil || expired {
+		if c != nil {
+			s.recordScanFailures(ctx, scanFailure{org: orgID, user: me, kind: c.kind, reason: scanTimedOut, ip: s.clientIP(r), at: c.expires.Add(-faceChallengeTTL)})
+		}
 		return errf(400, "challenge_expired", "หมดเวลาสแกน กรุณาเริ่มใหม่")
 	}
 	in := clockInput{Kind: c.kind, Note: r.FormValue("note"), OutsideType: r.FormValue("outsideType"), OutsideReason: r.FormValue("outsideReason")}
@@ -714,6 +880,12 @@ func (s *Server) faceClock(w http.ResponseWriter, r *http.Request) error {
 	rec := clockRecord{faceStatus: "pass"}
 	ip, date, err := s.clockAllowed(r, orgID, in, st, &rec)
 	if err != nil {
+		// Outside the area, too early…: the person did scan, so HRD sees why
+		// nothing was recorded. (Asking for the reason first is not a failure.)
+		var ae *apiError
+		if errors.As(err, &ae) && ae.Code != "outside_reason_required" {
+			s.recordScanFailures(ctx, scanFailure{org: orgID, user: me, kind: c.kind, reason: "ลงเวลาไม่ได้: " + ae.Message, ip: s.clientIP(r)})
+		}
 		return err
 	}
 	front, err := readFrame(r, "front")
@@ -727,24 +899,22 @@ func (s *Server) faceClock(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
-	key := attemptKey(orgID, me, c.kind)
-	faceState.Lock()
-	tries := faceState.attempts[key]
-	faceState.Unlock()
+	tries, err := s.scanAttempts(ctx, orgID, me, c.kind)
+	if err != nil {
+		return err
+	}
 	sendToHRD := r.FormValue("review") == "1" && tries >= faceMaxAttempts
-	// fail either refuses the scan (and counts it) or, once the person has
-	// tried enough and asked, records it for HRD with the reason.
-	fail := func(msg string) error {
+	// fail either refuses the scan (written down, and counted) or, once the
+	// person has tried enough and asked, records it for HRD with the reason.
+	fail := func(msg string, m *faceMeasure) error {
+		msg += qualityHint(m)
 		if sendToHRD {
 			rec.faceStatus, rec.faceNote = "review", msg
 			return nil
 		}
-		faceState.Lock()
-		faceState.attempts[key]++
-		n := faceState.attempts[key]
-		faceState.Unlock()
-		if n >= faceMaxAttempts {
-			msg += fmt.Sprintf(" (ไม่ผ่าน %d ครั้งแล้ว ส่งให้ HRD ตรวจได้)", n)
+		s.recordScanFailures(ctx, scanFailure{org: orgID, user: me, kind: c.kind, reason: msg, score: rec.faceScore, ip: ip})
+		if n := tries + 1; n >= faceMaxAttempts {
+			msg += fmt.Sprintf(" — ไม่ผ่าน %d ครั้งแล้ว ส่งให้ HRD ตรวจได้", n)
 		}
 		return errf(422, "face_failed", msg)
 	}
@@ -763,11 +933,6 @@ func (s *Server) faceClock(w http.ResponseWriter, r *http.Request) error {
 	if err := s.insertClock(ctx, orgID, me, ip, date, in, rec); err != nil {
 		return err
 	}
-	if rec.faceStatus == "pass" || rec.faceStatus == "review" {
-		faceState.Lock()
-		delete(faceState.attempts, key)
-		faceState.Unlock()
-	}
 	days, err := s.monthStatus(ctx, orgID, me, time.Now().In(bangkok), st)
 	if err != nil {
 		return err
@@ -783,8 +948,8 @@ func (s *Server) faceClock(w http.ResponseWriter, r *http.Request) error {
 }
 
 // checkScan measures the pictures and fills rec (pass or review) or returns
-// the refusal from fail.
-func (s *Server) checkScan(ctx context.Context, orgID, me string, front []byte, steps [][]byte, names []string, st *attendanceSettings, rec *clockRecord, fail func(string) error) error {
+// the refusal from fail (told about the picture, to say if it was dark).
+func (s *Server) checkScan(ctx context.Context, orgID, me string, front []byte, steps [][]byte, names []string, st *attendanceSettings, rec *clockRecord, fail func(string, *faceMeasure) error) error {
 	down := func() error {
 		rec.faceStatus, rec.faceNote = "review", "ระบบสแกนใบหน้าไม่พร้อม"
 		return nil
@@ -794,21 +959,21 @@ func (s *Server) checkScan(ctx context.Context, orgID, me string, front []byte, 
 		return down()
 	}
 	if p := frontProblem(fm); p != "" {
-		return fail(p)
+		return fail(p, fm)
 	}
 	for i, name := range names {
 		m, err := s.measureFace(ctx, steps[i])
 		if err != nil {
 			return down()
 		}
-		if p := faceProblem(m); p != "" {
-			return fail("ท่า" + faceStepLabel[name] + ": " + p)
+		if p := faceUnreadable(m); p != "" {
+			return fail("ท่า"+faceStepLabel[name]+": "+p, m)
 		}
 		if !stepShown(name, m) {
-			return fail("ไม่เห็นท่า" + faceStepLabel[name] + " กรุณาทำตามที่บอกบนจอ")
+			return fail("ไม่เห็นท่า"+faceStepLabel[name]+" กรุณาทำตามที่บอกบนจอ", m)
 		}
 		if cosine(fm.Embedding, m.Embedding) < faceSameScan {
-			return fail("ใบหน้าเปลี่ยนระหว่างสแกน กรุณาเริ่มใหม่")
+			return fail("ใบหน้าเปลี่ยนระหว่างสแกน กรุณาเริ่มใหม่", m)
 		}
 	}
 	enrolled, status, err := s.activeEmbeddings(ctx, orgID, me)
@@ -831,7 +996,7 @@ func (s *Server) checkScan(ctx context.Context, orgID, me string, front []byte, 
 	}
 	rec.faceScore = best
 	if best < st.FaceThreshold {
-		return fail(fmt.Sprintf("ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้ (เหมือน %d%%)", best))
+		return fail(fmt.Sprintf("ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้ (เหมือน %d%%)", best), fm)
 	}
 	return nil
 }
@@ -870,6 +1035,8 @@ func (s *Server) reviewClock(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) purgeFaceData(ctx context.Context) {
 	_ = s.deleteEnrollments(ctx, `NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = face_enrollments.org_id AND m.user_id = face_enrollments.user_id AND m.status = 'active')`)
 	_ = s.deleteEnrollments(ctx, `status = 'declined' AND decided_at < ?`, now()-30*24*time.Hour.Milliseconds())
+	// Failed scans explain a day's record; a year covers any dispute about it.
+	_, _ = s.DB.Exec(ctx, `DELETE FROM attendance_scan_failures WHERE at < ?`, now()-366*24*time.Hour.Milliseconds())
 	rows, err := s.DB.Query(ctx, `SELECT f.id FROM files f WHERE f.name = ? AND f.deleted_at IS NULL AND f.created_at < ?
 		AND NOT EXISTS (SELECT 1 FROM face_enrollments e WHERE e.photo_file_id = f.id) LIMIT 200`, faceEnrollName, now()-24*time.Hour.Milliseconds())
 	if err != nil {

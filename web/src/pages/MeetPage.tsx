@@ -6,13 +6,16 @@ import { DisconnectReason, type RoomOptions, VideoPresets } from 'livekit-client
 import { api, errorMessage, isMeetingHost, type JoinGrant, type Meeting } from '../lib/api';
 import { useSession } from '../lib/session';
 import { Room } from './Room';
+import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
+import { isLineBrowser } from '../lib/inapp';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
-import { availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
+import { askMediaPermission, availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
 
 type Stage = 'prejoin' | 'waiting' | 'connecting' | 'room' | 'left' | 'dropped' | 'removed' | 'ended';
 
-/** Pre-join device check, then the LiveKit room. Microphone and camera start
- * off; the browser asks for permission only when the user turns one on. */
+/** Pre-join device check, then the LiveKit room. The browser asks for
+ * microphone and camera permission when this page opens (once), but both
+ * still start off until the user turns them on. */
 export function MeetPage() {
   const { id = '' } = useParams();
   const { user } = useSession();
@@ -24,8 +27,21 @@ export function MeetPage() {
   const [inputs, setInputs] = useState({ mic: true, camera: true });
   const [saved] = useState(loadSavedDevices);
 
+  const [refused, setRefused] = useState(false);
+  const [permHelp, setPermHelp] = useState(false);
+  // Opened inside LINE: its browser cannot use mic or camera, so show how to move to Chrome / Safari.
+  const [inLine] = useState(() => isLineBrowser(navigator.userAgent));
+  const [lineHelp, setLineHelp] = useState(inLine);
   useEffect(() => {
-    availableInputs().then(setInputs);
+    void availableInputs().then(async (found) => {
+      setInputs(found);
+      // Allow mic and camera now, so turning them on in the meeting needs no prompt.
+      if (isLineBrowser(navigator.userAgent)) return; // asking would only fail there
+      const no = (await askMediaPermission(found)) === 'denied';
+      setRefused(no);
+      setPermHelp(no);
+      setInputs(await availableInputs());
+    });
   }, []);
 
   useEffect(() => {
@@ -187,7 +203,13 @@ export function MeetPage() {
             defaults={{ username: user?.displayName ?? '', audioEnabled: false, videoEnabled: false, ...saved }}
             persistUserChoices={false}
             onSubmit={join}
-            onError={(e) => setError(deviceFailureMessage(e.name, undefined))}
+            onError={(e) => {
+              if (e.name === 'NotAllowedError' && inLine) setLineHelp(true);
+              else if (e.name === 'NotAllowedError') {
+                setRefused(true);
+                setPermHelp(true);
+              } else setError(deviceFailureMessage(e.name, undefined));
+            }}
             joinLabel={stage === 'connecting' ? 'กำลังเข้าร่วม…' : 'เข้าร่วมประชุม'}
             micLabel="ไมโครโฟน"
             camLabel="กล้อง"
@@ -202,7 +224,35 @@ export function MeetPage() {
                   : 'ไม่พบไมโครโฟนในเครื่องนี้ ต่อไมค์หรือหูฟังแล้วโหลดหน้าใหม่'}
             </p>
           )}
-          <p className="muted small">ไมค์และกล้องเริ่มปิดเสมอ กดเปิดเพื่อทดสอบก่อนเข้าห้อง เบราว์เซอร์จะขออนุญาตเมื่อเปิดครั้งแรก</p>
+          {refused && (
+            <p className="notice warn">
+              ยังไม่ได้อนุญาตไมค์หรือกล้อง (ยังเข้าประชุมเพื่อดูและฟังได้){' '}
+              <button className="btn small" onClick={() => setPermHelp(true)}>
+                วิธีเปิด
+              </button>
+            </p>
+          )}
+          {inLine && (
+            <p className="notice warn">
+              เปิดอยู่ในแอป LINE ใช้ไมค์และกล้องไม่ได้{' '}
+              <button className="btn small" onClick={() => setLineHelp(true)}>
+                เปิดใน Chrome / Safari
+              </button>
+            </p>
+          )}
+          {lineHelp && <LineBrowserHelp onClose={() => setLineHelp(false)} />}
+          {permHelp && (
+            <MediaPermissionHelp
+              want={inputs}
+              onAllowed={() => {
+                setRefused(false);
+                setPermHelp(false);
+                void availableInputs().then(setInputs);
+              }}
+              onClose={() => setPermHelp(false)}
+            />
+          )}
+          <p className="muted small">ไมค์และกล้องเริ่มปิดเสมอ (อนุญาตไว้ล่วงหน้าแล้ว) กดเปิดเพื่อทดสอบก่อนเข้าห้องหรือเปิดในห้องได้ทันที</p>
         </div>
       )}
     </div>

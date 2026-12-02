@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, errorMessage, login, register } from '../lib/api';
+import { isMeetingSite, talkSiteUrl } from '../lib/site';
 import { passwordProblem } from '../lib/password';
 import { useSession } from '../lib/session';
 import { PasswordInput, PasswordRules } from './PasswordInput';
@@ -11,6 +12,17 @@ export { passwordProblem };
 export function safeNext(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
 }
+
+/** Why the server sent the browser back from a ThaID sign-in (?thaid=…). */
+export const THAID_REASONS: Record<string, string> = {
+  not_found: 'ไม่พบบัญชีที่ตรงกับเลขบัตรประชาชนใน ThaID กรุณาติดต่อ HRD เพื่อเพิ่มรายชื่อ',
+  disabled: 'บัญชีนี้ถูกระงับการใช้งาน',
+  cancelled: 'ยกเลิกการเข้าสู่ระบบด้วย ThaID แล้ว',
+  expired: 'การเข้าสู่ระบบด้วย ThaID หมดเวลา กรุณากดปุ่มอีกครั้ง',
+  rate_limited: 'พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาที',
+  not_configured: 'ระบบยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย ThaID',
+  failed: 'เข้าสู่ระบบด้วย ThaID ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
+};
 
 export function LoginPage() {
   const { user, ready } = useSession();
@@ -26,13 +38,20 @@ export function LoginPage() {
   const [code, setCode] = useState('');
   const [needCode, setNeedCode] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const thaidReason = params.get('thaid');
+  const [error, setError] = useState(thaidReason ? THAID_REASONS[thaidReason] || THAID_REASONS.failed : '');
+  const [thaid, setThaid] = useState(false);
   const next = safeNext(params.get('next'));
 
+  const meetingSite = isMeetingSite();
   useEffect(() => {
     api
       .serverInfo()
-      .then((i) => setRegMode(i.registrationMode))
+      .then((i) => {
+        // The meeting site never signs people up: same accounts as SCP Talk.
+        setRegMode(meetingSite ? 'closed' : i.registrationMode);
+        setThaid(!!i.thaid);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -74,9 +93,9 @@ export function LoginPage() {
         <img className="auth-logo" src="/logo.webp" alt="โรงพยาบาลสีชมพู" width={480} height={321} />
         <div className="brand-lg">
           <img className="brand-logo" src="/icon-192.png" alt="" />
-          SCP Talk
+          {meetingSite ? 'SCP Meeting' : 'SCP Talk'}
         </div>
-        <p className="auth-tagline">แชต งาน และเอกสารขององค์กร ในที่เดียว</p>
+        <p className="auth-tagline">{meetingSite ? 'ประชุมออนไลน์ของโรงพยาบาล ใช้บัญชีเดียวกับ SCP Talk' : 'แชต งาน และเอกสารขององค์กร ในที่เดียว'}</p>
         {regMode !== 'closed' && (
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={!registering} className={!registering ? 'active' : ''} onClick={() => switchMode('login')}>
@@ -86,6 +105,27 @@ export function LoginPage() {
               สมัครสมาชิก
             </button>
           </div>
+        )}
+        {!registering && thaid && (
+          <>
+            {/* A plain link: the server answers with a redirect to ThaID. */}
+            <a
+              className="btn thaid-btn"
+              href={
+                meetingSite
+                  ? talkSiteUrl() + '/api/v1/auth/thaid/start?site=meeting&next=' + encodeURIComponent(next)
+                  : '/api/v1/auth/thaid/start?next=' + encodeURIComponent(next)
+              }
+            >
+              <span className="thaid-mark" aria-hidden="true">
+                Tha<b>ID</b>
+              </span>
+              ลงชื่อเข้าใช้ด้วย ThaID
+            </a>
+            <div className="auth-or">
+              <span>หรือ</span>
+            </div>
+          </>
         )}
         {registering && (
           <label>
@@ -142,7 +182,11 @@ export function LoginPage() {
         <button className="btn primary" disabled={busy}>
           {busy ? 'กรุณารอสักครู่…' : registering ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}
         </button>
-        {regMode === 'closed' && <p className="muted small">ปิดรับสมัครสมาชิก กรุณาติดต่อผู้ดูแลระบบ</p>}
+        {regMode === 'closed' && !meetingSite && <p className="muted small">ปิดรับสมัครสมาชิก กรุณาติดต่อผู้ดูแลระบบ</p>}
+        {meetingSite && <p className="muted small">สำหรับเจ้าหน้าที่โรงพยาบาล ล็อกอินด้วย ThaID หรือรหัสที่ได้รับจากผู้ดูแลระบบ แขกภายนอกเข้าได้ทางลิงก์ที่ผู้จัดส่งให้เท่านั้น</p>}
+        <p className="muted small auth-legal">
+          การเข้าสู่ระบบถือว่ายอมรับ <a href="/terms">ข้อกำหนดการใช้งาน</a> และ <a href="/privacy">นโยบายความเป็นส่วนตัว</a>
+        </p>
       </form>
     </main>
   );

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"net"
 	"net/http"
@@ -144,6 +145,7 @@ func validNextPath(p string) bool {
 func (s *Server) createHandoff(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Next string `json:"next"`
+		Site string `json:"site"` // "meeting": open the meeting site instead
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -157,19 +159,34 @@ func (s *Server) createHandoff(w http.ResponseWriter, r *http.Request) error {
 	if !s.limiter.allow("handoff:"+userID(r), 20) {
 		return errf(429, "rate_limited", "ส่งคำขอบ่อยเกินไป")
 	}
-	code := randomToken()
-	exp := time.Now().Add(handoffTTL).UnixMilli()
-	if _, err := s.DB.Exec(r.Context(), `INSERT INTO web_handoffs (code_hash, user_id, session_id, next_path, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		auth.HashToken(code), userID(r), sessionID(r), in.Next, exp); err != nil {
+	code, exp, err := s.newHandoff(r.Context(), userID(r), sessionID(r), in.Next)
+	if err != nil {
 		return err
 	}
 	path := "/handoff#code=" + code
 	out := map[string]any{"path": path, "expiresAt": exp}
-	if s.Cfg.PublicURL != "" {
-		out["url"] = s.Cfg.PublicURL + path
+	base := s.Cfg.PublicURL
+	if in.Site == "meeting" {
+		if s.meetingBase() == "" {
+			return errf(404, "no_meeting_site", "ยังไม่ได้ตั้งค่าเว็บประชุม")
+		}
+		base = s.meetingBase()
+	}
+	if base != "" {
+		out["url"] = base + path
 	}
 	writeJSON(w, 201, out)
 	return nil
+}
+
+// newHandoff makes a one-time code (one minute) that opens a web session for
+// uid, tied to the live session sid it came from.
+func (s *Server) newHandoff(ctx context.Context, uid, sid, next string) (string, int64, error) {
+	code := randomToken()
+	exp := time.Now().Add(handoffTTL).UnixMilli()
+	_, err := s.DB.Exec(ctx, `INSERT INTO web_handoffs (code_hash, user_id, session_id, next_path, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		auth.HashToken(code), uid, sid, next, exp)
+	return code, exp, err
 }
 
 func (s *Server) exchangeHandoff(w http.ResponseWriter, r *http.Request) error {

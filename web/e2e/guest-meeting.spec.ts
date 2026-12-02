@@ -38,7 +38,7 @@ test('a guest from outside joins through the link', async ({ browser, request })
   await host.waitForURL((u) => u.pathname === '/meetings/' + m.id);
   await host.getByRole('button', { name: 'เปิดลิงก์สำหรับแขก' }).click();
   const url = await host.getByLabel('ลิงก์สำหรับแขก').inputValue();
-  expect(url).toMatch(/\/g\/[\w-]{16,}$/);
+  expect(url).toMatch(/\/g\/[\w-]{16,}\?openExternalBrowser=1$/);
   if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/guest-link-card.png` });
 
   // The host goes into the room.

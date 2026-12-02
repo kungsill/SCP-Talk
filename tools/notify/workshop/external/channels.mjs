@@ -1,10 +1,13 @@
 // ตัวอย่างส่งจาก server เท่านั้น ผู้รับต้องผ่านขั้นตอนผูกบัญชีของบริการนั้นแล้ว
 // ไม่ได้นำไปเปิด route ที่รับ to/cid/chatId จากบุคคลทั่วไป
 async function post(url, headers, payload) {
-  const response = await fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(15000),
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(15000),
+    });
+  } catch { throw new Error('เชื่อมบริการแจ้งเตือนไม่สำเร็จ กรุณาตรวจเครือข่าย/ตั้งค่า'); }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`External notify HTTP ${response.status}`);
   return data;
@@ -29,10 +32,10 @@ export async function sendMoph({ baseURL, clientKey, secretKey, cid, title, text
   const link = new URL(detailURL); if (link.protocol !== 'https:') throw new Error('ใช้ลิงก์ HTTPS');
   // รูปแบบ JSON นี้อ้างอิง IPD ที่ตรวจ ไม่ใช่หลักฐานว่าบัญชีบริการทุกแห่งรับได้
   const result = await post(url.origin + '/alert/v3.1/messages', { 'client-key': clientKey, 'secret-key': secretKey }, {
-    cid: [cid], messages: [{ type: 'text', text }], message_title: title,
+    cid: [cid], messages: [{ type: 'text', text: text + '\n' + link.href }], message_title: title,
     message_text: title, message_type: 'HPT',
     message_html: '<p>เปิดตรวจรายละเอียดในระบบต้นทาง</p>',
   });
-  if (result.message_code !== undefined && result.message_code !== 200 && result.message !== 'Success') throw new Error('MOPH ไม่รับข้อความ');
+  if (result.message_code !== 200 && result.message !== 'Success') throw new Error('MOPH ไม่รับข้อความ');
   return { ok: true };
 }

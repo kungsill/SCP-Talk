@@ -40,6 +40,11 @@ test('admin fills the knowledge base; a member asks น้องชมพู and
   const h = await open(browser, admin, '/assistant/admin');
   await h.getByRole('button', { name: /เปิดใช้น้องชมพู/ }).click();
   await expect(h.getByRole('tab', { name: /ผู้ให้บริการ AI/ })).toBeVisible();
+  await h.getByRole('tab', { name: 'ระบบงานและกลุ่มทดลอง' }).click();
+  await h.getByLabel('สมาชิกกลุ่มทดลอง').selectOption([nurse.id]);
+  await h.getByRole('button', { name: 'บันทึกกลุ่มทดลอง' }).click();
+  await expect(h.getByRole('status')).toContainText('บันทึกแล้ว');
+  await h.getByRole('tab', { name: 'ภาพรวมและนโยบาย' }).click();
   await expect(h.getByRole('region', { name: 'นโยบายข้อมูล' })).toContainText('Restricted');
   if (shots) await h.screenshot({ path: `${shots}/ai-admin-overview.png`, fullPage: true });
 
@@ -93,7 +98,7 @@ test('admin fills the knowledge base; a member asks น้องชมพู and
   await expect(n.getByRole('button', { name: 'โทรเสียง' })).toHaveCount(0);
   await expect(n.locator('.conversation')).toContainText('ผู้ช่วย AI และศูนย์รวมความรู้');
   const modes = await n.getByLabel('โหมด AI').locator('option').allTextContents();
-  expect(modes).toEqual(['อัตโนมัติ', 'เฉพาะในเครื่อง']); // Dual is for admins by default
+  expect(modes).toEqual(['✨ อัตโนมัติ', '☁️ KKU Cloud', '🔍 ค้นหาเว็บ', '💻 เฉพาะในเครื่อง']); // Dual is for admins by default
   await n.getByRole('textbox', { name: /ข้อความ/ }).fill('ลาพักผ่อนต้องยื่นล่วงหน้ากี่วัน');
   await n.keyboard.press('Enter');
   await expect(n.getByText('📚 แหล่งข้อมูล', { exact: false })).toBeVisible({ timeout: 20_000 });

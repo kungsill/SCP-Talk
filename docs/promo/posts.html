@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>SCP Talk posts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --brand: #c2257a; --brand-2: #e2559f; --brand-dark: #7d1350; --ink: #2a1020; --muted: #6f5563;
+    --soft: #fff4f9; --line: #f3d3e4; --violet: #7c4dff; --teal: #0fa3a3; --amber: #f59e0b; --blue: #2f6fed; --green: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ddd; font-family: 'Sarabun', 'Leelawadee UI', sans-serif; color: var(--ink); }
+  .post { width: 1080px; height: 1350px; position: relative; overflow: hidden; margin: 0 0 40px;
+    background: radial-gradient(900px 700px at 105% -5%, #ffd3e8 0%, transparent 60%), radial-gradient(800px 700px at -10% 110%, #ffe1ef 0%, transparent 60%), linear-gradient(180deg, #fffafd, #fff2f8); }
+  .post.dark { background: radial-gradient(900px 700px at 100% 0%, #e2559f55 0%, transparent 60%), radial-gradient(900px 800px at 0% 100%, #7c4dff40 0%, transparent 60%), linear-gradient(160deg, #3a0f2a, #1d0816); color: #fff; }
+  .head { position: absolute; top: 56px; left: 72px; right: 72px; display: flex; align-items: center; gap: 16px; }
+  .head img { width: 60px; height: 60px; border-radius: 16px; box-shadow: 0 6px 18px #c2257a33; }
+  .head .name { font-family: 'Prompt'; font-weight: 700; font-size: 30px; letter-spacing: .2px; }
+  .head .org { font-size: 22px; color: var(--muted); margin-top: -4px; }
+  .dark .head .org { color: #f4c6dd; }
+  .head .num { margin-left: auto; font-family: 'Prompt'; font-weight: 600; font-size: 22px; color: var(--brand); background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 6px 18px; }
+  .dark .head .num { background: #ffffff14; border-color: #ffffff30; color: #ffc2e0; }
+  .copy { position: absolute; top: 170px; left: 72px; right: 72px; }
+  .kicker { display: inline-flex; align-items: center; gap: 10px; font-family: 'Prompt'; font-weight: 600; font-size: 24px; color: var(--brand); background: #fff; border: 2px solid var(--line); padding: 8px 20px; border-radius: 999px; }
+  .dark .kicker { background: #ffffff12; border-color: #ffffff2a; color: #ffc2e0; }
+  h1 { font-family: 'Prompt'; font-weight: 800; font-size: 74px; line-height: 1.12; margin: 22px 0 14px; letter-spacing: -.5px; }
+  h1 em { font-style: normal; color: var(--brand); }
+  .dark h1 em { color: #ff8cc6; }
+  .sub { font-size: 31px; line-height: 1.45; color: var(--muted); margin: 0; max-width: 900px; }
+  .dark .sub { color: #f6d4e5; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; gap: 14px; font-family: 'Prompt'; font-weight: 500; font-size: 24px; }
+  .foot b { font-weight: 700; }
+  .dark .foot { background: #ffffff14; }
+
+  /* devices */
+  .phone { position: absolute; width: 330px; aspect-ratio: 393 / 900; border-radius: 52px; background: #15121a; padding: 11px; box-shadow: 0 40px 80px -20px #7d135066, 0 0 0 2px #2c2530 inset; }
+  .phone::after { content: '9:41'; position: absolute; top: 11px; left: 11px; right: 11px; height: 40px; background: #fff; border-radius: 42px 42px 0 0; font: 600 15px 'Prompt'; color: #222; padding: 11px 0 0 30px; box-sizing: border-box; }
+  .phone img { width: 100%; height: calc(100% - 38px); margin-top: 38px; display: block; border-radius: 0 0 42px 42px; object-fit: cover; object-position: top; }
+  .phone::before { content: ''; position: absolute; top: 19px; left: 50%; transform: translateX(-50%); width: 30%; height: 24px; border-radius: 20px; background: #15121a; z-index: 2; }
+  .laptop { position: absolute; width: 760px; }
+  .laptop .scr { background: #15121a; border-radius: 22px 22px 0 0; padding: 16px 16px 18px; box-shadow: 0 40px 80px -24px #7d135066; }
+  .laptop .scr img { width: 100%; display: block; border-radius: 6px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+  .laptop .base { height: 22px; margin: 0 -50px; background: linear-gradient(#e9e3ea, #c9c0cb); border-radius: 0 0 26px 26px; position: relative; }
+  .laptop .base::after { content: ''; position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 140px; height: 8px; background: #b7aeb9; border-radius: 0 0 10px 10px; }
+
+  /* chips + bullets */
+  .chips { position: absolute; left: 72px; right: 72px; bottom: 112px; display: flex; flex-wrap: wrap; gap: 14px; }
+  .chip { display: inline-flex; align-items: center; gap: 10px; background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 12px 24px; font-family: 'Prompt'; font-weight: 500; font-size: 25px; box-shadow: 0 6px 16px -10px #c2257a55; }
+  .chip i { font-style: normal; font-size: 28px; }
+  .dark .chip { background: #ffffff10; border-color: #ffffff26; color: #fff; box-shadow: none; }
+  .list { position: absolute; display: grid; gap: 20px; }
+  .item { display: grid; grid-template-columns: 70px 1fr; gap: 18px; align-items: center; background: #fff; border: 2px solid var(--line); border-radius: 26px; padding: 18px 22px; box-shadow: 0 10px 24px -16px #c2257a66; }
+  .item .ic { width: 70px; height: 70px; border-radius: 20px; display: grid; place-items: center; font-size: 36px; background: var(--soft); }
+  .item b { display: block; font-family: 'Prompt'; font-weight: 700; font-size: 29px; line-height: 1.25; }
+  .item span { display: block; font-size: 23px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+  .dark .item { background: #ffffff0f; border-color: #ffffff22; box-shadow: none; }
+  .dark .item .ic { background: #ffffff14; }
+  .dark .item span { color: #f2cfe0; }
+  .badge { position: absolute; background: #fff; border-radius: 22px; padding: 16px 22px; box-shadow: 0 18px 40px -16px #7d135077; display: flex; gap: 14px; align-items: center; font-family: 'Prompt'; font-weight: 600; font-size: 25px; border: 2px solid var(--line); }
+  .badge small { display: block; font-family: 'Sarabun'; font-weight: 500; font-size: 20px; color: var(--muted); }
+  .badge .big { font-size: 40px; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(2px); }
+
+  /* roadmap */
+  .road { position: absolute; left: 72px; right: 72px; top: 470px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .road .item { grid-template-columns: 64px 1fr; padding: 16px 18px; }
+  .road .item .ic { width: 64px; height: 64px; font-size: 32px; }
+  .road .item b { font-size: 26px; }
+  .road .item span { font-size: 21px; }
+  .tag { display: inline-block; font-family: 'Prompt'; font-weight: 600; font-size: 17px; padding: 3px 12px; border-radius: 999px; margin-top: 6px; }
+  .tag.plan { background: #ffe4f1; color: var(--brand-dark); }
+  .tag.study { background: #ede7ff; color: #4b2db3; }
+  .dark .tag.plan { background: #ff8cc633; color: #ffd0e7; }
+  .dark .tag.study { background: #a78bfa33; color: #e3d9ff; }
+  .note { position: absolute; left: 72px; right: 72px; bottom: 100px; font-size: 21px; color: var(--muted); text-align: center; }
+  .dark .note { color: #e9bcd3; }
+</style>
+</head>
+<body>
+
+<!-- 01 cover -->
+<section class="post" id="p01-cover">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">01/13</div></div>
+  <div class="copy">
+    <span class="kicker">✨ แนะนำระบบใหม่</span>
+    <h1>แชต งาน และความรู้<br>ของ<em>โรงพยาบาล</em><br>อยู่ในแอปเดียว</h1>
+    <p class="sub">ระบบสื่อสารภายในองค์กร ใช้ได้ทั้งคอมพิวเตอร์ Android และ iPhone</p>
+  </div>
+  <div class="laptop" style="left: 250px; top: 760px; width: 720px;"><div class="scr"><img src="shots/d-chat.png"></div><div class="base"></div></div>
+  <div class="phone" style="left: 70px; top: 700px; width: 250px; transform: rotate(-5deg);"><img src="shots/m-chatlist.png"></div>
+  <div class="phone" style="left: 800px; top: 640px; width: 230px; transform: rotate(5deg);"><img src="shots/m-work.png"></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 02 chat -->
+<section class="post" id="p02-chat">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">02/13</div></div>
+  <div class="copy">
+    <span class="kicker">💬 แชต</span>
+    <h1>คุยงานแบบที่<em>คุ้นมือ</em></h1>
+    <p class="sub">ห้องแชตตามหน่วยงาน รู้ว่าใครอ่านแล้ว<br>ส่งรูป ไฟล์ และข้อความเสียงได้ในห้องเดียว</p>
+  </div>
+  <div class="phone" style="left: 120px; top: 450px; width: 320px; transform: rotate(-3deg);"><img src="shots/m-group.png"></div>
+  <div class="phone" style="left: 620px; top: 460px; width: 320px; transform: rotate(3deg);"><img src="shots/m-sticker.png"></div>
+  <div class="badge" style="left: 380px; top: 620px;"><span class="big">👀</span><div>อ่านแล้ว 4 คน<small>เห็นทุกข้อความ</small></div></div>
+  <div class="badge" style="left: 700px; top: 1010px;"><span class="big">😍</span><div>สติกเกอร์ 140+<small>และ GIF</small></div></div>
+  <div class="chips" style="bottom: 104px;"><span class="chip"><i>@</i>แท็กชื่อ</span><span class="chip"><i>↩️</i>ตอบกลับ / ส่งต่อ</span><span class="chip"><i>📞</i>โทรเสียง / วิดีโอ</span></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 03 ding + announcements -->
+<section class="post" id="p03-ding">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">03/13</div></div>
+  <div class="copy">
+    <span class="kicker">🔔 DING และประกาศ</span>
+    <h1>เรื่องสำคัญ<br><em>ต้องไม่หลุด</em></h1>
+    <p class="sub">ส่ง DING ให้ต้องกดรับทราบ ประกาศปักหมุด<br>และดูได้ว่าใครรับทราบแล้วบ้าง</p>
+  </div>
+  <div class="phone" style="left: 620px; top: 540px; width: 300px; transform: rotate(3deg);"><img src="shots/m-ann.png"></div>
+  <div class="phone" style="left: 150px; top: 560px; width: 300px; transform: rotate(-4deg);"><img src="shots/m-plus.png"></div>
+  <div class="badge" style="left: 390px; top: 1000px;"><span class="big">✅</span><div>รับทราบแล้ว 14/18<small>ผู้ส่งเห็นทันที</small></div></div>
+  <div class="badge" style="left: 470px; top: 700px;"><span class="big">📌</span><div>ปักหมุด · โหวต<small>ในห้องแชต</small></div></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 04 attendance -->
+<section class="post" id="p04-attendance">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">04/13</div></div>
+  <div class="copy">
+    <span class="kicker">⏰ ลงเวลา</span>
+    <h1>ลงเวลาเข้า–ออก<br><em>จากมือถือ</em></h1>
+    <p class="sub">กดปุ่มเดียว ระบบบันทึกเวลา ตำแหน่ง และรูปถ่าย</p>
+  </div>
+  <div class="phone" style="left: 100px; top: 480px; width: 330px; transform: rotate(-3deg);"><img src="shots/m-att.png"></div>
+  <div class="list" style="left: 530px; right: 72px; top: 560px;">
+    <div class="item"><div class="ic">📍</div><div><b>ตรวจตำแหน่ง</b><span>ลงเวลาในพื้นที่โรงพยาบาล</span></div></div>
+    <div class="item"><div class="ic">🙂</div><div><b>ยืนยันใบหน้า</b><span>ป้องกันการลงเวลาแทนกัน</span></div></div>
+    <div class="item"><div class="ic">🚑</div><div><b>งานนอกสถานที่</b><span>ระบุเหตุผล ผู้มีสิทธิ์อนุญาต</span></div></div>
+    <div class="item"><div class="ic">📅</div><div><b>รายงานรายเดือน</b><span>มา สาย ลา ดูได้ทันที</span></div></div>
+  </div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 05 approvals + tasks -->
+<section class="post" id="p05-approvals">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">05/13</div></div>
+  <div class="copy">
+    <span class="kicker">✍️ อนุมัติและงาน</span>
+    <h1>ขอ–อนุมัติ<br><em>ไม่ต้องเดินเอกสาร</em></h1>
+    <p class="sub">ใบลา ขอซื้อ เบิกเงิน ส่งผ่านแอป<br>อนุมัติทีละขั้น ติดตามสถานะได้ตลอด</p>
+  </div>
+  <div class="laptop" style="left: 160px; top: 600px; width: 760px;"><div class="scr"><img src="shots/d-approvals.png"></div><div class="base"></div></div>
+  <div class="badge" style="left: 72px; top: 1020px;"><span class="big">🧑‍⚕️</span><div>ขั้นที่ 1 หัวหน้างาน<small>อนุมัติแล้ว ✓</small></div></div>
+  <div class="badge" style="left: 610px; top: 1020px;"><span class="big">🏥</span><div>ขั้นที่ 2 ผู้อำนวยการ<small>รอพิจารณา</small></div></div>
+  <div class="chips" style="bottom: 104px;"><span class="chip"><i>🌴</i>ขอลา</span><span class="chip"><i>🛒</i>ขอซื้อ</span><span class="chip"><i>💵</i>เบิกเงิน</span><span class="chip"><i>✅</i>มอบหมายงาน</span></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 06 meetings -->
+<section class="post" id="p06-meetings">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">06/13</div></div>
+  <div class="copy">
+    <span class="kicker">🎥 ประชุมออนไลน์</span>
+    <h1>ประชุมได้ทันที<br><em>ไม่ต้องลงแอปเพิ่ม</em></h1>
+    <p class="sub">นัดล่วงหน้าหรือเปิดห้องทันที ตอบรับในแอป<br>แชร์หน้าจอ และส่งลิงก์ให้คนนอกเข้าร่วมได้</p>
+  </div>
+  <div class="laptop" style="left: 72px; top: 640px; width: 700px;"><div class="scr"><img src="shots/d-meet.png"></div><div class="base"></div></div>
+  <div class="phone" style="left: 730px; top: 520px; width: 280px; transform: rotate(4deg);"><img src="shots/m-meet.png"></div>
+  <div class="chips"><span class="chip"><i>🖥️</i>แชร์หน้าจอ</span><span class="chip"><i>🚪</i>ห้องรอ</span><span class="chip"><i>🔗</i>ลิงก์แขก</span><span class="chip"><i>🌫️</i>เบลอพื้นหลัง</span></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 07 knowledge + docs -->
+<section class="post" id="p07-knowledge">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">07/13</div></div>
+  <div class="copy">
+    <span class="kicker">📚 คลังความรู้และเอกสาร</span>
+    <h1>คู่มือ เอกสาร ฟอร์ม<br><em>หาเจอในที่เดียว</em></h1>
+    <p class="sub">เขียนเอกสารร่วมกันพร้อมกัน เก็บประวัติทุกรุ่น<br>เปิดและแก้ Word, Excel, PDF บนเว็บ</p>
+  </div>
+  <div class="laptop" style="left: 260px; top: 620px; width: 740px;"><div class="scr"><img src="shots/d-doc.png"></div><div class="base"></div></div>
+  <div class="phone" style="left: 72px; top: 560px; width: 260px; transform: rotate(-4deg);"><img src="shots/m-wiki.png"></div>
+  <div class="chips"><span class="chip"><i>🎓</i>อบรมออนไลน์</span><span class="chip"><i>📝</i>แบบฟอร์ม + สรุปผล</span><span class="chip"><i>📁</i>ไฟล์องค์กร</span></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 08 nong chompoo -->
+<section class="post" id="p08-ai">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">08/13</div></div>
+  <div class="copy">
+    <span class="kicker">🤖 ผู้ช่วย AI</span>
+    <h1>รู้จัก <em>“น้องชมพู”</em></h1>
+    <p class="sub">ถามเรื่องระเบียบ คู่มือ และขั้นตอนงาน<br>น้องชมพูตอบจากเอกสารของโรงพยาบาล พร้อมบอกแหล่งที่มา</p>
+  </div>
+  <img src="assets/nong-chompoo.webp" style="position:absolute; left: 60px; top: 560px; width: 360px; filter: drop-shadow(0 30px 40px #c2257a55);">
+  <div class="phone" style="left: 620px; top: 450px; width: 340px; transform: rotate(3deg);"><img src="shots/m-ai-answer.png"></div>
+  <div class="list" style="left: 72px; width: 470px; top: 950px; gap: 14px;">
+    <div class="item" style="padding: 12px 18px; grid-template-columns: 54px 1fr;"><div class="ic" style="width:54px;height:54px;font-size:28px">📎</div><div><b style="font-size:24px">มีแหล่งอ้างอิงทุกคำตอบ</b></div></div>
+    <div class="item" style="padding: 12px 18px; grid-template-columns: 54px 1fr;"><div class="ic" style="width:54px;height:54px;font-size:28px">🛡️</div><div><b style="font-size:24px">ไม่รับข้อมูลผู้ป่วย</b></div></div>
+  </div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 09 notify + bots -->
+<section class="post" id="p09-notify">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">09/13</div></div>
+  <div class="copy">
+    <span class="kicker">📣 SCP Notify</span>
+    <h1>ระบบอื่นแจ้งเตือน<br><em>เข้าแชตได้เลย</em></h1>
+    <p class="sub">แบบฟอร์ม ตารางเวร หรือระบบงานมีเรื่องใหม่<br>ส่งข้อความถึงคนที่เกี่ยวข้องอัตโนมัติ</p>
+  </div>
+  <div class="list" style="left: 72px; width: 420px; top: 640px;">
+    <div class="item"><div class="ic">📝</div><div><b>Google Forms</b><span>มีคำตอบใหม่ แจ้งทันที</span></div></div>
+    <div class="item"><div class="ic">🗓️</div><div><b>ระบบเวร</b><span>ประกาศตาราง แจ้งรายคน</span></div></div>
+    <div class="item"><div class="ic">🔌</div><div><b>เว็บไซต์ / ระบบงาน</b><span>เชื่อมผ่าน API</span></div></div>
+  </div>
+  <div class="phone" style="left: 640px; top: 540px; width: 300px; transform: rotate(3deg);"><img src="shots/m-notify.png"></div>
+  <div class="badge" style="left: 72px; top: 1080px;"><span class="big">🤖</span><div>บอตขององค์กร<small>ตั้งค่าได้เอง</small></div></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 10 management -->
+<section class="post" id="p10-admin">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">10/13</div></div>
+  <div class="copy">
+    <span class="kicker">📊 สำหรับผู้บริหารและผู้ดูแล</span>
+    <h1>เห็นภาพรวม<br><em>ทั้งองค์กร</em></h1>
+    <p class="sub">สถิติการใช้งาน โครงสร้างหน่วยงาน<br>สิทธิ์ของแต่ละคน และรายงานลงเวลา</p>
+  </div>
+  <div class="laptop" style="left: 72px; top: 610px; width: 640px;"><div class="scr"><img src="shots/d-stats.png"></div><div class="base"></div></div>
+  <div class="laptop" style="left: 400px; top: 860px; width: 600px;"><div class="scr"><img src="shots/d-org.png"></div><div class="base"></div></div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 11 little touches -->
+<section class="post" id="p11-touches">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">11/13</div></div>
+  <div class="copy">
+    <span class="kicker">🎨 ลูกเล่นเล็กๆ</span>
+    <h1>ใช้ทุกวัน<br>ก็ต้อง<em>ใช้สนุก</em></h1>
+  </div>
+  <div class="phone" style="left: 600px; top: 300px; width: 380px; transform: rotate(4deg);"><img src="shots/m-me.png"></div>
+  <div class="list" style="left: 72px; width: 500px; top: 560px; gap: 16px;">
+    <div class="item"><div class="ic">🎨</div><div><b>ธีมสีและพื้นหลังแชต</b><span>เลือกได้ตามสไตล์</span></div></div>
+    <div class="item"><div class="ic">🌙</div><div><b>โหมดมืด</b><span>สบายตาเวรดึก</span></div></div>
+    <div class="item"><div class="ic">☀️</div><div><b>สรุปงานวันนี้</b><span>ลงเวลา ประชุม ประกาศ งาน</span></div></div>
+    <div class="item"><div class="ic">⌨️</div><div><b>ค้นหาด่วน Ctrl+K</b><span>คน แชต เอกสาร</span></div></div>
+    <div class="item"><div class="ic">🟢</div><div><b>สถานะปฏิบัติงาน</b><span>รู้ว่าใครออนไลน์ ใครเข้าเวร</span></div></div>
+  </div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 12 privacy -->
+<section class="post dark" id="p12-privacy">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">12/13</div></div>
+  <div class="copy">
+    <span class="kicker">🔒 ความปลอดภัย</span>
+    <h1>ข้อมูลของโรงพยาบาล<br><em>อยู่กับโรงพยาบาล</em></h1>
+    <p class="sub">ไม่มีโฆษณา ไม่ขายข้อมูล ใช้เพื่องานของโรงพยาบาลเท่านั้น</p>
+  </div>
+  <div class="list" style="left: 72px; right: 72px; top: 560px; grid-template-columns: 1fr 1fr; gap: 20px;">
+    <div class="item"><div class="ic">🏥</div><div><b>เซิร์ฟเวอร์ของโรงพยาบาล</b><span>ในประเทศไทย</span></div></div>
+    <div class="item"><div class="ic">🔑</div><div><b>ยืนยันตัวตนสองชั้น</b><span>รหัสจากแอปยืนยันตัวตน</span></div></div>
+    <div class="item"><div class="ic">👥</div><div><b>เห็นตามสิทธิ์</b><span>แยกตามหน่วยงาน / บทบาท</span></div></div>
+    <div class="item"><div class="ic">🧾</div><div><b>บันทึกการใช้งาน</b><span>ตรวจย้อนหลังได้</span></div></div>
+    <div class="item"><div class="ic">📜</div><div><b>ขอความยินยอม</b><span>ตาม พ.ร.บ.คุ้มครองข้อมูลฯ</span></div></div>
+    <div class="item"><div class="ic">🤖</div><div><b>AI ในเครื่องเป็นค่าเริ่มต้น</b><span>เอกสารภายในไม่ออกนอกโรงพยาบาล</span></div></div>
+  </div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+<!-- 13 roadmap -->
+<section class="post" id="p13-roadmap">
+  <div class="head"><img src="assets/icon-512.png"><div><div class="name">SCP Talk</div><div class="org">โรงพยาบาลสีชมพู</div></div><div class="num">13/13</div></div>
+  <div class="copy">
+    <span class="kicker">🚀 ก้าวต่อไป</span>
+    <h1>แนวทาง<em>พัฒนาต่อ</em></h1>
+    <p class="sub">พัฒนาต่อเนื่องจากความต้องการของหน่วยงาน</p>
+  </div>
+  <div class="road">
+    <div class="item"><div class="ic">🗓️</div><div><b>เวรและคำขอผ่านน้องชมพู</b><span>ดูเวรตัวเอง ร่างคำขอ OFF / แลกเวร</span><span class="tag plan">กำลังทดลองใช้</span></div></div>
+    <div class="item"><div class="ic">🔔</div><div><b>แจ้งเตือนบนมือถือ</b><span>เด้งแม้ปิดแอป ครบทุกเครื่อง</span><span class="tag plan">อยู่ในแผน</span></div></div>
+    <div class="item"><div class="ic">🏢</div><div><b>ปฏิทินและจองห้องประชุม</b><span>เห็นห้องว่าง จองในแอป</span><span class="tag plan">อยู่ในแผน</span></div></div>
+    <div class="item"><div class="ic">📝</div><div><b>AI สรุปการประชุม</b><span>บันทึกการประชุมและงานที่ต้องทำ</span><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item"><div class="ic">🔁</div><div><b>ฟอร์ม → ตาราง → งานอัตโนมัติ</b><span>ลดงานกรอกซ้ำ</span><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item"><div class="ic">🔗</div><div><b>เชื่อมระบบโรงพยาบาลเพิ่ม</b><span>บัญชีเดียวเข้าได้หลายระบบ</span><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item"><div class="ic">📈</div><div><b>แดชบอร์ดผู้บริหาร</b><span>ตัวเลขสำคัญในหน้าเดียว</span><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item"><div class="ic">💡</div><div><b>ไอเดียจากทุกหน่วยงาน</b><span>เสนอความต้องการได้ที่งาน IT</span><span class="tag plan">เปิดรับเสมอ</span></div></div>
+  </div>
+  <div class="note">ลำดับและรายละเอียดอาจปรับตามความพร้อมและความต้องการของหน่วยงาน</div>
+  <div class="foot"><b>SCP Talk</b> · ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+</section>
+
+</body>
+</html>

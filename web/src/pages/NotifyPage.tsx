@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { errorMessage, notifications, type AppNotification } from '../lib/api';
-import { scpNotify, type NotifySubscription } from '../lib/scpnotify';
+import { scpNotify } from '../lib/scpnotify';
 import { subscribe } from '../lib/realtime';
 import { formatDate, formatTime } from '../lib/time';
 import { useOrg } from './Layout';
@@ -40,28 +40,25 @@ export function NotifyConsentPage() {
 export function NotifyPage() {
   const { org } = useOrg();
   const admin = org?.myRole === 'admin' || org?.myRole === 'owner';
-  const [subs, setSubs] = useState<NotifySubscription[]>([]);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [s, n] = await Promise.all([scpNotify.subscriptions(), notifications.list('notify.external')]);
-      setSubs(s); setItems(n.items.filter(i => i.type === 'notify.external'));
+      const n = await notifications.list('notify.external');
+      setItems(n.items.filter(i => i.type === 'notify.external'));
     } catch (e) { setError(errorMessage(e)); }
   }, [org?.id, admin]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => subscribe(ev => { if (ev.type === 'notification.new' || ev.type === 'hello') void load(); }), [load]);
-  async function revoke(id: string) {
-    if (!confirm('ยกเลิกรับแจ้งเตือนจากเว็บไซต์นี้?')) return;
-    setError(''); setBusy(true);
-    try { await scpNotify.unsubscribe(id); await load(); }
-    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
-  }
   async function read(id: string) { try { await notifications.read(id); await load(); } catch (e) { setError(errorMessage(e)); } }
   return <section className="notify-page">
-    <div className="page-head"><div><h1>SCP Notify</h1><p className="muted">รับแจ้งเตือนจากเว็บจองเวร วัน off และระบบอื่นของโรงพยาบาล</p></div></div>
-    {admin && <Link className="btn" to="/notify/admin">จัดการ SCP Notify สำหรับผู้ดูแล</Link>}
+    <div className="page-head">
+      <div><h1>SCP Notify</h1><p className="muted">รับแจ้งเตือนจากเว็บจองเวร วัน off และระบบอื่นของโรงพยาบาล</p></div>
+      <div className="actions">
+        <Link className="btn ghost small" to="/me">จัดการเว็บไซต์ที่เชื่อมต่อ</Link>
+        {admin && <Link className="btn small" to="/notify/admin">จัดการ SCP Notify สำหรับผู้ดูแล</Link>}
+      </div>
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     <section className="card notify-card" aria-label="การแจ้งเตือนจากเว็บไซต์"><h2>การแจ้งเตือนล่าสุด</h2>
       {!items.length && <p className="muted">ยังไม่มีการแจ้งเตือนจากเว็บไซต์</p>}
@@ -69,10 +66,6 @@ export function NotifyPage() {
         <div className="actions">{n.data?.conversationId && <Link className="btn small" to={'/chats/' + encodeURIComponent(n.data.conversationId)} onClick={() => void read(n.id)}>เปิดแชตบอต</Link>}{externalNotifyURL(n.data?.externalUrl) && <a className="btn small" href={externalNotifyURL(n.data?.externalUrl)} target="_blank" rel="noopener noreferrer" onClick={() => void read(n.id)}>เปิดดูรายละเอียด</a>}
         {!n.read && <button className="btn ghost small" onClick={() => void read(n.id)}>อ่านแล้ว</button>}</div>
       </article>)}
-    </section>
-    <section className="card notify-card" aria-label="เว็บไซต์ที่ฉันรับแจ้งเตือน"><h2>เว็บไซต์ที่ฉันรับแจ้งเตือน</h2>
-      {!subs.length && <p className="muted">กด “รับแจ้งเตือนผ่าน SCP Talk” จากเว็บไซต์ที่ต้องการ แล้วกลับมายืนยันเชื่อมบัญชี</p>}
-      {subs.map(s => <div className="notify-entry" key={s.id}><strong>{s.name}</strong><p className="muted small">{s.origin}</p><button className="btn ghost small" disabled={busy} onClick={() => void revoke(s.id)}>ยกเลิกรับแจ้งเตือน</button></div>)}
     </section>
   </section>;
 }

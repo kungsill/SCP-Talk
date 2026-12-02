@@ -70,3 +70,33 @@ export function saveDevices(d: SavedDevices) {
     /* preference only */
   }
 }
+
+/**
+ * Asks the browser for microphone and camera permission up front, on the page
+ * before joining, so turning them on in the meeting later works at once.
+ * Opens the devices for a moment and closes them: both still start off.
+ * Skips what is already allowed. Returns what was refused, if anything.
+ */
+export async function askMediaPermission(want: { mic: boolean; camera: boolean }): Promise<'ok' | 'denied'> {
+  const md = navigator.mediaDevices;
+  if (!md?.getUserMedia || (!want.mic && !want.camera)) return 'ok';
+  const state = async (name: string) => {
+    try {
+      return (await navigator.permissions.query({ name: name as PermissionName })).state;
+    } catch {
+      return 'unknown'; // Firefox and Safari cannot always tell
+    }
+  };
+  const [mic, cam] = await Promise.all([want.mic ? state('microphone') : 'granted', want.camera ? state('camera') : 'granted']);
+  if (mic === 'granted' && cam === 'granted') return 'ok';
+  if (mic === 'denied' || cam === 'denied') return 'denied';
+  if (mic === 'unknown' && cam === 'unknown' && localStorage.getItem('scp.mediaAllowed') === '1') return 'ok';
+  try {
+    const s = await md.getUserMedia({ audio: want.mic && mic !== 'granted', video: want.camera && cam !== 'granted' });
+    s.getTracks().forEach((t) => t.stop());
+    localStorage.setItem('scp.mediaAllowed', '1');
+    return 'ok';
+  } catch (e) {
+    return e instanceof DOMException && e.name === 'NotAllowedError' ? 'denied' : 'ok'; // a missing or busy device is handled when it is turned on
+  }
+}

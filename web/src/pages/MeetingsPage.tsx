@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { CalendarDays, CalendarPlus, History, MapPin, Users, Video } from 'lucide-react';
+import { Bot, CalendarDays, CalendarPlus, History, MapPin, Users, Video } from 'lucide-react';
 import { api, errorMessage, type Meeting, type Participant } from '../lib/api';
 import { durationText, meetingDays, startsText } from '../lib/meetview';
 import { useSession } from '../lib/session';
+import { isMeetingSite, meetingSiteUrl } from '../lib/site';
 import { canJoin, formatRange, formatTime, meetingPhase, type Phase } from '../lib/time';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
@@ -71,6 +72,28 @@ export function MeetingsPage() {
           <p className="muted small">ประชุมออนไลน์ด้วยภาพและเสียง นัดล่วงหน้าหรือเริ่มทันที</p>
         </div>
         <div className="actions">
+          {!isMeetingSite() && meetingSiteUrl() && (
+            <button
+              type="button"
+              className="btn ghost"
+              title="เปิดเว็บประชุมแยก ที่ต่อ AI ของคุณเองมาช่วยสรุปได้"
+              onClick={() => {
+                // Open the tab now (pop-up blockers), then send it there signed in.
+                const tab = window.open('', '_blank');
+                void api
+                  .handoff('/meetings', 'meeting')
+                  .then((h) => {
+                    if (tab) tab.location.href = h.url ?? meetingSiteUrl() + '/meetings';
+                  })
+                  .catch(() => {
+                    if (tab) tab.location.href = meetingSiteUrl() + '/meetings';
+                  });
+              }}
+            >
+              <Bot size={18} aria-hidden />
+              เว็บประชุม + AI สรุป
+            </button>
+          )}
           <Link className="btn" to="/meetings/new">
             <CalendarPlus size={18} aria-hidden />
             นัดประชุม

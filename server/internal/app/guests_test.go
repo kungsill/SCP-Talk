@@ -118,3 +118,73 @@ func TestMeetingGuests(t *testing.T) {
 	}
 	media.waitFor(t, "RemoveParticipant scp-"+mid+" "+pass.Identity)
 }
+
+// No host stays in the room: with auto admit on, a guest with the link gets
+// the room pass straight away; turning it on also lets in those waiting.
+func TestMeetingGuestAutoAdmit(t *testing.T) {
+	e, _ := newMediaEnv(t)
+	bob := e.register("Bob", "web")
+	host, org := setupOrg(e, bob)
+	mid := liveMeeting(e, host, org, bob)
+	base := "/api/v1/meetings/" + mid
+	anon := &client{e: e}
+
+	if st := host.call("PATCH", base+"/guest-link", map[string]any{"autoAdmit": true}, nil); st != 409 {
+		t.Fatal("auto admit without a link", st)
+	}
+	var link struct {
+		Token     string `json:"token"`
+		AutoAdmit bool   `json:"autoAdmit"`
+	}
+	host.call("POST", base+"/guest-link", nil, &link)
+	if link.AutoAdmit {
+		t.Fatal("auto admit must start off")
+	}
+	g := "/api/v1/guest/meetings/" + link.Token + "/join"
+	var w struct {
+		GuestID string `json:"guestId"`
+		Secret  string `json:"secret"`
+	}
+	if st := anon.call("POST", g, map[string]any{"name": "คนที่รออยู่"}, &w); st != 202 {
+		t.Fatal("waits while auto admit is off", st)
+	}
+	if st := bob.call("PATCH", base+"/guest-link", map[string]any{"autoAdmit": true}, nil); st != 403 {
+		t.Fatal("member turned on auto admit", st)
+	}
+	if st := host.call("PATCH", base+"/guest-link", map[string]any{"autoAdmit": true}, &link); st != 200 || !link.AutoAdmit {
+		t.Fatal("turn on", st, link)
+	}
+	// The one waiting is let in; a new guest comes straight in and can rejoin after a reload.
+	if st := anon.call("POST", g, map[string]any{"guestId": w.GuestID, "secret": w.Secret}, nil); st != 200 {
+		t.Fatal("waiting guest admitted by the switch", st)
+	}
+	var pass struct {
+		Token   string `json:"token"`
+		GuestID string `json:"guestId"`
+		Secret  string `json:"secret"`
+	}
+	if st := anon.call("POST", g, map[string]any{"name": "วิทยากร"}, &pass); st != 200 || pass.Token == "" || pass.GuestID == "" || pass.Secret == "" {
+		t.Fatal("straight in", st, pass)
+	}
+	if st := anon.call("POST", g, map[string]any{"guestId": pass.GuestID, "secret": pass.Secret}, nil); st != 200 {
+		t.Fatal("rejoin", st)
+	}
+	var lobby []map[string]any
+	host.call("GET", base+"/lobby", nil, &lobby)
+	if len(lobby) != 0 {
+		t.Fatal("nobody should be waiting", lobby)
+	}
+	// Off again: new guests wait for a host.
+	host.call("PATCH", base+"/guest-link", map[string]any{"autoAdmit": false}, nil)
+	if st := anon.call("POST", g, map[string]any{"name": "มาทีหลัง"}, nil); st != 202 {
+		t.Fatal("waits again", st)
+	}
+	// A locked room still keeps everyone new out.
+	host.call("PATCH", base+"/guest-link", map[string]any{"autoAdmit": true}, nil)
+	if st := host.call("PATCH", base+"/room", map[string]any{"locked": true}, nil); st != 200 {
+		t.Fatal("lock", st)
+	}
+	if st := anon.call("POST", g, map[string]any{"name": "ห้องล็อก"}, nil); st != 409 {
+		t.Fatal("locked room let a guest in", st)
+	}
+}

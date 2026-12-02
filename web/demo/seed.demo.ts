@@ -87,11 +87,14 @@ test('seed the demo hospital', async ({ request, browser }) => {
 
   // ---- people and organization ----
   const u: Record<string, Who> = {};
+  // Made-up accounts accept the current terms up front, so the consent dialog doesn't cover the demo.
+  const { termsVersion } = await ok(request.get('/api/v1/server-info'), 'server-info');
   for (const p of PEOPLE) {
     const email = `${p.key}@${DOMAIN}`;
     const b = await ok(request.post('/api/v1/auth/register', { data: { email, password: PASSWORD, displayName: p.name, platform: 'web' } }), 'register ' + p.key);
     u[p.key] = { id: b.user.id, token: b.accessToken, email };
     await api(u[p.key]).patch('/api/v1/me', { title: p.title, ...(p.phone ? { phone: p.phone } : {}) });
+    if (termsVersion) await api(u[p.key]).post('/api/v1/me/terms', { version: termsVersion });
   }
   const boss = api(u.director);
   const org = await boss.post('/api/v1/orgs', { name: 'โรงพยาบาลสีชมพู (ระบบสาธิต)' });
@@ -305,7 +308,7 @@ test('seed the demo hospital', async ({ request, browser }) => {
   const tab = await ctx.newPage();
   await tab.goto('/login');
   await tab.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(u.director.email);
-  await tab.getByLabel('รหัสผ่าน').fill(PASSWORD);
+  await tab.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await tab.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
   await tab.waitForURL((url) => !url.pathname.startsWith('/login'));
   for (const [id, lines] of docs) {

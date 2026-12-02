@@ -10,7 +10,9 @@ faces. Each POST /analyze (JPEG body, Bearer token) returns numbers:
   smile       0..1 (MediaPipe blendshapes)
   mask        lower face colour far from the forehead's (face covering)
   embedding   128 numbers for 1:1 matching (OpenCV SFace)
-  brightness, sharpness   picture quality
+  brightness, sharpness   picture quality (whole picture)
+  face_brightness, face_sharpness   the same, on the face only
+  enhanced    a dim face was brightened before matching (evening, indoor light)
 
   python face_service.py --env ..\\config\\scptalk.env
 """
@@ -74,6 +76,28 @@ def mask_score(bgr: np.ndarray, pts: np.ndarray) -> float:
     return float(np.linalg.norm(top - low))
 
 
+# A face darker than this (mean grey 0..255) is brightened toward TARGET_LIGHT
+# before detection and matching: evening light and phone front cameras give
+# dim, flat faces that the models read poorly.
+LOW_LIGHT = 90.0
+TARGET_LIGHT = 125.0
+
+
+def brighten(bgr: np.ndarray, mean: float) -> np.ndarray:
+    """Gamma curve that lifts a dim picture whose face measures `mean` toward TARGET_LIGHT."""
+    m = min(max(mean, 2.0), 254.0) / 255
+    gamma = float(np.clip(np.log(TARGET_LIGHT / 255) / np.log(m), 0.3, 1.0))
+    lut = (np.power(np.arange(256) / 255.0, gamma) * 255).clip(0, 255).astype(np.uint8)
+    return cv2.LUT(bgr, lut)
+
+
+def region(gray: np.ndarray, box) -> np.ndarray:
+    h, w = gray.shape[:2]
+    x, y, bw, bh = (int(round(float(v))) for v in box[:4])
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x + bw), min(h, y + bh)
+    return gray[y0:y1, x0:x1] if x1 > x0 + 4 and y1 > y0 + 4 else gray
+
+
 class Analyzer:
     def __init__(self) -> None:
         from mediapipe.tasks.python import BaseOptions
@@ -109,11 +133,25 @@ class Analyzer:
             self.detector.setInputSize((w, h))
             _, faces = self.detector.detect(bgr)
             faces = [] if faces is None else faces
+            work = bgr
+            if len(faces) == 0 and gray.mean() < LOW_LIGHT:
+                # Too dark to find the face: look again in a brightened copy.
+                work = brighten(bgr, float(gray.mean()))
+                _, faces = self.detector.detect(work)
+                faces = [] if faces is None else faces
             out["faces"] = len(faces)
             if len(faces) != 1:
                 return out
             face = faces[0]
             out["box"] = [round(float(v), 1) for v in face[:4]]
+            skin = region(gray, face)
+            face_light = float(skin.mean())
+            out["face_brightness"] = round(face_light, 1)
+            out["face_sharpness"] = round(float(cv2.Laplacian(skin, cv2.CV_64F).var()), 1)
+            if face_light < LOW_LIGHT:
+                work = brighten(bgr, face_light)
+            out["enhanced"] = work is not bgr
+            bgr = work
             crop = self.recognizer.alignCrop(bgr, face)
             feature = self.recognizer.feature(crop).flatten()
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)

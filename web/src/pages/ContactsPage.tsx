@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Building2, ChevronDown, Mail, MessageCircle, Phone, Search, Smartphone, Users, Video, X } from 'lucide-react';
+import { Building2, ChevronDown, Clock, Mail, MessageCircle, Phone, ScanFace, Search, Smartphone, UserRound, Users, Video, X } from 'lucide-react';
 import { api, calls, chat, errorMessage, type Member } from '../lib/api';
 import { useSession } from '../lib/session';
+import { isAdmin } from '../lib/workbench';
 import { Avatar } from './Avatar';
+import { HrdPersonModal } from './HrdPersonModal';
 import { useOrg } from './Layout';
 
 type DirMember = Member & { departmentName?: string | null; phone?: string };
@@ -17,19 +19,22 @@ export function ContactsPage() {
   const { org } = useOrg();
   const { user } = useSession();
   const navigate = useNavigate();
+  const admin = isAdmin(org?.myRole ?? '');
   const [members, setMembers] = useState<DirMember[] | null>(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [profile, setProfile] = useState<DirMember | null>(null);
+  const [hrdView, setHrdView] = useState<{ userId: string; tab: 'profile' | 'face' | 'attendance' } | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadMembers = () => {
     if (!org) return;
     api
       .members(org.id)
       .then((m) => setMembers(m as DirMember[]))
       .catch((e) => setError(errorMessage(e)));
-  }, [org]);
+  };
+  useEffect(loadMembers, [org]);
 
   const term = q.trim().toLowerCase();
   const groups = useMemo(() => {
@@ -196,8 +201,51 @@ export function ContactsPage() {
                 </button>
               </div>
             )}
+            {admin && org && (
+              <div className="profile-actions" style={{ marginTop: '0.4rem', paddingTop: '0.6rem', borderTop: '1px solid var(--border)' }}>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    const uid = profile.userId;
+                    setProfile(null);
+                    setHrdView({ userId: uid, tab: 'profile' });
+                  }}
+                >
+                  <UserRound size={15} aria-hidden /> แก้ไขโปรไฟล์ (HRD)
+                </button>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    const uid = profile.userId;
+                    setProfile(null);
+                    setHrdView({ userId: uid, tab: 'face' });
+                  }}
+                >
+                  <ScanFace size={15} aria-hidden /> ดูใบหน้าสแกน
+                </button>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    const uid = profile.userId;
+                    setProfile(null);
+                    setHrdView({ userId: uid, tab: 'attendance' });
+                  }}
+                >
+                  <Clock size={15} aria-hidden /> ตารางลงเวลา
+                </button>
+              </div>
+            )}
           </div>
         </div>
+      )}
+      {hrdView && org && (
+        <HrdPersonModal
+          orgId={org.id}
+          userId={hrdView.userId}
+          initialTab={hrdView.tab}
+          onClose={() => setHrdView(null)}
+          onChanged={loadMembers}
+        />
       )}
     </div>
   );

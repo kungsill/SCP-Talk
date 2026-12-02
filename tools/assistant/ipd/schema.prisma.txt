@@ -1,0 +1,38 @@
+// เพิ่มท้าย schema.prisma ของ IPD แล้วสร้าง migration บนฐานข้อมูลพัฒนาก่อน
+model ScpAssistantNonce {
+  nonce     String   @id
+  expiresAt DateTime
+}
+
+model ScpAssistantDraft {
+  id        String   @id @default(cuid())
+  requestId String   @unique
+  userId    String
+  kind      String
+  arguments Json
+  summary   String
+  status    String   @default("prepared")
+  expiresAt DateTime
+  result    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId, status])
+}
+
+model ScpNotifyLink {
+ userId String @id
+ connectionId String?
+ recipientId String?
+}
+model ScpNotifyOutbox {
+ eventId String @id
+ ownerId String
+ payload Json
+ state String @default("waiting")
+ attempts Int @default(0)
+ nextTry DateTime @default(now())
+ claimedAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([state,nextTry])
+}

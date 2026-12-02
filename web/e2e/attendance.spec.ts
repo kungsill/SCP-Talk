@@ -26,7 +26,7 @@ async function open(browser: Browser, a: Account, path: string, geo?: { latitude
   await page.getByLabel('อีเมล').fill(a.email);
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
-  await page.waitForURL('**/attendance*');
+  await page.waitForURL('**/attendance**');
   return page;
 }
 const shot = async (p: Page, name: string) => {
@@ -40,7 +40,7 @@ test('clock in/out inside the office area, correction through approval, monthly 
   await request.post('/api/v1/orgs/join', { headers: auth(nurse), data: { inviteCode: org.inviteCode } });
 
   // Admin sets the office location from the browser and a 200 m radius.
-  const h = await open(browser, head, '/attendance?tab=settings', OFFICE);
+  const h = await open(browser, head, '/attendance/admin?tab=settings', OFFICE);
   await h.getByRole('radio', { name: /วงกลม/ }).check();
   await h.getByRole('button', { name: 'ใช้ตำแหน่งปัจจุบัน' }).click();
   await expect(h.getByLabel('ละติจูด')).toHaveValue('13.759');
@@ -48,7 +48,7 @@ test('clock in/out inside the office area, correction through approval, monthly 
   await expect(h.locator('.save-bar')).toContainText('บันทึกแล้ว');
   // Work starts at midnight so today's clock-in is always late, whatever time the test runs.
   const cur = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
-  expect((await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head), data: { ...cur, workStart: '00:00', graceMinutes: 0, workdays: [1, 2, 3, 4, 5, 6, 7] } })).status()).toBe(200);
+  expect((await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head), data: { ...cur, workStart: '00:00', workEnd: '23:59', graceMinutes: 0, workdays: [1, 2, 3, 4, 5, 6, 7], earlyOutLock: true } })).status()).toBe(200);
 
   // Unlisted members cannot clock outside, even with a reason. In the office: accepted.
   const away = await open(browser, nurse, '/attendance', { latitude: 13.9, longitude: 100.6 });
@@ -59,6 +59,14 @@ test('clock in/out inside the office area, correction through approval, monthly 
   await n.getByRole('button', { name: 'ลงเวลาเข้างาน' }).click();
   await expect(n.locator('.clock-today')).toContainText('เข้า');
   await expect(n.getByRole('button', { name: 'ลงเวลาเข้างาน' })).toHaveCount(0); // one button: now it is ออกงาน
+  // While at work, clocking out stays closed until the end of the work day.
+  await expect(n.getByTestId('clock-out-locked')).toBeDisabled();
+  await expect(n.locator('.clock-locked')).toContainText('สแกนออกได้ตั้งแต่ 23:59 น.');
+  await expect(n.getByRole('button', { name: 'ลงเวลาออกงาน' })).toHaveCount(0);
+  // HRD switches the lock off: clocking out opens.
+  const locked = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
+  expect((await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head), data: { ...locked, earlyOutLock: false } })).status()).toBe(200);
+  await n.reload();
   await n.getByRole('button', { name: 'ลงเวลาออกงาน' }).click();
   await expect(n.locator('.clock-done')).toContainText('ลงเวลาครบแล้ว');
   await expect(n.locator('.clock-today')).not.toContainText('ออก —');

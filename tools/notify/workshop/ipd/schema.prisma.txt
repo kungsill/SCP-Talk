@@ -1,0 +1,20 @@
+// เพิ่มสอง model นี้ท้าย web/prisma/schema.prisma ของ IPD (ยังไม่แก้ User เดิม)
+model ScpNotifyLink {
+  userId       String  @id
+  connectionId String?
+  recipientId  String?
+}
+
+model ScpNotifyOutbox {
+  eventId   String   @id
+  ownerId   String
+  payload   Json
+  state     String   @default("waiting")
+  attempts  Int      @default(0)
+  nextTry   DateTime @default(now())
+  claimedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state, nextTry])
+}

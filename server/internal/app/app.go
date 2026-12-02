@@ -98,6 +98,7 @@ func Build(ctx context.Context, cfg *config.Config, d *db.DB, log *slog.Logger) 
 		go srv.RunPush(ctx)
 		go srv.RunCalls(ctx)
 		go srv.RunHealth(ctx)
+		go srv.RunAssistantAvatars(ctx)
 	}
 	return &App{Server: srv, Hub: hub, Handler: srv.Routes(ws)}
 }

@@ -20,8 +20,12 @@ import {
 import { DisconnectReason, Track, VideoPresets, type RoomOptions } from 'livekit-client';
 import { errorMessage, guestApi, type GuestMeetingInfo, type JoinGrant } from '../lib/api';
 import { formatRange } from '../lib/time';
-import { availableInputs, deviceFailureMessage } from '../lib/devices';
+import { askMediaPermission, availableInputs, deviceFailureMessage } from '../lib/devices';
 import { ChatPanel, ScreenShareToggle } from './Room';
+import { Captions } from './Captions';
+import { RecordingBanner } from './Recording';
+import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
+import { isLineBrowser } from '../lib/inapp';
 import { Tile } from './Tile';
 
 // /g/<token>: someone from outside the hospital joins one meeting. No account:
@@ -61,10 +65,23 @@ export function GuestMeetPage() {
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [inputs, setInputs] = useState({ mic: true, camera: true });
   const [error, setError] = useState('');
+  const [refused, setRefused] = useState(false);
+  const [permHelp, setPermHelp] = useState(false);
+  // Opened inside LINE: its browser cannot use mic or camera, so show how to move to Chrome / Safari.
+  const [inLine] = useState(() => isLineBrowser(navigator.userAgent));
+  const [lineHelp, setLineHelp] = useState(inLine);
 
   useEffect(() => {
     document.title = 'เข้าร่วมประชุม · SCP Talk';
-    availableInputs().then(setInputs);
+    void availableInputs().then(async (found) => {
+      setInputs(found);
+      // Allow mic and camera now (both stay off), so turning them on in the room needs no prompt.
+      if (isLineBrowser(navigator.userAgent)) return; // asking would only fail there
+      const no = (await askMediaPermission(found)) === 'denied';
+      setRefused(no);
+      setPermHelp(no);
+      setInputs(await availableInputs());
+    });
     guestApi
       .info(token)
       .then(setInfo)
@@ -81,6 +98,12 @@ export function GuestMeetPage() {
     async (p: Place | null, name: string) => {
       const res = await guestApi.join(token, p ? { guestId: p.guestId, secret: p.secret } : { name });
       if ('token' in res) {
+        // Let in at once (auto admit): keep the place so a reload rejoins.
+        if (!p && res.guestId && res.secret) {
+          const np = { guestId: res.guestId, secret: res.secret, name };
+          setPlace(np);
+          savePlace(token, np);
+        }
         setGrant(res);
         setStage('connecting');
       } else {
@@ -170,7 +193,10 @@ export function GuestMeetPage() {
               </span>
             )}
           </div>
-          <GuestRoom />
+          <GuestRoom
+            transcribe={!!info?.transcribe}
+            say={(text, at) => (place ? guestApi.say(token, { guestId: place.guestId, secret: place.secret, text, at }) : Promise.resolve())}
+          />
         </LiveKitRoom>
       </div>
     );
@@ -220,13 +246,47 @@ export function GuestMeetPage() {
             persistUserChoices={false}
             onSubmit={(c) => void submit(c)}
             onValidate={(c) => c.username.trim().length >= 2}
-            onError={(e) => setError(deviceFailureMessage(e.name, undefined))}
+            onError={(e) => {
+              if (e.name === 'NotAllowedError' && inLine) setLineHelp(true);
+              else if (e.name === 'NotAllowedError') {
+                setRefused(true);
+                setPermHelp(true);
+              } else setError(deviceFailureMessage(e.name, undefined));
+            }}
             joinLabel="ขอเข้าร่วม"
             micLabel="ไมโครโฟน"
             camLabel="กล้อง"
             userLabel="ชื่อ-นามสกุล และหน่วยงานของคุณ"
           />
-          <p className="muted small">ไม่ต้องสมัครสมาชิก · ใส่ชื่อให้ผู้จัดรู้ว่าเป็นใคร (เช่น "นพ.สมชาย รพ.เพื่อนบ้าน") · ไมค์และกล้องเริ่มปิดเสมอ</p>
+          <p className="muted small">ไม่ต้องสมัครสมาชิก · ใส่ชื่อให้ผู้จัดรู้ว่าเป็นใคร (เช่น "นพ.สมชาย รพ.เพื่อนบ้าน") · ไมค์และกล้องเริ่มปิดเสมอ (กดอนุญาตไว้ก่อนได้เลย)</p>
+          {refused && (
+            <p className="notice warn">
+              ยังไม่ได้อนุญาตไมค์หรือกล้อง (ยังเข้าประชุมเพื่อดูและฟังได้){' '}
+              <button className="btn small" onClick={() => setPermHelp(true)}>
+                วิธีเปิด
+              </button>
+            </p>
+          )}
+          {inLine && (
+            <p className="notice warn">
+              เปิดอยู่ในแอป LINE ใช้ไมค์และกล้องไม่ได้{' '}
+              <button className="btn small" onClick={() => setLineHelp(true)}>
+                เปิดใน Chrome / Safari
+              </button>
+            </p>
+          )}
+          {lineHelp && <LineBrowserHelp onClose={() => setLineHelp(false)} />}
+          {permHelp && (
+            <MediaPermissionHelp
+              want={inputs}
+              onAllowed={() => {
+                setRefused(false);
+                setPermHelp(false);
+                void availableInputs().then(setInputs);
+              }}
+              onClose={() => setPermHelp(false)}
+            />
+          )}
         </div>
       ) : null}
       <p className="muted small guest-foot">SCP Talk · โรงพยาบาลสีชมพู · แขกเห็นได้เฉพาะห้องประชุมนี้</p>
@@ -235,7 +295,7 @@ export function GuestMeetPage() {
 }
 
 /** The room for a guest: video, microphone/camera/screen, chat, leave. */
-function GuestRoom() {
+function GuestRoom({ transcribe, say }: { transcribe: boolean; say: (text: string, at: number) => Promise<unknown> }) {
   const [chatOpen, setChatOpen] = useState(false);
   const tracks = useTracks(
     [
@@ -254,6 +314,8 @@ function GuestRoom() {
   return (
     <div className="room">
       <div className="room-main">
+        <RecordingBanner />
+        <Captions transcribe={transcribe} say={say} />
         <div className="room-stage">
           {screen ? (
             <FocusLayoutContainer>

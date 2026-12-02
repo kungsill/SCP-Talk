@@ -2,7 +2,7 @@ import { request } from './api';
 
 // น้องชมพู: the hospital's AI assistant and knowledge centre.
 
-export type AssistantMode = 'auto' | 'local_only' | 'dual';
+export type AssistantMode = 'auto' | 'external' | 'search' | 'local_only' | 'dual';
 export interface AssistantInfo {
   enabled: boolean;
   name: string;
@@ -17,7 +17,7 @@ export interface AssistantInfo {
 }
 export interface AIProvider {
   id: string;
-  kind: 'ollama' | 'openai' | 'copilot';
+  kind: 'ollama' | 'openai' | 'copilot' | 'router';
   name: string;
   baseUrl: string;
   model: string;
@@ -130,7 +130,9 @@ export const categoryNames: Record<string, string> = {
   general: 'ทั่วไป',
 };
 export const levelNames: Record<string, string> = { public: 'Public · เผยแพร่ได้', internal: 'Internal · ภายในองค์กร', restricted: 'Restricted · จำกัด' };
-export const modeNames: Record<AssistantMode, string> = { auto: 'อัตโนมัติ', local_only: 'เฉพาะในเครื่อง', dual: 'Dual AI' };
+export const modeNames: Record<AssistantMode, string> = { auto: '✨ อัตโนมัติ', external: '☁️ KKU Cloud', search: '🔍 ค้นหาเว็บ', local_only: '💻 เฉพาะในเครื่อง', dual: '🤝 Dual AI' };
+/** Order in the room's mode menu. */
+export const roomModes: AssistantMode[] = ['auto', 'external', 'search', 'local_only', 'dual'];
 export const outcomeNames: Record<string, string> = {
   answered: 'ตอบแล้ว',
   no_source: 'ไม่พบในคลังความรู้',

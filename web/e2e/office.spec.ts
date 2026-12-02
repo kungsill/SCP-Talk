@@ -217,3 +217,105 @@ test('two people on one file: who else is editing, a warning before saving over,
   await b.getByRole('link', { name: 'กลับไปหน้าไฟล์' }).click();
   await expect(b).toHaveURL(/\/drive/);
 });
+
+test('เอกสารใหม่: a blank Word / Excel / PowerPoint file is made in Drive and opens in SCP Office', async ({ page, request }) => {
+  test.setTimeout(300_000);
+  const info = await (await request.get('/api/v1/server-info')).json();
+  test.skip(!['word', 'grid', 'deck'].every((a) => info.officeApps?.includes(a)), 'SCP Office web apps are not built on this server');
+  const u = await register(request, 'Newdoc');
+  const auth = { Authorization: 'Bearer ' + u.token };
+  const org = await (await request.post('/api/v1/orgs', { headers: auth, data: { name: 'เอกสารใหม่ ' + tag } })).json();
+  if (info.termsVersion) await request.post('/api/v1/me/terms', { headers: auth, data: { version: info.termsVersion } });
+  await signIn(page, u.email, '/docs');
+  await page.waitForURL((url) => url.pathname === '/docs');
+
+  const make = async (kind: string, title: string, fileName: string) => {
+    await page.goto('/docs');
+    await page.getByRole('button', { name: 'เอกสารใหม่' }).click();
+    const dlg = page.getByRole('dialog', { name: 'เอกสารใหม่' });
+    await dlg.getByText(kind, { exact: true }).click();
+    await expect(dlg.getByLabel('เก็บไว้ที่ (เมนูไฟล์)')).toHaveValue('');
+    await expect(dlg.getByText('ใครเห็นได้บ้าง')).toHaveCount(0);
+    await dlg.getByLabel('ชื่อเอกสาร').fill(title);
+    await dlg.getByRole('button', { name: 'สร้างเอกสาร' }).click();
+    await page.waitForURL('**/edit/**from=docs**');
+    await expect(page.locator('.office-title')).toContainText(fileName);
+    await expect(page.getByRole('status')).toContainText('แก้ไขแล้วกด บันทึก', { timeout: 120_000 });
+    return new URL(page.url()).pathname.split('/').pop()!;
+  };
+
+  // Word: the blank file opens, Thai typed there is saved back to Drive.
+  const id = await make('Word', 'บันทึกข้อความ/ใหม่', 'บันทึกข้อความ ใหม่.docx'); // no '/' in a file name
+  // On a cold start the app takes a few seconds after "ready" before it takes typing.
+  await page.waitForTimeout(10_000);
+  const box = (await page.locator('iframe').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
+  await page.keyboard.type('เรียน ผู้อำนวยการ ' + tag);
+  await page.screenshot({ path: test.info().outputPath('new-word.png') });
+  await page.keyboard.press('Control+S');
+  await expect(page.getByRole('status')).toContainText('บันทึกเป็นรุ่นใหม่แล้ว', { timeout: 30_000 });
+  const saved = Buffer.from(await (await request.get(`/api/v1/files/${id}`, { headers: auth })).body());
+  expect(zipText(saved, /^word\/document\.xml$/)).toContain(tag);
+  await page.getByRole('link', { name: 'กลับไปหน้าเอกสาร' }).click();
+  await page.waitForURL('**/docs');
+
+  await make('Excel', 'งบประมาณ ' + tag, `งบประมาณ ${tag}.xlsx`);
+  await make('PowerPoint', 'นำเสนอ ' + tag, `นำเสนอ ${tag}.pptx`);
+
+  // All three are Drive files at the top level, named from the title.
+  const list = await (await request.get(`/api/v1/orgs/${org.id}/drive?folder=&q=`, { headers: auth })).json();
+  const names = list.files.map((f: { name: string }) => f.name);
+  expect(names).toEqual(expect.arrayContaining(['บันทึกข้อความ ใหม่.docx', `งบประมาณ ${tag}.xlsx`, `นำเสนอ ${tag}.pptx`]));
+});
+
+test('on a phone, Word / Excel / PowerPoint open in the reading view; แก้ไข switches to the editor', async ({ page, request }) => {
+  const word = await withFile(request, 'phone', 'บันทึกข้อความ.docx', 'e2e/fixtures/memo.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  const put = async (name: string, fixture: string, mimeType: string) => {
+    const up = await request.post(`/api/v1/files?orgId=${word.org.id}&folderId=`, { headers: word.auth, multipart: { file: { name, mimeType, buffer: readFileSync(fixture) } } });
+    expect(up.status(), await up.text()).toBe(201);
+    return (await up.json()).id as string;
+  };
+  const sheet = await put('งบประมาณ.xlsx', 'e2e/fixtures/budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const deck = await put('แผนงาน.pptx', 'e2e/fixtures/plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  const at = (id: string) => `/edit/${id}?org=${word.org.id}&folder=`;
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/login?next=' + encodeURIComponent(at(word.file.id)));
+  await page.getByLabel('เลขบัตรประชาชนหรืออีเมล').fill(word.email);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
+
+  // Word: the document's text, flowing to the phone's width; no editor loaded.
+  const doc = page.getByTestId('office-reader-word');
+  await expect(doc).toContainText('บันทึกข้อความ', { timeout: 20_000 });
+  await expect(doc).toContainText('ส่วนราชการ');
+  expect(await doc.evaluate((el) => el.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await expect(page.locator('.office-stage iframe')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'ดาวน์โหลด' })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-word.png` });
+
+  // The editor is one tap away (when the server has it).
+  const info = await (await request.get('/api/v1/server-info')).json();
+  if (info.officeApps?.includes('word')) {
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'แก้ไข' }).click();
+    await expect(page.locator('.office-stage iframe')).toHaveCount(1);
+    await page.getByRole('button', { name: 'กลับไปโหมดอ่าน' }).click();
+    await expect(doc).toContainText('บันทึกข้อความ', { timeout: 20_000 });
+  }
+
+  // Excel: a table with column letters and row numbers.
+  await page.goto(at(sheet));
+  const table = page.getByRole('table', { name: 'budget' });
+  await expect(table).toBeVisible({ timeout: 20_000 });
+  await expect(table.getByRole('row').nth(1)).toContainText('รายการ');
+  await expect(table.getByRole('cell', { name: 'ถุงมือยาง' })).toBeVisible();
+  await expect(table.getByRole('cell', { name: '250' })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-excel.png` });
+
+  // PowerPoint: one card per slide with its text.
+  await page.goto(at(deck));
+  await expect(page.getByRole('region', { name: 'สไลด์ 2' })).toContainText('แผนงานไตรมาส 1', { timeout: 20_000 });
+  await expect(page.getByText('สไลด์ 1 / 2')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-slides.png` });
+});

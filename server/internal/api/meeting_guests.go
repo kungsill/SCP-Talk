@@ -14,9 +14,10 @@ import (
 )
 
 // Guests: people outside the organization (another hospital, a speaker, a
-// vendor) join one meeting through a link. They give a name, always wait for a
-// host to let them in, can only be in that meeting's room, and the link stops
-// working when the meeting ends or the organizer turns it off.
+// vendor) join one meeting through a link. They give a name and wait for a
+// host to let them in, unless a host turned on "auto admit" for the link (no
+// host stays in the room). They can only be in that meeting's room, and the
+// link stops working when the meeting ends or the organizer turns it off.
 
 const (
 	guestIdentityPrefix = "guest-"
@@ -25,16 +26,18 @@ const (
 )
 
 type guestLinkDTO struct {
-	Enabled bool   `json:"enabled"`
-	Token   string `json:"token,omitempty"`
-	URL     string `json:"url,omitempty"` // on the public address, so it works from outside
-	Waiting int    `json:"waiting"`
-	InRoom  int    `json:"admitted"`
+	Enabled bool `json:"enabled"`
+	// AutoAdmit lets guests with the link in without a host's approval.
+	AutoAdmit bool   `json:"autoAdmit"`
+	Token     string `json:"token,omitempty"`
+	URL       string `json:"url,omitempty"` // on the public address, so it works from outside
+	Waiting   int    `json:"waiting"`
+	InRoom    int    `json:"admitted"`
 }
 
 func (s *Server) guestLinkInfo(ctx context.Context, meetingID string) (guestLinkDTO, error) {
 	var out guestLinkDTO
-	err := s.DB.QueryRow(ctx, `SELECT token FROM meeting_guest_links WHERE meeting_id = ?`, meetingID).Scan(&out.Token)
+	err := s.DB.QueryRow(ctx, `SELECT token, auto_admit FROM meeting_guest_links WHERE meeting_id = ?`, meetingID).Scan(&out.Token, &out.AutoAdmit)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
@@ -76,6 +79,46 @@ func (s *Server) createGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(ctx, s.DB, r, m.OrgID, "meeting.guest_link_on", m.ID, "")
+	out, err := s.guestLinkInfo(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, out)
+	return nil
+}
+
+// PATCH /api/v1/meetings/{id}/guest-link (hosts) {autoAdmit}: guests come
+// straight in, or wait for a host again. Turning it on lets in those waiting.
+func (s *Server) updateGuestLink(w http.ResponseWriter, r *http.Request) error {
+	m, err := s.hostMeetingAs(r, false)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		AutoAdmit *bool `json:"autoAdmit"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.AutoAdmit == nil {
+		return badRequest("ไม่มีการเปลี่ยนแปลง")
+	}
+	ctx := r.Context()
+	res, err := s.DB.Exec(ctx, `UPDATE meeting_guest_links SET auto_admit = ? WHERE meeting_id = ?`, *in.AutoAdmit, m.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errf(409, "guest_link_off", "ยังไม่ได้เปิดลิงก์สำหรับแขก")
+	}
+	action := "meeting.guest_auto_admit_off"
+	if *in.AutoAdmit {
+		action = "meeting.guest_auto_admit_on"
+		if _, err := s.DB.Exec(ctx, `UPDATE meeting_guests SET status = 'admitted', decided_at = ?, decided_by = ? WHERE meeting_id = ? AND status = 'waiting'`, now(), userID(r), m.ID); err != nil {
+			return err
+		}
+	}
+	s.audit(ctx, s.DB, r, m.OrgID, action, m.ID, "")
 	out, err := s.guestLinkInfo(ctx, m.ID)
 	if err != nil {
 		return err
@@ -129,6 +172,7 @@ type guestMeetingDTO struct {
 	StartAt   int64  `json:"startAt"`
 	EndAt     int64  `json:"endAt"`
 	State     string `json:"state"` // open | not_yet | ended | cancelled
+	Transcribe bool  `json:"transcribe"`
 }
 
 func guestState(m *meetingDTO) string {
@@ -154,7 +198,7 @@ func (s *Server) guestMeeting(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := guestMeetingDTO{Title: m.Title, StartAt: m.StartAt, EndAt: m.EndAt, State: guestState(m)}
+	out := guestMeetingDTO{Title: m.Title, StartAt: m.StartAt, EndAt: m.EndAt, State: guestState(m), Transcribe: m.Transcribe}
 	_ = s.DB.QueryRow(ctx, `SELECT name FROM organizations WHERE id = ?`, m.OrgID).Scan(&out.OrgName)
 	for _, p := range m.Participants {
 		if p.UserID == m.OrganizerID {
@@ -168,6 +212,7 @@ func (s *Server) guestMeeting(w http.ResponseWriter, r *http.Request) error {
 // POST /api/v1/guest/meetings/{token}/join (public)
 //
 //	first call  {name}              -> 202 {status: waiting, guestId, secret}
+//	                                   (auto admit: 200 room pass with guestId, secret)
 //	later calls {guestId, secret}   -> 202 waiting | 403 denied | 200 room pass
 func (s *Server) guestJoin(w http.ResponseWriter, r *http.Request) error {
 	if !s.mediaConfigured() {
@@ -216,7 +261,19 @@ func (s *Server) guestJoin(w http.ResponseWriter, r *http.Request) error {
 		if n >= maxGuestsPerMeeting {
 			return errf(409, "too_many_guests", "ห้องนี้มีแขกครบจำนวนแล้ว")
 		}
+		var autoAdmit bool
+		if err := s.DB.QueryRow(ctx, `SELECT auto_admit FROM meeting_guest_links WHERE meeting_id = ?`, m.ID).Scan(&autoAdmit); err != nil {
+			return err
+		}
 		id, secret := newID(), randomToken()
+		if autoAdmit {
+			// No host needed: the guest is let in at once (recorded as decided by nobody).
+			if _, err := s.DB.Exec(ctx, `INSERT INTO meeting_guests (id, meeting_id, name, secret_hash, status, ip, requested_at, decided_at) VALUES (?, ?, ?, ?, 'admitted', ?, ?, ?)`,
+				id, m.ID, name, auth.HashToken(secret), ip, now(), now()); err != nil {
+				return err
+			}
+			return s.guestPass(w, m, id, secret, name)
+		}
 		if _, err := s.DB.Exec(ctx, `INSERT INTO meeting_guests (id, meeting_id, name, secret_hash, status, ip, requested_at) VALUES (?, ?, ?, ?, 'waiting', ?, ?)`,
 			id, m.ID, name, auth.HashToken(secret), ip, now()); err != nil {
 			return err
@@ -245,12 +302,19 @@ func (s *Server) guestJoin(w http.ResponseWriter, r *http.Request) error {
 	case "denied":
 		return errf(403, "admission_denied", "ผู้จัดไม่อนุญาตให้เข้าห้องประชุมนี้")
 	}
+	return s.guestPass(w, m, in.GuestID, in.Secret, name)
+}
+
+// guestPass hands an admitted guest the media pass for the meeting's room. The
+// guest's id and secret come back too, so the page can rejoin after a reload.
+func (s *Server) guestPass(w http.ResponseWriter, m *meetingDTO, guestID, secret, name string) error {
 	room := roomNamePrefix + m.ID
-	tok, exp, err := s.mediaToken(guestIdentityPrefix+in.GuestID, name+" (แขก)", room, m.OrgID, "guest", m.allowedSources(""))
+	tok, exp, err := s.mediaToken(guestIdentityPrefix+guestID, name+" (แขก)", room, m.OrgID, "guest", m.allowedSources(""))
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"serverUrl": s.Cfg.LiveKitURL, "token": tok, "room": room, "identity": guestIdentityPrefix + in.GuestID, "expiresAt": exp.UnixMilli(), "name": name})
+	writeJSON(w, 200, map[string]any{"serverUrl": s.Cfg.LiveKitURL, "token": tok, "room": room, "identity": guestIdentityPrefix + guestID, "expiresAt": exp.UnixMilli(), "name": name,
+		"guestId": guestID, "secret": secret})
 	return nil
 }
 

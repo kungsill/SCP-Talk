@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { BookOpen, ChevronLeft, ChevronRight, Eye, FilePlus2, FileText, GraduationCap, Lock, Plus, Search, Settings2, Users, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Eye, FilePlus2, FileSpreadsheet, FileText, GraduationCap, Lock, Plus, Presentation, Search, Settings2, Users, X, type LucideIcon } from 'lucide-react';
 import { avatarColor, listTime } from '../lib/chatview';
-import { api, errorMessage, type Member } from '../lib/api';
+import { api, drive, errorMessage, type DriveFolder, type Member } from '../lib/api';
 import { docs, type DocumentInfo, type DocMember, type PageNode, type Space, type SpaceFile, type SpaceVisibility, type Visibility } from '../lib/docs';
 import { useOrg } from './Layout';
+import { officeFileName } from '../lib/office';
 import { SpaceAudiencePicker, SpaceBadge, SpaceFiles } from './WikiAccess';
 import { useTrainingEnabled } from '../lib/features';
 
@@ -14,6 +15,16 @@ export const visibilityNames: Record<Visibility, string> = {
   private: 'เฉพาะคนที่เลือก',
 };
 const visibilityIcons: Record<Visibility, LucideIcon> = { org_edit: Users, org_view: Eye, private: Lock };
+
+/** What "เอกสารใหม่" makes: a shared document here, or a blank Office file in Drive opened in SCP Office. */
+type NewKind = 'doc' | 'word' | 'grid' | 'deck';
+const NEW_KINDS: { kind: NewKind; label: string; hint: string; icon: LucideIcon; ext?: string }[] = [
+  { kind: 'doc', label: 'เอกสารร่วมแก้ไข', hint: 'เขียนพร้อมกันหลายคน', icon: FileText },
+  { kind: 'word', label: 'Word', hint: '.docx', icon: FileText, ext: 'docx' },
+  { kind: 'grid', label: 'Excel', hint: '.xlsx', icon: FileSpreadsheet, ext: 'xlsx' },
+  { kind: 'deck', label: 'PowerPoint', hint: '.pptx', icon: Presentation, ext: 'pptx' },
+];
+const canWrite = (role: string) => role === 'editor' || role === 'manager';
 
 /** Small badge: who can see and edit. */
 export function VisibilityBadge({ v }: { v: Visibility }) {
@@ -147,6 +158,11 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
   const [spaceDepts, setSpaceDepts] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<NewKind>('doc');
+  const [officeApps, setOfficeApps] = useState<string[]>([]);
+  const [folders, setFolders] = useState<DriveFolder[]>([]);
+  const [rootWritable, setRootWritable] = useState(false);
+  const [folder, setFolder] = useState('');
   const load = useCallback(async () => {
     if (!org) return;
     try {
@@ -160,13 +176,45 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // Word/Excel/PowerPoint are offered only when the server has SCP Office.
+  useEffect(() => {
+    if (wiki) return;
+    api
+      .serverInfo()
+      .then((i) => setOfficeApps(i.officeApps ?? []))
+      .catch(() => setOfficeApps([]));
+  }, [wiki]);
+  // Office files live in Drive: offer the top-level folders I can add files to.
+  useEffect(() => {
+    if (!org || kind === 'doc') return;
+    drive
+      .list(org.id)
+      .then((l) => {
+        const writable = l.folders.filter((f) => canWrite(f.role));
+        setRootWritable(canWrite(l.role));
+        setFolders(writable);
+        setFolder((cur) => (cur && writable.some((f) => f.id === cur) ? cur : canWrite(l.role) ? '' : (writable[0]?.id ?? '')));
+      })
+      .catch((e) => setError(errorMessage(e)));
+  }, [org, kind]);
+  async function createOffice(orgId: string) {
+    const ext = NEW_KINDS.find((x) => x.kind === kind)?.ext ?? 'docx';
+    if (!rootWritable && !folder) throw new Error('ไม่มีโฟลเดอร์ในเมนูไฟล์ที่คุณเพิ่มไฟล์ได้ กรุณาติดต่อผู้ดูแล');
+    const blank = await fetch(`/office-templates/blank.${ext}`);
+    if (!blank.ok) throw new Error('ไม่พบไฟล์ต้นแบบ กรุณาลองใหม่');
+    const file = new File([await blank.blob()], officeFileName(title, ext), { type: blank.headers.get('Content-Type') ?? '' });
+    const f = await drive.upload(`orgId=${encodeURIComponent(orgId)}&folderId=${encodeURIComponent(folder)}`, file);
+    navigate(`/edit/${encodeURIComponent(f.id)}?org=${encodeURIComponent(orgId)}&folder=${encodeURIComponent(folder)}&from=docs`);
+  }
   async function create(e: FormEvent) {
     e.preventDefault();
     if (!org) return;
     if (wiki && spaceVis === 'departments' && spaceDepts.size === 0) return setError('เลือกหน่วยงานที่ดูได้อย่างน้อย 1 หน่วย');
     setBusy(true);
     try {
-      if (wiki) {
+      if (!wiki && kind !== 'doc') {
+        await createOffice(org.id);
+      } else if (wiki) {
         const r = await docs.createSpace(org.id, title, spaceVis, spaceVis === 'departments' ? [...spaceDepts] : []);
         navigate('/wiki/' + r.space.id);
       } else {
@@ -276,6 +324,19 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
                 <X size={18} aria-hidden />
               </button>
             </header>
+            {!wiki && officeApps.length > 0 && (
+              <fieldset className="new-kind">
+                <legend>ชนิด</legend>
+                {NEW_KINDS.filter((k) => k.kind === 'doc' || officeApps.includes(k.kind)).map((k) => (
+                  <label key={k.kind} className={'new-kind-option k-' + k.kind + (kind === k.kind ? ' on' : '')}>
+                    <input type="radio" name="kind" checked={kind === k.kind} onChange={() => setKind(k.kind)} />
+                    <k.icon size={20} aria-hidden />
+                    <strong>{k.label}</strong>
+                    <span className="muted small">{k.hint}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <label>
               {wiki ? 'ชื่อพื้นที่' : 'ชื่อเอกสาร'}
               <input required autoFocus maxLength={200} value={title} placeholder={wiki ? 'เช่น คู่มืองานพยาบาล' : 'เช่น แผนงานเดือนธันวาคม'} onChange={(e) => setTitle(e.target.value)} />
@@ -291,6 +352,20 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
                   setError('');
                 }}
               />
+            ) : kind !== 'doc' ? (
+              <label>
+                เก็บไว้ที่ (เมนูไฟล์)
+                <select value={folder} onChange={(e) => setFolder(e.target.value)}>
+                  {rootWritable && <option value="">ไฟล์ขององค์กร (หน้าแรก)</option>}
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      📁 {f.name}
+                      {f.restricted ? ' (จำกัดสิทธิ์)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted small">ใครเห็นและแก้ได้เป็นไปตามสิทธิ์ของโฟลเดอร์ · สร้างแล้วเปิดในโปรแกรม SCP Office ทันที</span>
+              </label>
             ) : (
               <VisibilityPicker value={visibility} onChange={setVisibility} />
             )}
@@ -304,7 +379,7 @@ export function DocsPage({ wiki = false }: { wiki?: boolean }) {
                 ยกเลิก
               </button>
               <button className="btn primary" disabled={busy}>
-                {wiki ? 'สร้างพื้นที่' : 'สร้างเอกสาร'}
+                {wiki ? 'สร้างพื้นที่' : busy && kind !== 'doc' ? 'กำลังเปิด…' : 'สร้างเอกสาร'}
               </button>
             </div>
           </form>

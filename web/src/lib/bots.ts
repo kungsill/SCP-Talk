@@ -5,6 +5,7 @@ export type BotInput = Pick<ChatBot, 'appId' | 'name' | 'description' | 'welcome
 export const bots = {
   list: (orgId: string) => request<ChatBot[]>('GET', '/api/v1/bots?orgId=' + encodeURIComponent(orgId)),
   save: (input: BotInput, id?: string) => request<ChatBot>(id ? 'PUT' : 'POST', '/api/v1/bots' + (id ? '/' + encodeURIComponent(id) : ''), input),
+  remove: (id: string) => request<null>('DELETE', '/api/v1/bots/' + encodeURIComponent(id)),
   open: (id: string) => request<{ conversationId: string }>('POST', '/api/v1/bots/' + encodeURIComponent(id) + '/open'),
   action: (conversationId: string, index: number, clientMsgId: string) => request<Message>('POST', `/api/v1/conversations/${encodeURIComponent(conversationId)}/bot-actions/${index}`, { clientMsgId }),
   async avatar(id: string, image: Blob) {

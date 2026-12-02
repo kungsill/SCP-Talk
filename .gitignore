@@ -31,3 +31,11 @@ experiments/**/.flutter-plugins-dependencies
 # Face models and MediaPipe WebAssembly (tools/fetch-face-models.ps1)
 tools/face_service/models/
 web/public/face/
+
+# SCP Office build dropped at the repo root (the bundle uses .local/office)
+/office/
+
+# Built server binary and the rendered promo video/screenshots (made by docs/promo/*.mjs)
+/server/scptalk-server.exe
+docs/promo/out/
+docs/promo/shots/

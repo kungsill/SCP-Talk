@@ -14,6 +14,7 @@ const SCP_NAME_QUESTION = 'ชื่อ-นามสกุล';
 
 // รันจาก editor เพื่อสร้างลิงก์ให้เจ้าของอีเมลใน SCP_LINK_EMAIL
 function createConnection() {
+  scpRequireAdmin_();
   const email = scpEmail_();
   const result = scpRequest_('post', '/connections', { externalId: email });
   PropertiesService.getScriptProperties().setProperty(scpKey_('pending', email), result.id);
@@ -23,6 +24,7 @@ function createConnection() {
 
 // เมื่อเจ้าของอีเมลกดยืนยันใน SCP Talk แล้ว ให้รันฟังก์ชันนี้จาก editor
 function confirmConnection() {
+  scpRequireAdmin_();
   const email = scpEmail_();
   const properties = PropertiesService.getScriptProperties();
   const key = scpKey_('pending', email);
@@ -41,6 +43,7 @@ function confirmConnection() {
 
 // รันครั้งเดียวเพื่อติดตั้ง trigger ผูกกับฟอร์ม รันซ้ำไม่สร้าง trigger ซ้ำ
 function installTriggers() {
+  scpRequireAdmin_();
   scpConfig_();
   const form = FormApp.openById(SCP_FORM_ID);
   if (!form.collectsEmail()) throw new Error('เปิดรวบรวมอีเมลแบบ Verified ใน Google Forms ก่อน');
@@ -137,6 +140,7 @@ function retryPending() {
 
 // ใช้ตรวจด้วยตัวเองหลัง confirmConnection สำเร็จ โดยยังไม่ต้องส่งฟอร์ม
 function testLinkedAccount() {
+  scpRequireAdmin_();
   const email = scpEmail_();
   const recipient = PropertiesService.getScriptProperties().getProperty(scpKey_('recipient', email));
   if (!recipient) throw new Error('เชื่อมอีเมลนี้ด้วย createConnection และ confirmConnection ก่อน');
@@ -145,6 +149,16 @@ function testLinkedAccount() {
     title: 'ทดสอบ Google Forms', body: 'เชื่อม Google Forms กับบัญชี SCP Talk ของคุณสำเร็จแล้ว',
   });
   console.log('รับข้อความเข้าระบบแล้ว: ' + result.notificationId);
+}
+
+// เมื่อเปิดหน้า portal ในโปรเจกต์เดียวกัน: ป้องกันพนักงานเรียกฟังก์ชันตั้งค่าของแอดมินผ่าน google.script.run
+// ไม่บังคับ Session สำหรับ trigger ส่งฟอร์ม/คิว เพราะ trigger ไม่ใช่การเข้าสู่ระบบพนักงาน
+function scpRequireAdmin_() {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('SCP_PORTAL_ENABLED') !== 'true' && typeof scpPortalBegin !== 'function') return;
+  const email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  const admins = String(p.getProperty('SCP_ADMIN_EMAILS') || '').toLowerCase().split(',').map(s => s.trim());
+  if (!email || !admins.includes(email)) throw new Error('ฟังก์ชันตั้งค่านี้สำหรับแอดมินเท่านั้น');
 }
 
 function scpConfig_() {

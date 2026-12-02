@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Copy, KeyRound, MessageSquareShare, Pencil, Plus, RefreshCw, Search, Trash2, UserMinus, X } from 'lucide-react';
+import { Building2, Clock, Copy, KeyRound, MessageSquareShare, Pencil, Plus, RefreshCw, ScanFace, Search, Trash2, UserMinus, UserRound, X } from 'lucide-react';
 import { api, errorMessage, type AutoGroup, type Member, type Org } from '../lib/api';
 import { useNavigate } from 'react-router';
 import { deptTree, withSubDepts } from '../lib/orgview';
 import { useSession } from '../lib/session';
 import { Avatar } from './Avatar';
+import { HrdPersonModal } from './HrdPersonModal';
 import { useOrg } from './Layout';
 import { OrgStickers } from './OrgStickers';
 
@@ -25,6 +26,7 @@ export function OrgPage() {
   const [q, setQ] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [editing, setEditing] = useState<Member | null>(null);
+  const [hrdView, setHrdView] = useState<{ userId: string; tab: 'profile' | 'face' | 'attendance' } | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
   const [notice, setNotice] = useState('');
@@ -101,8 +103,6 @@ export function OrgPage() {
   const isAdmin = org?.myRole === 'owner' || org?.myRole === 'admin';
   if (!org) return error ? <p className="error">{error}</p> : <p className="muted">กำลังโหลด…</p>;
   const signUpLink = `${location.origin}/login?mode=register`;
-  // Admins edit those below them, and their own title and department.
-  const canManage = (m: Member) => isAdmin && (m.userId === user?.id || rank(m.role) < rank(org.myRole));
 
   return (
     <div className="org-page">
@@ -179,7 +179,12 @@ export function OrgPage() {
           <ul className="people card contact-list org-members">
             {shown.map((m) => (
               <li key={m.userId}>
-                <span className="contact-main static">
+                <button
+                  type="button"
+                  className="contact-main"
+                  onClick={() => (isAdmin ? setHrdView({ userId: m.userId, tab: 'profile' }) : undefined)}
+                  title={isAdmin ? `กดเพื่อดูข้อมูลโปรไฟล์ รูปใบหน้า และตารางลงเวลาของ ${m.displayName}` : m.displayName}
+                >
                   <Avatar name={m.displayName} userId={m.userId} fileId={m.avatarFileId} />
                   <span className="contact-text">
                     <strong>
@@ -188,21 +193,40 @@ export function OrgPage() {
                     </strong>
                     <span className="muted small">
                       {[m.title || m.email, m.departmentName].filter(Boolean).join(' · ')}
-                      {isAdmin && (m.backofficeId ? ` · BACKoffice ${m.backofficeId}` : ' · ไม่มี BACKoffice ID')}
+                      {isAdmin && (m.backofficeId ? ` · BACKoffice #${m.backofficeId}` : ' · ไม่มี BACKoffice ID')}
                     </span>
                   </span>
-                </span>
+                </button>
                 {m.role !== 'member' && <span className={'sbadge ' + roleTone[m.role]}>{roleLabel[m.role] ?? m.role}</span>}
                 {isAdmin && (
                   <span className="contact-actions">
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      title="ดูและแก้ไขข้อมูลโปรไฟล์"
+                      onClick={() => setHrdView({ userId: m.userId, tab: 'profile' })}
+                    >
+                      <UserRound size={15} aria-hidden /> โปรไฟล์
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      title="ดูรูปใบหน้าสแกนและอนุมัติ/รีเซ็ตใบหน้า"
+                      onClick={() => setHrdView({ userId: m.userId, tab: 'face' })}
+                    >
+                      <ScanFace size={15} aria-hidden /> ใบหน้า
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      title="ดูตารางลงเวลาและปรับเวลาเข้า-ออก"
+                      onClick={() => setHrdView({ userId: m.userId, tab: 'attendance' })}
+                    >
+                      <Clock size={15} aria-hidden /> ลงเวลา
+                    </button>
                     {m.managed && m.userId !== user?.id && (
                       <button className="icon-btn" aria-label="รีเซ็ตรหัสผ่าน" title="รีเซ็ตรหัสผ่านกลับเป็นรหัสเริ่มต้น" onClick={() => resetPassword(m)}>
                         <KeyRound size={18} aria-hidden />
-                      </button>
-                    )}
-                    {canManage(m) && (
-                      <button className="icon-btn" aria-label={`แก้ไข ${m.displayName}`} title="แก้ไขตำแหน่ง หน่วยงาน บทบาท" onClick={() => setEditing(m)}>
-                        <Pencil size={17} aria-hidden />
                       </button>
                     )}
                   </span>
@@ -293,6 +317,15 @@ export function OrgPage() {
           !isAdmin && <p className="notice">ขอรหัสเชิญจากผู้ดูแลองค์กรเพื่อชวนเพื่อนร่วมงาน</p>
         ))}
 
+      {hrdView && (
+        <HrdPersonModal
+          orgId={org.id}
+          userId={hrdView.userId}
+          initialTab={hrdView.tab}
+          onClose={() => setHrdView(null)}
+          onChanged={load}
+        />
+      )}
       {editing && (
         <EditMember
           org={org}

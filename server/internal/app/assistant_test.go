@@ -139,12 +139,41 @@ func TestNongChompoo(t *testing.T) {
 		t.Fatal("enable", st, info)
 	}
 	botID := info["userId"].(string)
+	// น้องชมพู has its own picture, which members of the organization can see.
+	if st, body, h := nurse.raw("GET", "/api/v1/users/"+botID+"/avatar", "", nil); st != 200 || h.Get("Content-Type") != "image/webp" || len(body) < 1000 {
+		t.Fatal("assistant picture", st, h.Get("Content-Type"), len(body))
+	}
 
 	// Default providers: Typhoon local (internal), KKU outside (public, off without a key), Copilot stand-in off.
 	var providers []map[string]any
 	admin.call("GET", "/api/v1/assistant/providers?orgId="+org, nil, &providers)
-	if len(providers) != 5 || providers[0]["local"] != true || providers[0]["maxLevel"] != "internal" {
+	// The router (KKU Cloud + web search, and its own Typhoon) comes first; the
+	// direct services stay behind it as fallback.
+	if len(providers) != 7 || providers[0]["kind"] != "router" || providers[0]["local"] != false || providers[0]["maxLevel"] != "public" ||
+		providers[1]["kind"] != "router" || providers[1]["local"] != true || providers[1]["maxLevel"] != "internal" {
 		t.Fatal("default providers", providers)
+	}
+	// This test talks to a fake Typhoon: switch the router rows off (and check a bad router mode is refused).
+	for _, p := range providers[:2] {
+		row := map[string]any{}
+		for k, v := range p {
+			row[k] = v
+		}
+		row["orgId"], row["enabled"] = org, false
+		for _, k := range []string{"id", "keySet", "usedToday", "local"} {
+			delete(row, k)
+		}
+		if st := admin.call("PUT", "/api/v1/assistant/providers/"+p["id"].(string), row, nil); st != 200 {
+			t.Fatal("switch router off", st)
+		}
+		row["model"] = "search"
+		if st := admin.call("PUT", "/api/v1/assistant/providers/"+p["id"].(string), row, nil); st != 400 {
+			t.Fatal("router row with a bad mode accepted", st)
+		}
+	}
+	providers = providers[2:]
+	if providers[0]["kind"] != "ollama" || providers[0]["local"] != true || providers[0]["maxLevel"] != "internal" {
+		t.Fatal("direct Typhoon fallback", providers)
 	}
 	for _, p := range providers {
 		if strings.HasPrefix(p["name"].(string), "KKU") && p["maxLevel"] != "public" {

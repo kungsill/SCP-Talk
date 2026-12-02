@@ -19,10 +19,12 @@ import {
 import { DeptPicker, type Dept } from './DeptPicker';
 import { FileCard } from './FileCard';
 import { useOrg } from './Layout';
+import { AssistantWorkAdmin } from './AssistantWorkAdmin';
+import { assistantTools } from '../lib/assistant-tools';
 
 // จัดการ › น้องชมพู: turn it on, its policy, AI providers, knowledge base, statistics.
 
-type Tab = 'overview' | 'providers' | 'kb';
+type Tab = 'overview' | 'providers' | 'kb' | 'work';
 
 export function AssistantAdminPage() {
   const { org } = useOrg();
@@ -46,9 +48,7 @@ export function AssistantAdminPage() {
     <section className="ai-admin">
       <header className="page-head">
         <div className="ai-admin-brand">
-          <span className="ai-avatar" aria-hidden>
-            <Bot size={26} />
-          </span>
+          <img className="ai-avatar photo" src="/nong-chompoo.webp" alt="" width={46} height={46} />
           <div>
             <h1>{info.name}</h1>
             <p className="muted small page-sub">ผู้ช่วย AI และศูนย์รวมความรู้ของโรงพยาบาล · ตอบจากคลังความรู้ตามสิทธิ์ของแต่ละคน</p>
@@ -61,7 +61,7 @@ export function AssistantAdminPage() {
         <div className="card ai-start">
           <h2>เริ่มใช้{info.name}</h2>
           <p>ระบบจะสร้างบัญชีผู้ช่วย ห้องคุยส่วนตัวของแต่ละคน และตั้งค่า AI เริ่มต้น: Typhoon ในเครื่องโรงพยาบาล (ข้อมูลภายใน) · KKU IntelSphere (เฉพาะข้อมูลเผยแพร่ เปิดเมื่อมีกุญแจ) · Copilot (ปิดไว้จนกว่ามีสิทธิ์ SDK)</p>
-          <button className="btn primary" onClick={() => assistant.enable(org.id).then(setInfo).catch((e) => setError(errorMessage(e)))}>
+          <button className="btn primary" onClick={() => assistantTools.setAccess(org.id,true,[]).then(()=>assistant.enable(org.id)).then(setInfo).catch((e) => setError(errorMessage(e)))}>
             <Bot size={17} aria-hidden /> เปิดใช้{info.name}
           </button>
         </div>
@@ -73,6 +73,7 @@ export function AssistantAdminPage() {
                 ['overview', 'ภาพรวมและนโยบาย', Activity],
                 ['providers', 'ผู้ให้บริการ AI', Cpu],
                 ['kb', 'คลังความรู้', BookOpen],
+                ['work', 'ระบบงานและกลุ่มทดลอง', ShieldCheck],
               ] as const
             ).map(([id, label, Icon]) => (
               <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
@@ -83,6 +84,7 @@ export function AssistantAdminPage() {
           {tab === 'overview' && <Overview orgId={org.id} info={info} onChange={setInfo} />}
           {tab === 'providers' && <Providers orgId={org.id} />}
           {tab === 'kb' && <Knowledge orgId={org.id} />}
+          {tab === 'work' && <AssistantWorkAdmin orgId={org.id} />}
         </>
       )}
     </section>
@@ -110,6 +112,7 @@ function Overview({ orgId, info, onChange }: { orgId: string; info: AssistantInf
   }
   const local = providers.find((p) => p.local && p.enabled);
   const kku = providers.find((p) => p.keyEnv === 'SCP_AI_KEY_KKU');
+  const copilot = providers.find((p) => p.kind === 'copilot');
   return (
     <div className="ai-grid">
       <form className="card form" onSubmit={save} aria-label="ตั้งค่าน้องชมพู">
@@ -170,7 +173,15 @@ function Overview({ orgId, info, onChange }: { orgId: string; info: AssistantInf
           <Check ok={!!local} text={local ? `AI ในเครื่อง: ${local.model}` : 'AI ในเครื่อง (Typhoon ผ่าน Ollama) ยังไม่เปิด'} />
           <Check ok={!!kku?.keySet} text={kku?.keySet ? 'กุญแจ KKU IntelSphere ตั้งไว้แล้ว' : 'กุญแจ KKU: ใส่ SCP_AI_KEY_KKU ในไฟล์ตั้งค่าเซิร์ฟเวอร์ แล้วรีสตาร์ต'} />
           <Check ok={false} text="ยืนยันนโยบายมหาวิทยาลัยก่อนให้ KKU รับข้อมูลระดับ Internal" warn />
-          <Check ok={false} text="Copilot: ต้องมีสิทธิ์ Copilot SDK สำหรับองค์กร (บัญชีส่วนตัวไม่นับ)" warn />
+          <Check
+            ok={!!(copilot?.keySet || (copilot?.enabled && copilot?.baseUrl === 'copilot-sdk'))}
+            text={
+              copilot?.keySet
+                ? `Microsoft Copilot SDK: ตั้งกุญแจ ${copilot.keyEnv} แล้ว (${copilot.model || 'gpt-4o'})`
+                : 'Microsoft Copilot SDK: ใส่ SCP_AI_KEY_COPILOT ใน scptalk.env หรือตั้งที่อยู่เป็น copilot-sdk'
+            }
+            warn={!copilot?.keySet}
+          />
           <Check ok={(stats?.documents ?? 0) > 0} text={`คลังความรู้: ${stats?.documents ?? 0} เอกสาร`} />
         </ul>
       </section>
@@ -268,29 +279,62 @@ function ProviderCard({ orgId, p, onList, onError }: { orgId: string; p: AIProvi
   return (
     <article className={'card ai-provider' + (f.enabled ? ' on' : '')} aria-label={'ผู้ให้บริการ ' + (f.name || 'ใหม่')}>
       <header>
-        <span className={'ai-kind ' + f.kind}>{f.kind === 'ollama' ? 'ในเครื่อง' : f.kind === 'copilot' ? 'Copilot' : 'ภายนอก'}</span>
+        <span className={'ai-kind ' + f.kind}>{f.kind === 'router' ? (f.model === 'local' ? 'Router · ในเครื่อง' : 'Router · Cloud + เว็บ') : f.kind === 'ollama' ? 'ในเครื่อง' : f.kind === 'copilot' ? 'Copilot SDK' : 'ภายนอก'}</span>
         <input className="ai-pname" aria-label="ชื่อผู้ให้บริการ" value={f.name} placeholder="ชื่อ" onChange={(e) => setF({ ...f, name: e.target.value })} />
         <label className="check">
-          <input type="checkbox" checked={f.enabled} disabled={f.kind === 'copilot'} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> เปิดใช้
+          <input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> เปิดใช้
         </label>
       </header>
       {f.note && <p className="muted small">{f.note}</p>}
       <div className="ai-pgrid">
         <label>
           ประเภท
-          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as AIProvider['kind'] })}>
+          <select
+            value={f.kind}
+            onChange={(e) => {
+              const nextKind = e.target.value as AIProvider['kind'];
+              if (nextKind === 'copilot') {
+                setF({
+                  ...f,
+                  kind: nextKind,
+                  baseUrl: f.baseUrl || 'https://models.inference.ai.azure.com',
+                  model: f.model || 'gpt-4o',
+                  keyEnv: f.keyEnv || 'SCP_AI_KEY_COPILOT',
+                });
+              } else {
+                setF({ ...f, kind: nextKind });
+              }
+            }}
+          >
+            <option value="router">น้องชมพู Router (KKU Cloud · ค้นหาเว็บ · Typhoon)</option>
             <option value="ollama">Ollama ในเครื่อง (เช่น Typhoon)</option>
             <option value="openai">OpenAI-compatible (เช่น KKU IntelSphere)</option>
-            <option value="copilot">GitHub Copilot SDK (จำลอง)</option>
+            <option value="copilot">Microsoft / GitHub Copilot SDK</option>
           </select>
         </label>
         <label>
-          ที่อยู่ API
-          <input value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} placeholder="https://…/v1" />
+          ที่อยู่ API {f.kind === 'copilot' && <span className="muted small">(GitHub Models / Copilot API / copilot-sdk)</span>}
+          <input
+            value={f.baseUrl}
+            onChange={(e) => setF({ ...f, baseUrl: e.target.value })}
+            placeholder={f.kind === 'copilot' ? 'https://models.inference.ai.azure.com หรือ copilot-sdk' : 'https://…/v1'}
+          />
         </label>
         <label>
-          โมเดล
-          <input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} />
+          {f.kind === 'router' ? 'โหมดของ router' : 'โมเดล'}
+          {f.kind === 'router' ? (
+            <select value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })}>
+              <option value="">เลือกโหมด…</option>
+              <option value="external">external: KKU Cloud + ค้นหาเว็บ (ส่งออกภายนอก)</option>
+              <option value="local">local: Typhoon ใน router (ข้อมูลอยู่ในเครื่อง)</option>
+            </select>
+          ) : (
+            <input
+              value={f.model}
+              onChange={(e) => setF({ ...f, model: e.target.value })}
+              placeholder={f.kind === 'copilot' ? 'เช่น gpt-4o, gpt-4.1, gpt-4o-mini, o3-mini' : 'ชื่อโมเดล'}
+            />
+          )}
         </label>
         <label>
           ตัวแปรกุญแจ {f.keyEnv && <span className={f.keySet || !p.id ? 'ok-text' : 'warn-text'}>{p.id ? (p.keySet ? '· ตั้งแล้ว' : '· ยังไม่ตั้ง') : ''}</span>}

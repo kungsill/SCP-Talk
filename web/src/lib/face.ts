@@ -10,12 +10,15 @@ export const stepLabel: Record<FaceStep, string> = {
   front: 'มองตรงที่กล้อง',
   turn_left: 'หันซ้าย',
   turn_right: 'หันขวา',
-  blink: 'กะพริบตา',
+  blink: 'หลับตาสักครู่',
   smile: 'ยิ้ม',
 };
 
-// Slightly stricter than the server so a captured picture passes there too.
-export const LIMITS = { frontYaw: 0.08, turnYaw: 0.2, eyesOpen: 0.3, blink: 0.6, smile: 0.6, mask: 30 };
+// Slightly stricter than the server so a captured picture passes there too
+// (server: turn 0.15, closed eyes 0.5, smile 0.5). Light is the face's mean
+// grey 0..255: below `dim` the screen turns white to light the face, below
+// `dark` the person is told (the server still matches dim faces well).
+export const LIMITS = { frontYaw: 0.08, turnYaw: 0.18, eyesOpen: 0.3, blink: 0.55, smile: 0.55, mask: 30, dim: 70, dark: 40 };
 
 const NOSE = 1;
 const EDGE_IMAGE_LEFT = 234;
@@ -29,6 +32,8 @@ export interface FaceMetrics {
   blink: number;
   smile: number;
   mask: number;
+  /** Mean grey of the face (of the whole picture when no single face), 0..255. */
+  light: number;
 }
 
 /** Nose offset from the face's middle as a share of face width. */
@@ -81,6 +86,43 @@ export function maskScore(img: ImageData, p: NormalizedLandmark[]): number {
   const a = patchMean(img, p, FOREHEAD, radius);
   const b = patchMean(img, p, LOWER_FACE, radius);
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/** How far along the step a frame is, 0..1 (1: shown), for the bar under the camera. */
+export function stepProgress(step: FaceStep, m: FaceMetrics): number {
+  if (m.faces !== 1) return 0;
+  const part = (v: number, full: number) => Math.max(0, Math.min(1, v / full));
+  switch (step) {
+    case 'front':
+      return stepShown('front', m) ? 1 : part(LIMITS.frontYaw * 3 - Math.abs(m.yaw), LIMITS.frontYaw * 3);
+    case 'turn_left':
+      return part(m.yaw, LIMITS.turnYaw);
+    case 'turn_right':
+      return part(-m.yaw, LIMITS.turnYaw);
+    case 'blink':
+      return part(m.blink, LIMITS.blink);
+    case 'smile':
+      return part(m.smile, LIMITS.smile);
+  }
+}
+
+/** Mean grey (0..255) of a box of the picture, sampling every few pixels. */
+export function meanLight(img: ImageData, x0: number, y0: number, x1: number, y1: number): number {
+  const ax = Math.max(0, Math.floor(x0));
+  const ay = Math.max(0, Math.floor(y0));
+  const bx = Math.min(img.width, Math.ceil(x1));
+  const by = Math.min(img.height, Math.ceil(y1));
+  const step = Math.max(1, Math.round(Math.min(bx - ax, by - ay) / 40));
+  let sum = 0;
+  let n = 0;
+  for (let y = ay; y < by; y += step) {
+    for (let x = ax; x < bx; x += step) {
+      const o = (y * img.width + x) * 4;
+      sum += 0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2];
+      n++;
+    }
+  }
+  return n ? sum / n : 0;
 }
 
 /** Whether a measured frame shows the step (for live guidance). */
@@ -157,11 +199,14 @@ export function loadLandmarker(): Promise<FaceLandmarker> {
 export function measure(lm: FaceLandmarker, canvas: HTMLCanvasElement, at: number): FaceMetrics {
   const r = lm.detectForVideo(canvas, at);
   const faces = r.faceLandmarks.length;
-  if (faces !== 1) return { faces, yaw: 0, blink: 0, smile: 0, mask: 0 };
+  const img = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height);
+  if (faces !== 1) return { faces, yaw: 0, blink: 0, smile: 0, mask: 0, light: meanLight(img, 0, 0, img.width, img.height) };
   const p = r.faceLandmarks[0];
   const shapes = new Map((r.faceBlendshapes[0]?.categories ?? []).map((c) => [c.categoryName, c.score]));
-  const img = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height);
+  const xs = p.map((q) => q.x * img.width);
+  const ys = p.map((q) => q.y * img.height);
   return {
+    light: meanLight(img, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)),
     faces,
     yaw: yawScore(p, canvas.width),
     blink: Math.min(shapes.get('eyeBlinkLeft') ?? 0, shapes.get('eyeBlinkRight') ?? 0),

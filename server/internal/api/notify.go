@@ -397,7 +397,16 @@ func (s *Server) sendExternalNotification(w http.ResponseWriter, r *http.Request
 		if err != sql.ErrNoRows {
 			return err
 		}
+		// Prefer the dedicated chat bot room for this notify app (e.g. Refer / IPD / Billing) first;
+		// only fall back to mirroring into น้องชมพู (AI) if no enabled chat bot exists for this app.
 		botMessage, err = s.mirrorNotifyToBot(r.Context(), tx, a.ID, uid, in.Title+"\n\n"+in.Body, in.URL)
+		if err == nil && botMessage == nil {
+			assistantText := a.Name + " · " + in.Title + "\n\n" + in.Body
+			if in.URL != "" {
+				assistantText += "\n\nดูรายละเอียด: " + in.URL
+			}
+			botMessage, err = s.mirrorNotifyToAssistant(r.Context(), tx, a.ID, uid, assistantText)
+		}
 		if err != nil {
 			return err
 		}

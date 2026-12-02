@@ -32,6 +32,12 @@ func TestChatBotMenusPrivateRoomsAndNotify(t *testing.T) {
 	}
 	botID := bot["id"].(string)
 	botUser := bot["userId"].(string)
+	if bot["avatarFileId"] == nil {
+		t.Fatal("a new bot should get the SCP Bot picture", bot)
+	}
+	if st, _, h := nurse.raw("GET", "/api/v1/users/"+botUser+"/avatar", "", nil); st != 200 || h.Get("Content-Type") != "image/webp" {
+		t.Fatal("default bot picture", st, h.Get("Content-Type"))
+	}
 	if st := owner.call("POST", "/api/v1/bots", input, nil); st != 409 {
 		t.Fatal("duplicate bot", st)
 	}
@@ -109,8 +115,8 @@ func TestChatBotMenusPrivateRoomsAndNotify(t *testing.T) {
 	if st, _, _ := owner.raw("POST", "/api/v1/bots/"+botID+"/avatar", "image/png", pngBytes(t, color.White)); st != 200 {
 		t.Fatal("admin photo upload", st)
 	}
-	if st, _, _ := nurse.raw("GET", "/api/v1/users/"+botUser+"/avatar", "", nil); st != 200 {
-		t.Fatal("member could not read bot photo", st)
+	if st, _, h := nurse.raw("GET", "/api/v1/users/"+botUser+"/avatar", "", nil); st != 200 || h.Get("Content-Type") != "image/png" {
+		t.Fatal("member could not read the admin's bot photo", st, h.Get("Content-Type"))
 	}
 	if st, _, _ := outsider.raw("GET", "/api/v1/users/"+botUser+"/avatar", "", nil); st != 404 {
 		t.Fatal("photo leaked to other organization", st)
@@ -165,5 +171,85 @@ func TestChatBotMenusPrivateRoomsAndNotify(t *testing.T) {
 	}
 	if st := e.call(token, "POST", "/api/v1/notify/send", event, nil); st != 404 {
 		t.Fatal("notification reached removed member", st)
+	}
+}
+
+func TestChatBotDelete(t *testing.T) {
+	e := newEnv(t)
+	nurse := e.register("Nurse", "web")
+	outsider := e.register("Outsider", "web")
+	owner, org := setupOrg(e, nurse)
+	var app map[string]any
+	if st := owner.call("POST", "/api/v1/notify/apps", map[string]any{"orgId": org, "name": "Test", "origin": "https://test.example.test"}, &app); st != 201 {
+		t.Fatal(st, app)
+	}
+	appID := app["app"].(map[string]any)["id"].(string)
+	token := app["token"].(string)
+	input := map[string]any{"appId": appID, "name": "test", "welcome": "สวัสดี", "enabled": true, "actions": []map[string]string{}}
+	var bot map[string]any
+	if st := owner.call("POST", "/api/v1/bots", input, &bot); st != 201 {
+		t.Fatal(st, bot)
+	}
+	botID := bot["id"].(string)
+	var opened map[string]string
+	if st := nurse.call("POST", "/api/v1/bots/"+botID+"/open", nil, &opened); st != 200 {
+		t.Fatal(st, opened)
+	}
+	cid := opened["conversationId"]
+	var link map[string]any
+	e.call(token, "POST", "/api/v1/notify/connections", map[string]string{"externalId": "nurse"}, &link)
+	u, _ := url.Parse(link["connectUrl"].(string))
+	if st := nurse.call("POST", "/api/v1/notify/consent/"+u.Path[strings.LastIndex(u.Path, "/")+1:], nil, nil); st != 204 {
+		t.Fatal("consent", st)
+	}
+	var state map[string]any
+	e.call(token, "GET", "/api/v1/notify/connections/"+link["id"].(string), nil, &state)
+
+	if st := nurse.call("DELETE", "/api/v1/bots/"+botID, nil, nil); st != 403 {
+		t.Fatal("member deleted bot", st)
+	}
+	if st := outsider.call("DELETE", "/api/v1/bots/"+botID, nil, nil); st != 404 {
+		t.Fatal("other organization deleted bot", st)
+	}
+	if st := owner.call("DELETE", "/api/v1/bots/"+botID, nil, nil); st != 204 {
+		t.Fatal("delete bot", st)
+	}
+	if st := owner.call("DELETE", "/api/v1/bots/"+botID, nil, nil); st != 404 {
+		t.Fatal("deleted twice", st)
+	}
+	var list []map[string]any
+	if st := owner.call("GET", "/api/v1/bots?orgId="+org, nil, &list); st != 200 || len(list) != 0 {
+		t.Fatal("deleted bot still listed", st, list)
+	}
+	if st := nurse.call("POST", "/api/v1/bots/"+botID+"/open", nil, nil); st != 404 {
+		t.Fatal("opened deleted bot", st)
+	}
+	if st := nurse.call("GET", "/api/v1/conversations/"+cid+"/messages", nil, nil); st != 404 {
+		t.Fatal("deleted bot room still readable", st)
+	}
+	var convs []map[string]any
+	nurse.call("GET", "/api/v1/conversations", nil, &convs)
+	for _, c := range convs {
+		if c["id"] == cid {
+			t.Fatal("deleted bot room still in chat list")
+		}
+	}
+	// The SCP Notify site keeps working without its bot.
+	event := map[string]any{"recipientId": state["recipientId"], "eventId": "after-delete", "title": "แจ้งเตือน", "body": "หลังลบบอต"}
+	if st := e.call(token, "POST", "/api/v1/notify/send", event, nil); st != 202 {
+		t.Fatal("notify after bot delete", st)
+	}
+	nurse.call("GET", "/api/v1/conversations", nil, &convs)
+	for _, c := range convs {
+		if c["id"] == cid {
+			t.Fatal("notification brought the deleted bot room back")
+		}
+	}
+	// The same site can get a new bot, with a fresh room.
+	if st := owner.call("POST", "/api/v1/bots", input, &bot); st != 201 {
+		t.Fatal("recreate bot", st, bot)
+	}
+	if st := nurse.call("POST", "/api/v1/bots/"+bot["id"].(string)+"/open", nil, &opened); st != 200 || opened["conversationId"] == cid {
+		t.Fatal("new bot reused the deleted room", st, opened)
 	}
 }

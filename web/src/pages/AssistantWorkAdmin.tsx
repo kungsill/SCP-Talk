@@ -1,0 +1,37 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, errorMessage, type Member } from '../lib/api';
+import { assistantTools, type Connector } from '../lib/assistant-tools';
+
+export function AssistantWorkAdmin({orgId}:{orgId:string}) {
+ const [members,setMembers]=useState<Member[]>([]);const [pilot,setPilot]=useState(true);const [pilotIDs,setPilotIDs]=useState<string[]>([]);
+ const [sources,setSources]=useState<Connector[]>([]);const [routes,setRoutes]=useState<{appId:string;name:string;toAssistant:boolean}[]>([]);
+ const empty={id:'',orgId,kind:'ipd' as 'ipd'|'refer',name:'',baseUrl:'',keyEnv:'SCP_ASSISTANT_BRIDGE_IPD',enabled:false,allowDrafts:false,notifyAppId:''};
+ const [form,setForm]=useState(empty);const [error,setError]=useState('');const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);
+ const [selected,setSelected]=useState('');const [account,setAccount]=useState('');const [external,setExternal]=useState('');
+ const [links,setLinks]=useState<{userId:string;externalId:string;verifiedAt:number}[]>([]);
+ const load=useCallback(async()=>{const [m,a,c,r]=await Promise.all([api.members(orgId),assistantTools.access(orgId),assistantTools.connectors(orgId),assistantTools.routes(orgId)]);setMembers(m);setPilot(a.pilotOnly);setPilotIDs(a.userIds);setSources(c);setRoutes(r)},[orgId]);
+ useEffect(()=>{void load().catch(e=>setError(errorMessage(e)))},[load]);
+ useEffect(()=>{setLinks([]);if(selected)void assistantTools.accounts(selected).then(setLinks).catch(e=>setError(errorMessage(e)))},[selected]);
+ async function run(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn();setMessage('บันทึกแล้ว')}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
+ async function saveSource(e:FormEvent){e.preventDefault();await run(async()=>{await assistantTools.saveConnector(form);setForm(empty);await load()})}
+ return <div className="form">
+ {error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+ <section className="card"><h2>กลุ่มทดลองน้องชมพู</h2><label className="check"><input type="checkbox" checked={pilot} onChange={e=>setPilot(e.target.checked)}/> เปิดเฉพาะผู้ดูแลและสมาชิกที่เลือก</label><p className="small muted">ผู้ดูแลองค์กรใช้ได้เสมอ เริ่มจากกลุ่มเล็กก่อนเปิดทั้งโรงพยาบาล</p><label>สมาชิกกลุ่มทดลอง<select multiple aria-label="สมาชิกกลุ่มทดลอง" value={pilotIDs} onChange={e=>setPilotIDs([...e.target.selectedOptions].map(o=>o.value))} style={{minHeight:130}}>{members.map(m=><option key={m.userId} value={m.userId}>{m.displayName}</option>)}</select></label><button className="btn" disabled={busy} onClick={()=>void run(async()=>{await assistantTools.setAccess(orgId,pilot,pilotIDs)})}>บันทึกกลุ่มทดลอง</button></section>
+ <section className="card"><h2>ตัวเชื่อมระบบ IPD / Refer</h2><p>ติดตั้งตัวเชื่อมที่ต้นทางก่อน ตั้งกุญแจเดียวกันบนสองเซิร์ฟเวอร์ แล้วเปิดใช้งาน ข้อมูลเวรจะอ่านตามบัญชีที่ผู้ดูแลยืนยันเท่านั้น</p><p className="small">SCP Talk อ่านกุญแจจากตัวแปร SCP_ASSISTANT_BRIDGE_* ไม่แสดงค่ากุญแจบนหน้าเว็บ คำขอจะเป็นร่างและให้ผู้ใช้ยืนยันบันทึกในระบบต้นทาง</p>
+ <form className="form" onSubmit={e=>void saveSource(e)}>
+ <label>ชื่อ<input required maxLength={80} value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+ <label>ชนิด<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value as 'ipd'|'refer',allowDrafts:false,notifyAppId:'',keyEnv:e.target.value==='ipd'?'SCP_ASSISTANT_BRIDGE_IPD':'SCP_ASSISTANT_BRIDGE_REFER'})}><option value="ipd">IPD</option><option value="refer">Refer (อ่านการจอง)</option></select></label>
+ <label>URL ของ API ตัวเชื่อม<input required type="url" placeholder="https://ipd.example/api/scp-assistant" value={form.baseUrl} onChange={e=>setForm({...form,baseUrl:e.target.value})}/></label>
+ <label>ชื่อตัวแปรกุญแจบน SCP Talk<input required value={form.keyEnv} onChange={e=>setForm({...form,keyEnv:e.target.value})}/></label>
+ {form.kind==='ipd'&&<label>ใช้บัญชีที่พนักงานเชื่อม Notify จาก IPD แล้ว<select value={form.notifyAppId} onChange={e=>setForm({...form,notifyAppId:e.target.value})}><option value="">ให้ผู้ดูแลจับคู่บัญชีเท่านั้น</option>{routes.map(r=><option key={r.appId} value={r.appId}>{r.name}</option>)}</select><span className="small">เลือกช่องทางของ IPD นี้เท่านั้น พนักงานเข้าบัญชี IPD แล้วกดยืนยัน SCP Talk จึงอ่านเวรของตนได้ หากมีหลายบัญชีให้แอดมินตรวจจับคู่เอง</span></label>}
+ <label className="check"><input type="checkbox" checked={form.enabled} onChange={e=>setForm({...form,enabled:e.target.checked})}/> เปิดตัวเชื่อม</label>
+ {form.kind==='ipd'&&<label className="check"><input type="checkbox" checked={form.allowDrafts} onChange={e=>setForm({...form,allowDrafts:e.target.checked})}/> อนุญาตให้เตรียมร่างวัน off / แลกเวร</label>}
+ <div className="actions"><button className="btn primary" disabled={busy}>บันทึกตัวเชื่อม</button>{form.id&&<button type="button" className="btn ghost" onClick={()=>setForm(empty)}>ยกเลิกแก้ไข</button>}</div></form>
+ {sources.map(c=><div key={c.id} style={{padding:'12px 0'}}><strong>{c.name}</strong><p className="small">{c.enabled?'เปิด':'ปิด'} · {c.configured?'พบกุญแจบนเซิร์ฟเวอร์':'ยังไม่ตั้งกุญแจบนเซิร์ฟเวอร์'} · {c.baseUrl}</p><button className="btn small" onClick={()=>setForm({id:c.id,orgId,kind:c.kind,name:c.name,baseUrl:c.baseUrl,keyEnv:c.keyEnv,enabled:c.enabled,allowDrafts:c.allowDrafts,notifyAppId:c.notifyAppId||''})}>แก้ไข</button></div>)}
+ </section>
+ <section className="card"><h2>ยืนยันบัญชีเจ้าของข้อมูล</h2><p className="small">ตรวจรหัสบัญชีจากฐานข้อมูลต้นทางกับเจ้าหน้าที่ก่อนบันทึก ไม่จับคู่ด้วยชื่ออย่างเดียว การแก้การเชื่อมทำให้ร่างเก่าใช้ไม่ได้</p><label>ตัวเชื่อม<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">เลือกระบบ</option>{sources.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>บัญชี SCP Talk<select value={account} onChange={e=>setAccount(e.target.value)}><option value="">เลือกเจ้าหน้าที่</option>{members.map(m=><option key={m.userId} value={m.userId}>{m.displayName}</option>)}</select></label><label>รหัสบัญชีในต้นทาง<input value={external} onChange={e=>setExternal(e.target.value)} placeholder="IPD: User.id / Refer: users.id"/></label><button className="btn" disabled={busy||!selected||!account||!external} onClick={()=>void run(async()=>{await assistantTools.account(selected,account,external);setLinks(await assistantTools.accounts(selected));setExternal('')})}>ตรวจเจ้าของแล้ว บันทึกการเชื่อม</button>
+ {links.map(l=><div key={l.userId}><p>{members.find(m=>m.userId===l.userId)?.displayName||'สมาชิก'} · {l.externalId}</p><button className="btn ghost small" disabled={busy} onClick={()=>{if(confirm('ถอนการเชื่อมบัญชีนี้?'))void run(async()=>{await assistantTools.account(selected,l.userId,'',true);setLinks(await assistantTools.accounts(selected))})}}>ถอนการเชื่อม</button></div>)}
+ </section>
+ <section className="card"><h2>รับ Notify ในห้องน้องชมพู</h2><p className="small">เลือกช่องทางที่ต้องการ ข้อความยังส่งเฉพาะคนที่ยืนยันรับจากเว็บไซต์นั้น ถ้าผู้รับยังไม่อยู่กลุ่มทดลอง จะใช้กล่องแจ้งเตือน/บอตเดิม</p>{!routes.length&&<p>สร้างเว็บไซต์ที่ SCP Notify ก่อน</p>}{routes.map(r=><label className="check" key={r.appId}><input type="checkbox" disabled={busy} checked={r.toAssistant} onChange={e=>void run(async()=>{await assistantTools.route(orgId,r.appId,e.target.checked);setRoutes(await assistantTools.routes(orgId))})}/>{r.name}</label>)}</section>
+ </div>;
+}

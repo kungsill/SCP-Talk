@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarOff, Camera, ChevronDown, Clock, Link2, MapPin, Plus, ScanFace, ShieldOff, Trash2, Wifi } from 'lucide-react';
+import { CalendarOff, Camera, ChevronDown, Clock, Link2, MapPin, Plus, ScanFace, ShieldCheck, ShieldOff, Trash2, Users, Wifi } from 'lucide-react';
 import { api, attendance, errorMessage, type AttendanceSettings, type BackofficeInfo, type Member } from '../lib/api';
 import { areaM2, perimeterM, selfIntersects, type LatLng } from '../lib/geo';
 import { formatDate, formatTime } from '../lib/time';
@@ -57,6 +57,7 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
   const [newDay, setNewDay] = useState({ date: '', name: '' });
   const [members, setMembers] = useState<Member[]>([]);
   const [memberQuery, setMemberQuery] = useState('');
+  const [clockQuery, setClockQuery] = useState('');
 
   useEffect(() => {
     api.members(orgId).then(setMembers).catch((e) => setError(errorMessage(e)));
@@ -73,6 +74,13 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
 
   const draft = useMemo(() => (s ? { ...s, allowedNetworks: nets.split(',').map((n) => n.trim()).filter(Boolean) } : null), [s, nets]);
   const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  const departments = useMemo(() => {
+    const names = new Set<string>();
+    for (const m of members) {
+      if (m.departmentName) names.add(m.departmentName);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b, 'th'));
+  }, [members]);
 
   async function save() {
     if (!draft) return;
@@ -111,8 +119,122 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
   const upcoming = holidays.filter((h) => h.date >= today);
   const past = holidays.filter((h) => h.date < today);
 
+  function addClockUsers(ids: string[]) {
+    if (!s) return;
+    const set = new Set(s.clockUserIds ?? []);
+    ids.forEach((id) => set.add(id));
+    setS({ ...s, clockAccessMode: 'selected', clockUserIds: [...set] });
+  }
+
   return (
     <div className="hr-settings">
+      {/* ---------- App Clock-In Access Control ---------- */}
+      <section className="card hr-section" aria-labelledby="hr-clock-access">
+        <header className="hr-head">
+          <span className="hr-icon c-rose">
+            <ShieldCheck size={20} aria-hidden />
+          </span>
+          <div>
+            <h2 id="hr-clock-access">สิทธิ์ลงเวลาเข้า-ออกงานผ่านแอป SCP Talk</h2>
+            <p className="muted small">กำหนดว่าใครสามารถกดลงเวลาเข้า-ออกงานผ่านแอปนี้ได้ (เช่น เปิดเฉพาะแอดมิน, HRD, กลุ่มงานสุขภาพดิจิทัล หรือรายบุคคล)</p>
+          </div>
+        </header>
+        <div className="choice-cards" role="radiogroup" aria-label="กลุ่มผู้มีสิทธิ์ลงเวลาผ่านแอป">
+          {(
+            [
+              ['all', 'ทุกคนในองค์กร', 'บุคลากรทุกคนลงเวลาผ่านแอปได้', Users],
+              ['selected', 'เฉพาะรายชื่อที่กำหนด', 'จำกัดเฉพาะแอดมิน / HRD / กลุ่มนำร่องที่เลือก', ShieldCheck],
+            ] as const
+          ).map(([m, title, sub, Icon]) => {
+            const active = (s.clockAccessMode ?? 'all') === m;
+            return (
+              <label key={m} className={'choice-card' + (active ? ' on' : '')}>
+                <input type="radio" name="clockAccessMode" checked={active} onChange={() => setS({ ...s, clockAccessMode: m })} />
+                <Icon size={20} aria-hidden />
+                <strong>{title}</strong>
+                <span className="muted small">{sub}</span>
+              </label>
+            );
+          })}
+        </div>
+        {(s.clockAccessMode ?? 'all') === 'selected' && (
+          <>
+            <p className="small">
+              เลือกแล้ว <strong>{(s.clockUserIds ?? []).length}</strong> คน · คนที่ไม่ได้อยู่ในรายชื่อจะไม่สามารถกดลงเวลาผ่านแอปนี้ได้
+            </p>
+            <div className="row-form wrap">
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => addClockUsers(members.filter((m) => m.role === 'owner' || m.role === 'admin').map((m) => m.userId))}
+              >
+                + เลือกแอดมิน / HRD ทั้งหมด
+              </button>
+              <select
+                aria-label="เพิ่มทั้งหน่วยงาน"
+                defaultValue=""
+                style={{ width: 'auto', minHeight: 34 }}
+                onChange={(e) => {
+                  const dept = e.target.value;
+                  if (dept) {
+                    addClockUsers(members.filter((m) => m.departmentName === dept).map((m) => m.userId));
+                    e.target.value = '';
+                  }
+                }}
+              >
+                <option value="">+ เพิ่มทั้งหน่วยงาน…</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d} ({members.filter((m) => m.departmentName === d).length} คน)
+                  </option>
+                ))}
+              </select>
+              {(s.clockUserIds ?? []).length > 0 && (
+                <button type="button" className="btn ghost small danger-text" onClick={() => setS({ ...s, clockUserIds: [] })}>
+                  ล้างทั้งหมด
+                </button>
+              )}
+            </div>
+            <input
+              type="search"
+              aria-label="ค้นหาผู้มีสิทธิ์ลงเวลาผ่านแอป"
+              placeholder="ค้นหาชื่อ ตำแหน่ง หรือหน่วยงาน"
+              value={clockQuery}
+              onChange={(e) => setClockQuery(e.target.value)}
+            />
+            <div className="outside-members" role="group" aria-label="รายชื่อผู้มีสิทธิ์ลงเวลาผ่านแอป">
+              {members
+                .filter((m) => `${m.displayName} ${m.departmentName ?? ''} ${m.title ?? ''}`.toLocaleLowerCase().includes(clockQuery.trim().toLocaleLowerCase()))
+                .map((m) => {
+                  const checked = (s.clockUserIds ?? []).includes(m.userId);
+                  return (
+                    <label key={m.userId} className="outside-member">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setS({
+                            ...s,
+                            clockUserIds: e.target.checked
+                              ? [...(s.clockUserIds ?? []), m.userId]
+                              : (s.clockUserIds ?? []).filter((id) => id !== m.userId),
+                          })
+                        }
+                      />
+                      <span>
+                        {m.displayName}
+                        {m.role !== 'member' && <span className="sbadge brand" style={{ marginLeft: 6 }}>{m.role === 'owner' ? 'เจ้าของ' : 'แอดมิน/HRD'}</span>}
+                        {m.departmentName && <span className="muted small"> · {m.departmentName}</span>}
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+            <p className="muted small">กดปุ่ม “บันทึก” ด้านล่างเพื่อเปิดใช้สิทธิ์ที่เลือก</p>
+          </>
+        )}
+      </section>
+
       {/* ---------- Work hours ---------- */}
       <section className="card hr-section" aria-labelledby="hr-hours">
         <header className="hr-head">
@@ -163,6 +285,13 @@ export function AttendanceSettingsPanel({ orgId }: { orgId: string }) {
             })}
           </div>
         </div>
+        <label className="outside-member">
+          <input type="checkbox" checked={s.earlyOutLock !== false} onChange={(e) => setS({ ...s, earlyOutLock: e.target.checked })} />
+          <span>
+            ห้ามสแกนออกก่อนเวลาออกงาน
+            <span className="muted small"> · เข้างานแล้วปุ่มออกงานจะกดได้ตั้งแต่ {s.workEnd} น. (เฉพาะวันทำงาน) ถ้าต้องออกก่อนให้ยื่นคำขอแก้เวลา</span>
+          </span>
+        </label>
         <p className="muted small">กะเวรและตารางเวรใช้จาก BACKoffice · เวลานี้ใช้คิดสาย/ขาดในรายงานของ SCP Talk</p>
       </section>
 

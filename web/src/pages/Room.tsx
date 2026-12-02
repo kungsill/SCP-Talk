@@ -19,6 +19,8 @@ import { api, errorMessage, type LobbyEntry, type Meeting, type RoomSettings } f
 import { formatTime } from '../lib/time';
 import { Tile } from './Tile';
 import { GuestLinkCard } from './GuestLink';
+import { RecordButton, RecordingBanner } from './Recording';
+import { Captions, useAnnounceTranscribe } from './Captions';
 
 type Panel = 'none' | 'chat' | 'people';
 
@@ -80,10 +82,14 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   const unread = panel === 'chat' ? 0 : chat.chatMessages.length - seen;
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? 'none' : p));
   const canShare = meeting.screenShare !== 'hosts' || isHost;
+  const room = useRoomContext();
+  const [recording, setRecording] = useState(false);
 
   return (
     <div className="room">
       <div className="room-main">
+        <RecordingBanner self={recording ? 'คุณ' : undefined} />
+        <Captions transcribe={meeting.transcribe} say={(text, at) => api.say(meeting.id, text, at)} />
         {isHost && lobby.length > 0 && panel !== 'people' && (
           <button className="lobby-alert" onClick={() => setPanel('people')}>
             มีคนรอเข้าห้อง {lobby.length} คน — กดเพื่ออนุญาต
@@ -127,6 +133,7 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
               แชร์จอ (เฉพาะโฮสต์)
             </button>
           )}
+          {isHost && <RecordButton title={meeting.title} date={meeting.startAt} myName={room.localParticipant.name || 'โฮสต์'} onRecording={setRecording} onError={onError} />}
           <button className={'lk-button' + (panel === 'people' ? ' active' : '')} aria-pressed={panel === 'people'} onClick={() => toggle('people')}>
             ผู้เข้าร่วม ({participants.length})
             {lobby.length > 0 && <span className="badge">{lobby.length}</span>}
@@ -262,9 +269,14 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
   // Settings switch immediately and fall back if the server refuses.
   const [pending, setPending] = useState<RoomSettings>({});
   const view = { ...meeting, ...pending };
+  const announceTranscribe = useAnnounceTranscribe();
   const setting = (s: RoomSettings) => {
     setPending((p) => ({ ...p, ...s }));
-    act('settings', () => api.roomSettings(meeting.id, s)).finally(() => setPending({}));
+    act('settings', async () => {
+      const m = await api.roomSettings(meeting.id, s);
+      if (s.transcribe !== undefined) void announceTranscribe(m.transcribe);
+      return m;
+    }).finally(() => setPending({}));
   };
   const decide = (uid: string, d: 'admit' | 'deny') =>
     act(d + uid, async () => {
@@ -290,6 +302,10 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
             <label className="switch">
               <input type="checkbox" checked={view.locked} disabled={busy !== ''} onChange={(e) => setting({ locked: e.target.checked })} />
               ล็อกห้อง (ไม่รับคนเข้าเพิ่ม)
+            </label>
+            <label className="switch">
+              <input type="checkbox" checked={view.transcribe} disabled={busy !== ''} onChange={(e) => setting({ transcribe: e.target.checked })} />
+              ถอดเสียงเป็นข้อความ (ใช้สรุปการประชุม)
             </label>
             <label className="switch">
               แชร์จอได้

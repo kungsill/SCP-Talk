@@ -4,6 +4,7 @@ import { useSession } from './lib/session';
 import { Layout } from './pages/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { HandoffPage } from './pages/HandoffPage';
+import { PublicTermsPage } from './pages/PublicTermsPage';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { MeetingFormPage } from './pages/MeetingFormPage';
 import { MeetingDetailPage } from './pages/MeetingDetailPage';
@@ -35,7 +36,7 @@ const MeetPage = lazy(() => import('./pages/MeetPage').then((m) => ({ default: m
 const GuestMeetPage = lazy(() => import('./pages/GuestMeetPage').then((m) => ({ default: m.GuestMeetPage })));
 const CallPage = lazy(() => import('./pages/CallPage').then((m) => ({ default: m.CallPage })));
 
-function RequireAuth({ children }: { children: ReactNode }) {
+export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, ready } = useSession();
   const loc = useLocation();
   if (!ready) return <Loading />;
@@ -50,6 +51,9 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/handoff" element={<HandoffPage />} />
+      {/* Public: no sign-in (linked from ThaID registration and the login page). */}
+      <Route path="/terms" element={<PublicTermsPage focus="terms" />} />
+      <Route path="/privacy" element={<PublicTermsPage focus="privacy" />} />
       {/* Guests from outside: no sign-in. */}
       <Route
         path="/g/:token"
@@ -100,6 +104,7 @@ export function App() {
         <Route path="/contacts" element={<ContactsPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/attendance" element={<AttendancePage />} />
+        <Route path="/attendance/admin" element={<AttendancePage manage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/drive" element={<DrivePage />} />
         <Route path="/docs" element={<DocsPage />} />

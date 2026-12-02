@@ -41,27 +41,62 @@ export function refreshPush(): void {
 }
 
 let audio: AudioContext | null = null;
-/** A short two-note sound (louder pattern for DING). */
-export function playDing(urgent = false): void {
+
+export type AlertSoundKind = 'chat' | 'ding' | 'ai' | 'notify';
+
+/** Distinct sound patterns for chat, urgent DING, AI replies, and hospital system notifications. */
+export function playAlertSound(kind: AlertSoundKind = 'chat'): void {
   try {
     audio ??= new AudioContext();
     const ctx = audio;
-    const notes = urgent ? [988, 784, 988, 784] : [880, 1175];
-    notes.forEach((f, i) => {
+    const patterns: Record<AlertSoundKind, { notes: number[]; step: number; dur: number; gain: number; wave: OscillatorType }> = {
+      chat: { notes: [880, 1175], step: 0.13, dur: 0.12, gain: 0.16, wave: 'sine' },
+      ding: { notes: [988, 784, 988, 784, 1175], step: 0.13, dur: 0.12, gain: 0.24, wave: 'triangle' },
+      ai: { notes: [659, 880, 1318], step: 0.11, dur: 0.13, gain: 0.15, wave: 'sine' },
+      notify: { notes: [784, 1046, 1318], step: 0.13, dur: 0.15, gain: 0.2, wave: 'sine' },
+    };
+    const p = patterns[kind] ?? patterns.chat;
+    p.notes.forEach((f, i) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.frequency.value = f;
-      o.type = 'sine';
-      const t = ctx.currentTime + i * 0.14;
+      o.type = p.wave;
+      const t = ctx.currentTime + i * p.step;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      g.gain.exponentialRampToValueAtTime(p.gain, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + p.dur);
       o.connect(g).connect(ctx.destination);
       o.start(t);
-      o.stop(t + 0.14);
+      o.stop(t + p.dur + 0.01);
     });
   } catch {
     /* no audio: fine */
+  }
+}
+
+/** A short two-note sound (louder pattern for DING). */
+export function playDing(urgent = false): void {
+  playAlertSound(urgent ? 'ding' : 'chat');
+}
+
+/** Shows a native Windows/Android OS notification when the tab is minimized or in the background. */
+export function showDesktopNotification(opts: { title: string; body: string; tag?: string; urgent?: boolean; onClick?: () => void }): void {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const n = new Notification(opts.title, {
+      body: opts.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: opts.tag,
+      requireInteraction: !!opts.urgent,
+    });
+    n.onclick = () => {
+      window.focus();
+      opts.onClick?.();
+      n.close();
+    };
+  } catch {
+    /* ignore if blocked by browser */
   }
 }
 

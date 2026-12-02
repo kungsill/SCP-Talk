@@ -32,6 +32,7 @@ function portalEmail_() {
   const email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Google ไม่ส่งอีเมลที่ยืนยันแล้ว กรุณาตรวจการ Deploy/บัญชี ไม่ใช้ช่องกรอกอีเมลแทน');
   const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('SCP_PORTAL_ENABLED') !== 'true' || !String(p.getProperty('SCP_ADMIN_EMAILS') || '').trim()) throw new Error('แอดมินต้องตั้ง SCP_PORTAL_ENABLED=true และ SCP_ADMIN_EMAILS ก่อนเปิดหน้าเชื่อม');
   // แอดมินต้องกำหนดอีเมลที่อนุญาตก่อนเปิดใช้ คั่นด้วย comma
   const allowed = String(p.getProperty('SCP_ALLOWED_EMAILS') || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   if (!allowed.includes(email)) throw new Error('บัญชีนี้ยังไม่ได้รับอนุญาต กรุณาติดต่อแอดมิน');
@@ -51,6 +52,9 @@ function portalRequest_(method, path, data) {
   if (data !== undefined) options.payload = JSON.stringify(data);
   const response = UrlFetchApp.fetch(base + '/api/v1/notify' + path, options);
   const status = response.getResponseCode();
-  if (status < 200 || status >= 300) throw new Error('SCP Notify HTTP ' + status + ' กรุณาตรวจการตั้งค่า/ลิงก์');
+  if (status < 200 || status >= 300) {
+    const error = new Error('SCP Notify HTTP ' + status + ' กรุณาตรวจการตั้งค่า/ลิงก์');
+    error.status = status; throw error;
+  }
   return JSON.parse(response.getContentText());
 }

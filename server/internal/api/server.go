@@ -336,10 +336,12 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"realtime":         s.Cfg.Role != "api",
 			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
 			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
+			"meetingUrl": s.Cfg.MeetingURL, "site": s.siteOf(r),
 			"officeApps": s.officeInstalled(),
 			"gifSearch":  s.Cfg.GiphyKey != "",
 			"approvals":  !s.Cfg.ApprovalsOff,
 			"training":   s.Cfg.TrainingURL != "",
+			"thaid":      s.thaidReady(),
 		})
 		return nil
 	})
@@ -402,6 +404,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/announcements/{id}/read", s.markAnnouncement(false))
 		private("POST /api/v1/announcements/{id}/ack", s.markAnnouncement(true))
 		private("GET /api/v1/announcements/{id}/receipts", s.announcementReceipts)
+		private("POST /api/v1/announcements/{id}/nudge", s.nudgeAnnouncement)
 		private("PATCH /api/v1/announcements/{id}", s.updateAnnouncement)
 		private("DELETE /api/v1/announcements/{id}", s.deleteAnnouncement)
 		private("GET /api/v1/orgs/{id}/departments", s.listDepartments)
@@ -507,6 +510,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/bots", s.listBots)
 		private("POST /api/v1/bots", s.saveBot)
 		private("PUT /api/v1/bots/{id}", s.saveBot)
+		private("DELETE /api/v1/bots/{id}", s.deleteBot)
 		private("POST /api/v1/bots/{id}/avatar", s.botAvatar)
 		private("POST /api/v1/bots/{id}/open", s.openBot)
 		private("POST /api/v1/conversations/{id}/bot-actions/{index}", s.botActionClick)
@@ -532,6 +536,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/meetings/{id}/lobby", s.listLobby)
 		private("GET /api/v1/meetings/{id}/guest-link", s.getGuestLink)
 		private("POST /api/v1/meetings/{id}/guest-link", s.createGuestLink)
+		private("PATCH /api/v1/meetings/{id}/guest-link", s.updateGuestLink)
 		private("DELETE /api/v1/meetings/{id}/guest-link", s.deleteGuestLink)
 		public("GET /api/v1/guest/meetings/{token}", s.guestMeeting)
 		public("POST /api/v1/guest/meetings/{token}/join", s.guestJoin)
@@ -539,6 +544,30 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("PATCH /api/v1/meetings/{id}/room", s.updateRoomSettings)
 		private("POST /api/v1/meetings/{id}/participants/{uid}/role", s.setCohost)
 		private("POST /api/v1/meetings/{id}/organizer", s.transferOrganizer)
+		// What was said, and the summary (meeting_transcripts.go).
+		private("GET /api/v1/meetings/{id}/transcript", s.getTranscript)
+		private("POST /api/v1/meetings/{id}/transcript", s.postTranscript)
+		private("DELETE /api/v1/meetings/{id}/transcript", s.deleteTranscript)
+		private("PUT /api/v1/meetings/{id}/summary", s.putSummary)
+		public("POST /api/v1/guest/meetings/{token}/transcript", s.guestTranscript)
+		// People's own AI apps on the meeting site (oauth.go, mcp.go).
+		public("GET /.well-known/oauth-protected-resource", s.protectedResourceMeta)
+		public("GET /.well-known/oauth-protected-resource/mcp", s.protectedResourceMeta)
+		public("GET /.well-known/oauth-authorization-server", s.authServerMeta)
+		public("POST /oauth/register", s.oauthRegister)
+		public("GET /oauth/authorize", s.oauthAuthorize)
+		public("POST /oauth/token", s.oauthToken)
+		public("OPTIONS /oauth/register", s.oauthPreflight)
+		public("OPTIONS /oauth/token", s.oauthPreflight)
+		public("OPTIONS /.well-known/oauth-protected-resource", s.oauthPreflight)
+		public("OPTIONS /.well-known/oauth-authorization-server", s.oauthPreflight)
+		public("POST /mcp", s.mcpPost)
+		public("GET /mcp", s.mcpGet)
+		public("OPTIONS /mcp", s.oauthPreflight)
+		private("GET /api/v1/oauth/requests/{rid}", s.getOAuthRequest)
+		private("POST /api/v1/oauth/requests/{rid}", s.decideOAuthRequest)
+		private("GET /api/v1/mcp/connections", s.listMCPConnections)
+		private("DELETE /api/v1/mcp/connections/{cid}", s.revokeMCPConnection)
 
 		private("GET /api/v1/orgs/{id}/approval-templates", s.approvalsOn(s.listTemplates))
 		private("POST /api/v1/orgs/{id}/approval-templates", s.approvalsOn(s.createTemplate))
@@ -565,8 +594,12 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/orgs/{id}/attendance/face/enrollments/{eid}/photo", s.faceEnrollmentPhoto)
 		private("POST /api/v1/orgs/{id}/attendance/face/enrollments/{eid}/decision", s.decideFaceEnrollment)
 		private("GET /api/v1/orgs/{id}/attendance/face/users/{uid}/photo", s.faceUserPhoto)
+		private("DELETE /api/v1/orgs/{id}/attendance/face/users/{uid}", s.adminDeleteUserFace)
+		private("GET /api/v1/orgs/{id}/attendance/users/{uid}", s.adminUserAttendance)
+		private("POST /api/v1/orgs/{id}/attendance/users/{uid}/records", s.adminSetAttendanceRecord)
 		private("POST /api/v1/orgs/{id}/attendance/face/challenge", s.faceChallenge)
 		private("POST /api/v1/orgs/{id}/attendance/face/clock", s.faceClock)
+		private("POST /api/v1/orgs/{id}/attendance/face/challenge/{cid}/abandon", s.abandonFaceScan)
 		private("GET /api/v1/orgs/{id}/attendance/backoffice", s.backofficeInfo)
 		private("POST /api/v1/orgs/{id}/attendance/backoffice/test", s.testBackoffice)
 		private("POST /api/v1/orgs/{id}/attendance/backoffice/retry", s.retryBackoffice)
@@ -628,6 +661,19 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("DELETE /api/v1/wiki/spaces/{sid}", s.deleteSpace)
 		private("POST /api/v1/wiki/spaces/{sid}/files", s.addSpaceFiles)
 		private("GET /api/v1/assistant", s.getAssistant)
+		private("GET /api/v1/assistant/access", s.getAssistantAccess)
+		private("PUT /api/v1/assistant/access", s.setAssistantAccess)
+		private("GET /api/v1/assistant/connectors", s.listAssistantConnectors)
+		private("POST /api/v1/assistant/connectors", s.saveAssistantConnector)
+		private("GET /api/v1/assistant/connectors/{cid}/accounts", s.assistantConnectorAccounts)
+		private("PUT /api/v1/assistant/connectors/{cid}/accounts", s.assistantConnectorAccounts)
+		private("POST /api/v1/assistant/roster", s.readAssistantRoster)
+		private("POST /api/v1/assistant/drafts", s.prepareAssistantDraft)
+		private("GET /api/v1/assistant/drafts", s.listAssistantDrafts)
+		private("POST /api/v1/assistant/drafts/{did}/confirm", s.confirmAssistantDraft)
+		private("DELETE /api/v1/assistant/drafts/{did}", s.confirmAssistantDraft)
+		private("GET /api/v1/assistant/notify-routes", s.getAssistantNotifyRoutes)
+		private("PUT /api/v1/assistant/notify-routes", s.setAssistantNotifyRoute)
 		private("POST /api/v1/assistant/enable", s.enableAssistant)
 		private("PUT /api/v1/assistant/settings", s.updateAssistant)
 		private("POST /api/v1/assistant/open", s.openAssistant)
@@ -656,6 +702,8 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		public("POST /api/v1/auth/web/refresh", s.webRefresh)
 		public("POST /api/v1/auth/web/logout", s.webLogout)
 		public("POST /api/v1/auth/web/handoff", s.exchangeHandoff)
+		public("GET /api/v1/auth/thaid/start", s.thaidStart)
+		public("GET /api/v1/auth/thaid/callback", s.thaidCallback)
 		private("POST /api/v1/web-handoff", s.createHandoff)
 	}
 	if ws != nil {

@@ -40,6 +40,7 @@ type Config struct {
 	VideoURL         string
 	// Web-first meetings.
 	PublicURL     string // e.g. https://talk.example.org; used for links handed to apps
+	MeetingURL    string // e.g. https://meeting.example.org: the meetings-only site (same server); its /mcp lets people's own AI read their meetings
 	WebDir        string // built web client (web/dist); empty disables serving
 	OfficeDir     string // SCP Office web apps (word/, grid/, deck/, pdf/); empty disables /office/
 	LiveKitURL    string // wss://media.example.org (ws:// only for loopback)
@@ -72,6 +73,14 @@ type Config struct {
 	TrainingDashboardURL string // SCP_TRAINING_DASHBOARD_URL: organization overview script
 	TrainingPasscode     string // SCP_TRAINING_PASSCODE: the scripts' shared passcode
 	TrainingAcademyURL   string // SCP_TRAINING_ACADEMY_URL: SCB Academy sign-up page
+	// ThaID (DOPA digital ID) sign-in on the web: people confirm in the ThaID
+	// app and are matched to their account by national ID. Client ID and
+	// secret set: the login page shows the ThaID button.
+	ThaIDClientID     string // SCP_THAID_CLIENT_ID
+	ThaIDClientSecret string // SCP_THAID_CLIENT_SECRET
+	ThaIDBase         string // SCP_THAID_BASE: default https://imauth.bora.dopa.go.th (sandbox: https://imauthsbx.bora.dopa.go.th)
+	ThaIDRedirect     string // SCP_THAID_REDIRECT_URI: default SCP_PUBLIC_URL + /api/v1/auth/thaid/callback
+	ThaIDScope        string // SCP_THAID_SCOPE: default "openid pid"
 }
 
 // LoadDotEnv reads KEY=VALUE lines from path into the process environment.
@@ -217,6 +226,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("SCP_ROLE=%s (split API/realtime) requires the postgres broker", c.Role)
 	}
 	c.PublicURL = strings.TrimRight(env("SCP_PUBLIC_URL", ""), "/")
+	c.MeetingURL = strings.TrimRight(env("SCP_MEETING_URL", ""), "/")
 	c.WebDir = env("SCP_WEB_DIR", "")
 	c.OfficeDir = env("SCP_OFFICE_DIR", "")
 	c.LiveKitURL = strings.TrimRight(env("SCP_LIVEKIT_URL", ""), "/")
@@ -274,6 +284,37 @@ func Load() (*Config, error) {
 		u, e := url.Parse(c.PublicURL)
 		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
 			return nil, fmt.Errorf("SCP_PUBLIC_URL must be https (http only for localhost)")
+		}
+	}
+	if c.MeetingURL != "" {
+		u, e := url.Parse(c.MeetingURL)
+		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+			return nil, fmt.Errorf("SCP_MEETING_URL must be an https site address without a path (http only for localhost)")
+		}
+	}
+	c.ThaIDClientID = env("SCP_THAID_CLIENT_ID", "")
+	c.ThaIDClientSecret = env("SCP_THAID_CLIENT_SECRET", "")
+	c.ThaIDBase = strings.TrimRight(env("SCP_THAID_BASE", "https://imauth.bora.dopa.go.th"), "/")
+	c.ThaIDRedirect = env("SCP_THAID_REDIRECT_URI", "")
+	c.ThaIDScope = env("SCP_THAID_SCOPE", "openid pid")
+	if c.ThaIDClientID != "" || c.ThaIDClientSecret != "" {
+		if c.ThaIDClientID == "" || c.ThaIDClientSecret == "" {
+			return nil, fmt.Errorf("SCP_THAID_CLIENT_ID and SCP_THAID_CLIENT_SECRET must be set together")
+		}
+		for name, v := range map[string]string{"SCP_THAID_BASE": c.ThaIDBase, "SCP_THAID_REDIRECT_URI": c.ThaIDRedirect} {
+			if v == "" {
+				continue
+			}
+			u, e := url.Parse(v)
+			if e != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+				return nil, fmt.Errorf("%s must be an https:// address", name)
+			}
+		}
+		if c.ThaIDRedirect == "" && c.PublicURL == "" {
+			return nil, fmt.Errorf("ThaID needs SCP_PUBLIC_URL (or SCP_THAID_REDIRECT_URI) for the callback address")
+		}
+		if !strings.Contains(" "+c.ThaIDScope+" ", " pid ") {
+			return nil, fmt.Errorf("SCP_THAID_SCOPE must include pid (accounts are matched by national ID)")
 		}
 	}
 	if c.LiveKitURL != "" || c.LiveKitKey != "" || c.LiveKitSecret != "" {

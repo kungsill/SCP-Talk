@@ -57,3 +57,8 @@ export function editorsText(editors: { name: string }[]): string {
   if (editors.length === 2) return `${editors[0].name} และ ${editors[1].name}`;
   return `${editors[0].name} และอีก ${editors.length - 1} คน`;
 }
+
+/** A Drive file name from the title: no path or reserved characters. */
+export function officeFileName(title: string, ext: string): string {
+  return `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'เอกสารใหม่'}.${ext}`;
+}

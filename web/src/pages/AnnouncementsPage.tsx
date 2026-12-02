@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BellRing, CheckCheck, Link2, Megaphone, Paperclip, Pin, PinOff, Plus, Trash2, Users, X } from 'lucide-react';
+import { BellRing, CheckCheck, Download, Link2, Megaphone, Paperclip, Pin, PinOff, Plus, Trash2, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { announcements, drive, errorMessage, type Announcement, type AnnouncementLink, type AnnouncementReceipt } from '../lib/api';
 import { subscribe } from '../lib/realtime';
@@ -209,6 +209,9 @@ function NewAnnouncement({ orgId, onDone, onCancel }: { orgId: string; onDone: (
 
 function Detail({ a, admin, onClose, onChanged }: { a: Announcement; admin: boolean; onClose: () => void; onChanged: () => void }) {
   const [receipts, setReceipts] = useState<AnnouncementReceipt[] | null>(null);
+  const [filter, setFilter] = useState<'all' | 'pending' | 'done'>('all');
+  const [nudgeMsg, setNudgeMsg] = useState('');
+  const [nudging, setNudging] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (admin)
@@ -280,25 +283,97 @@ function Detail({ a, admin, onClose, onChanged }: { a: Announcement; admin: bool
             <div className="meter" aria-hidden>
               <span style={{ width: `${(100 * (a.requireAck ? a.stats.acked : a.stats.read)) / Math.max(a.stats.recipients, 1)}%` }} />
             </div>
-            <h3 className="section-title">รายชื่อผู้รับ</h3>
-            {!receipts ? (
-              <Loading />
-            ) : (
-              <ul className="receipts">
-                {receipts.map((r) => {
-                  const state = !r.readAt ? ['off', 'ยังไม่อ่าน'] : a.requireAck && !r.ackedAt ? ['wait', 'อ่านแล้ว ยังไม่รับทราบ'] : ['ok', a.requireAck ? 'รับทราบแล้ว' : 'อ่านแล้ว'];
-                  return (
-                    <li key={r.userId}>
-                      <span className="grow">
-                        {r.name}
-                        {r.departmentName && <span className="muted small"> · {r.departmentName}</span>}
-                      </span>
-                      <span className={'sbadge ' + state[0]}>{state[1]}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            {(() => {
+              const pendingCount = Math.max(0, a.stats.recipients - (a.requireAck ? a.stats.acked : a.stats.read));
+              const filtered = (receipts ?? []).filter((r) => {
+                const isDone = a.requireAck ? !!r.ackedAt : !!r.readAt;
+                if (filter === 'pending') return !isDone;
+                if (filter === 'done') return isDone;
+                return true;
+              });
+              const exportCSV = () => {
+                if (!receipts) return;
+                const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+                const fmtTs = (ts?: number | null) => (ts ? `${formatDate(ts)} ${formatTime(ts)}` : '');
+                const header = ['ลำดับ', 'ชื่อ-สกุล', 'หน่วยงาน', 'สถานะ', 'เวลาอ่าน', 'เวลารับทราบ'];
+                const rows = receipts.map((r, idx) => {
+                  const statusText = !r.readAt ? 'ยังไม่อ่าน' : a.requireAck && !r.ackedAt ? 'อ่านแล้ว ยังไม่รับทราบ' : a.requireAck ? 'รับทราบแล้ว' : 'อ่านแล้ว';
+                  return [String(idx + 1), r.name, r.departmentName ?? '', statusText, fmtTs(r.readAt), fmtTs(r.ackedAt)].map(esc).join(',');
+                });
+                const csv = '\uFEFF' + [header.map(esc).join(','), ...rows].join('\r\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const el = document.createElement('a');
+                el.href = url;
+                el.download = `รายชื่อรับทราบประกาศ-${a.title.slice(0, 30).replace(/[\\/:*?"<>|]/g, '_')}.csv`;
+                document.body.appendChild(el);
+                el.click();
+                el.remove();
+                URL.revokeObjectURL(url);
+              };
+              const doNudge = async () => {
+                if (pendingCount === 0 || nudging) return;
+                if (!window.confirm(`ส่งแจ้งเตือนซ้ำไปยังผู้ที่ยังไม่${a.requireAck ? 'รับทราบ' : 'อ่าน'}จำนวน ${pendingCount} คน?`)) return;
+                setNudging(true);
+                setError('');
+                setNudgeMsg('');
+                try {
+                  const res = await announcements.nudge(a.id);
+                  setNudgeMsg(res.nudged > 0 ? `ส่งเตือนซ้ำไปยัง ${res.nudged} คนเรียบร้อยแล้ว` : 'ทุกคนดำเนินการครบแล้ว');
+                } catch (e) {
+                  setError(errorMessage(e));
+                } finally {
+                  setNudging(false);
+                }
+              };
+              return (
+                <>
+                  <div className="actions wrap" style={{ marginTop: '0.5rem' }}>
+                    {pendingCount > 0 && (
+                      <button type="button" className="btn small primary" disabled={nudging} onClick={() => void doNudge()}>
+                        <BellRing size={15} aria-hidden />
+                        {nudging ? 'กำลังส่งเตือนซ้ำ…' : `เตือนซ้ำ (${pendingCount} คน)`}
+                      </button>
+                    )}
+                    {receipts && receipts.length > 0 && (
+                      <button type="button" className="btn small" onClick={exportCSV}>
+                        <Download size={15} aria-hidden />
+                        Export รายชื่อ (CSV)
+                      </button>
+                    )}
+                  </div>
+                  {nudgeMsg && <p className="small" style={{ color: 'var(--ok, #059669)', fontWeight: 600 }}>{nudgeMsg}</p>}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.5rem' }}>
+                    <h3 className="section-title" style={{ margin: 0 }}>รายชื่อผู้รับ ({filtered.length})</h3>
+                    <div className="actions" style={{ gap: '0.25rem' }}>
+                      <button type="button" className={'btn small' + (filter === 'all' ? ' primary' : ' ghost')} onClick={() => setFilter('all')}>ทั้งหมด</button>
+                      <button type="button" className={'btn small' + (filter === 'pending' ? ' primary' : ' ghost')} onClick={() => setFilter('pending')}>{a.requireAck ? 'ยังไม่รับทราบ' : 'ยังไม่อ่าน'} ({pendingCount})</button>
+                      <button type="button" className={'btn small' + (filter === 'done' ? ' primary' : ' ghost')} onClick={() => setFilter('done')}>{a.requireAck ? 'รับทราบแล้ว' : 'อ่านแล้ว'}</button>
+                    </div>
+                  </div>
+                  {!receipts ? (
+                    <Loading />
+                  ) : filtered.length === 0 ? (
+                    <p className="muted small">ไม่มีรายชื่อในหมวดนี้</p>
+                  ) : (
+                    <ul className="receipts">
+                      {filtered.map((r) => {
+                        const state = !r.readAt ? ['off', 'ยังไม่อ่าน'] : a.requireAck && !r.ackedAt ? ['wait', 'อ่านแล้ว ยังไม่รับทราบ'] : ['ok', a.requireAck ? 'รับทราบแล้ว' : 'อ่านแล้ว'];
+                        return (
+                          <li key={r.userId}>
+                            <span className="grow">
+                              {r.name}
+                              {r.departmentName && <span className="muted small"> · {r.departmentName}</span>}
+                            </span>
+                            <span className={'sbadge ' + state[0]}>{state[1]}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              );
+            })()}
             <div className="actions wrap">
               <button className="btn small" onClick={() => run(() => announcements.setPinned(a.id, !a.pinned))}>
                 {a.pinned ? <PinOff size={15} aria-hidden /> : <Pin size={15} aria-hidden />}

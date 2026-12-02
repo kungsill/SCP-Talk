@@ -1,139 +1,145 @@
-// node --test tools/notify/workshop/workshop.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
-import { buildMessage, oneLine } from './common/message.mjs';
 import { FileStore, NotifyService } from './node/service.mjs';
+import { buildMessage } from './common/message.mjs';
+import { sendLine, sendTelegram, sendMoph } from './external/channels.mjs';
 
-test('multi-line message: greeting, subject, date, blank line, detail, footer', () => {
-  const body = buildMessage({ name: 'สมศรี\nใจดี', subject: 'จองเวรสำเร็จ', date: '25 พ.ย. 2569 08:00', detail: 'หน่วยงาน: OPD\r\nสถานะ: บันทึกแล้ว' });
-  assert.equal(body, ['สวัสดีครับ คุณสมศรี ใจดี', 'จองเวรสำเร็จ', 'วันและเวลา: 25 พ.ย. 2569 08:00', '', 'หน่วยงาน: OPD', 'สถานะ: บันทึกแล้ว', 'ขอบคุณครับ'].join('\n'));
-  assert.equal(oneLine(' ก\tข\r\nค '), 'ก ข ค');
-  assert.match(buildMessage({ subject: 'x' }), /^สวัสดีครับ คุณผู้ใช้งาน\n/);
-  assert.throws(() => buildMessage({ subject: 'x', detail: 'ก'.repeat(4001) }), /4000/);
-});
-
-function fakeClient() {
-  const connections = new Map();
-  const sent = [];
-  let fail = null; // next send error status
-  return {
-    sent, connections,
-    failNext(status) { fail = status; },
-    async connect(externalId) { const id = randomUUID(); connections.set(id, { status: 'pending', externalId }); return { id, connectUrl: 'https://talk.test/notify/connect/' + id }; },
-    async status(id) { return connections.get(id); },
-    approve(id, recipientId) { Object.assign(connections.get(id), { status: 'connected', recipientId }); },
-    async send(payload) {
-      if (fail) { const e = new Error('HTTP ' + fail); e.status = fail; fail = null; throw e; }
-      sent.push(structuredClone(payload));
-      return { status: 'accepted' };
-    },
+function sample() {
+  const store = { value: { accounts: {}, jobs: {} }, save() {} };
+  const states = new Map(); const sent = []; let fail = 0;
+  const client = {
+    async connect(id) { states.set(id, { status: 'pending', externalId: id }); return { id, connectUrl: 'https://example.test/notify/connect/' + id }; },
+    async status(id) { return states.get(id); },
+    async send(payload) { sent.push(structuredClone(payload)); if (fail) { const status = fail; fail = 0; throw Object.assign(new Error('mock failure'), { status }); } return { status: 'accepted' }; },
   };
+  const service = new NotifyService(store, client);
+  async function link(id) { await service.connect(id); states.set(id, { status: 'connected', externalId: id, recipientId: 'recipient-' + id }); await service.confirm(id); }
+  const enqueue = (id, record = 'B1', overrides = {}) => service.enqueue({ userId: id, recordId: record, type: 'booking.created', name: id, subject: 'จองสำเร็จ', detail: 'เวรเช้า\nหอผู้ป่วยใน', ...overrides });
+  return { store, service, states, sent, link, enqueue, failNext: code => { fail = code; } };
 }
 
-test('Node service: link, queue once, retry with the same event, disconnected recipient', async () => {
-  const client = fakeClient();
-  const store = new FileStore(join(mkdtempSync(join(tmpdir(), 'scpn-')), 'private', 'notify.json'));
-  const svc = new NotifyService(store, client);
-
-  const link = await svc.connect('nurse01');
-  const [id] = client.connections.keys();
-  await assert.rejects(svc.confirm('nurse01'), /ยังไม่ยืนยัน/); // not approved yet
-  client.approve(id, 'rcpt-1');
-  assert.deepEqual(await svc.confirm('nurse01'), { status: 'connected' });
-  assert.match(link.connectUrl, /^https:\/\//);
-  assert.throws(() => svc.enqueue({ userId: 'x y', recordId: 'B1', type: 'booking' }), /รหัสบัญชี/);
-
-  const job = { userId: 'nurse01', recordId: 'B-77', type: 'booking.created', name: 'สมศรี', subject: 'จองเวรสำเร็จ', date: '25 พ.ย.', detail: 'เวรเช้า' };
-  const eventId = svc.enqueue(job);
-  assert.equal(eventId, 'booking.created:B-77:nurse01');
-  assert.equal(svc.enqueue(job), eventId); // the same booking again: no second job
-  assert.throws(() => svc.enqueue({ ...job, detail: 'เวรบ่าย' }), /ต่างกัน/);
-
-  client.failNext(503); // the server is busy: keep the job and try later
-  await svc.flush();
-  assert.equal(client.sent.length, 0);
-  assert.equal(store.value.jobs[eventId].state, 'waiting');
-  assert.ok(store.value.jobs[eventId].nextTry > Date.now());
-  store.value.jobs[eventId].nextTry = 0;
-  await svc.flush();
-  assert.equal(client.sent.length, 1);
-  assert.equal(client.sent[0].eventId, eventId); // the retry kept the event ID
-  assert.equal(client.sent[0].body.split('\n')[0], 'สวัสดีครับ คุณสมศรี');
-  assert.equal(store.value.jobs[eventId].state, 'sent');
-  await svc.flush();
-  assert.equal(client.sent.length, 1); // sent jobs are not sent again
-
-  // The person stopped receiving: the job waits for a new link, the old recipient is forgotten.
-  const e2 = svc.enqueue({ ...job, recordId: 'B-78' });
-  client.failNext(404);
-  await svc.flush();
-  assert.equal(store.value.jobs[e2].state, 'needs-link');
-  assert.equal(store.value.accounts.nurse01.recipient, undefined);
-
-  // Survives a restart (file store).
-  const again = new FileStore(store.filename);
-  assert.equal(again.value.jobs[eventId].state, 'sent');
+test('greeting has actual newlines, keeps detail lines and normalizes display name', () => {
+  const body = buildMessage({ name: 'ก\nข', subject: 'จองสำเร็จ', date: '25 พ.ย.', detail: 'ชั้น 1\r\nเวรเช้า' });
+  assert.equal(body.split('\n')[0], 'สวัสดีครับ คุณก ข');
+  assert.match(body, /25 พ.ย.\n\nชั้น 1\nเวรเช้า/);
+  assert.throws(() => buildMessage({ name: 'ก', detail: 'a'.repeat(4001) }), /4000/);
+});
+test('two users receive only their own payload, even when names match', async () => {
+  const h = sample(); await h.link('A'); await h.link('B');
+  h.enqueue('A', 'B1', { name: 'ชื่อซ้ำ' }); h.enqueue('B', 'B2', { name: 'ชื่อซ้ำ' });
+  await h.service.flush();
+  assert.deepEqual(h.sent.map(p => p.recipientId), ['recipient-A', 'recipient-B']);
+  assert.notEqual(h.sent[0].eventId, h.sent[1].eventId);
+});
+test('unlinked user waits, and confirmation validates external identity', async () => {
+  const h = sample(); h.enqueue('A'); await h.service.flush(); assert.equal(h.sent.length, 0);
+  await h.service.connect('A'); await assert.rejects(h.service.confirm('A'));
+  h.states.set('A', { status: 'connected', externalId: 'B', recipientId: 'recipient-B' });
+  await assert.rejects(h.service.confirm('A')); assert.equal(h.store.value.accounts.A.recipient, undefined);
+  await h.link('A'); await h.service.flush(); assert.equal(h.sent[0].recipientId, 'recipient-A');
+});
+test('retry preserves frozen event and body after a timeout or temporary error', async () => {
+  const h = sample(); await h.link('A'); const id = h.enqueue('A'); h.failNext(503);
+  await h.service.flush(); const first = structuredClone(h.sent[0]);
+  h.store.value.jobs[id].nextTry = 0; await h.service.flush();
+  assert.deepEqual(h.sent[1], first); assert.equal(h.store.value.jobs[id].state, 'sent');
+  h.enqueue('A'); await h.service.flush(); assert.equal(h.sent.length, 2);
+  assert.throws(() => h.enqueue('A', 'B1', { detail: 'เปลี่ยนข้อความ' }), /ต่างกัน/);
+});
+test('revoked receiver is blocked, not rerouted to new account or administrator', async () => {
+  const h = sample(); await h.link('A'); const id = h.enqueue('A'); h.failNext(404); await h.service.flush();
+  assert.equal(h.store.value.jobs[id].state, 'needs-link'); assert.equal(h.store.value.accounts.A.recipient, undefined);
+  await h.link('A'); await h.service.flush(); assert.equal(h.sent.length, 1);
+});
+test('file store survives restart and rejects dangerous account keys', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scp-notify-course-'));
+  try {
+    const file = join(dir, 'private', 'state.json'); const store = new FileStore(file);
+    store.value.accounts.A = { recipient: 'recipient-A' }; store.save();
+    assert.equal(new FileStore(file).value.accounts.A.recipient, 'recipient-A');
+    await assert.rejects(new NotifyService(store, {}).connect('__proto__'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Apps Script self-service page links the signed-in Google account, and the form trigger then sends to it', () => {
-  const formID = '16FipL4AxB4ZBPEHtCf5UsbRsEj6T3tUHHmV_2qOqYus';
-  const data = new Map([['SCP_NOTIFY_URL', 'https://talk.test'], ['SCP_NOTIFY_TOKEN', 'scpn_example'], ['SCP_ALLOWED_EMAILS', 'Nurse@Example.test, other@example.test']]);
-  const props = { getProperty: k => data.get(k) ?? null, setProperty(k, v) { data.set(k, v); return this; }, deleteProperty(k) { data.delete(k); return this; }, getProperties: () => Object.fromEntries(data) };
-  const connections = new Map();
-  const sent = [];
-  let user = 'nurse@example.test';
-  const respond = (status, body) => ({ getResponseCode: () => status, getContentText: () => JSON.stringify(body) });
-  const ctx = vm.createContext({
-    console: { log() {} },
-    Session: { getActiveUser: () => ({ getEmail: () => user }) },
-    HtmlService: { createHtmlOutputFromFile: () => ({ setTitle: () => 'page' }) },
+function portalHarness() {
+  const values = new Map([['SCP_NOTIFY_URL', 'https://example.test'], ['SCP_NOTIFY_TOKEN', 'scpn_example'], ['SCP_ALLOWED_EMAILS', 'a@example.test,b@example.test'], ['SCP_PORTAL_ENABLED', 'true'], ['SCP_ADMIN_EMAILS', 'admin@example.test']]);
+  let email = 'a@example.test'; const states = new Map(); const delivered = []; const props = {
+    getProperty: key => values.get(key) ?? null, setProperty(key, value) { values.set(key, value); }, deleteProperty(key) { values.delete(key); },
+    getProperties: () => Object.fromEntries(values),
+  };
+  const context = vm.createContext({
+    Session: { getActiveUser: () => ({ getEmail: () => email }) },
     PropertiesService: { getScriptProperties: () => props },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
-    Utilities: { DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, computeDigest: (_, t) => [...createHash('sha256').update(t).digest()].map(b => (b > 127 ? b - 256 : b)), formatDate: () => '19/11/2026 18:00', getUuid: randomUUID },
-    UrlFetchApp: { fetch(url, o) {
-      assert.equal(o.headers.Authorization, 'Bearer scpn_example');
-      const path = new URL(url).pathname;
-      const body = o.payload ? JSON.parse(o.payload) : undefined;
-      if (path.endsWith('/connections') && o.method === 'post') { const id = randomUUID(); connections.set(id, { status: 'pending', externalId: body.externalId }); return respond(201, { id, connectUrl: 'https://talk.test/notify/connect/' + id }); }
-      if (path.includes('/connections/')) return respond(200, connections.get(path.split('/').pop()));
-      if (path.endsWith('/send')) { sent.push(body); return respond(202, { status: 'accepted', notificationId: 'n1' }); }
-      return respond(404, { error: { message: 'no' } });
+    Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' }, computeDigest: (_,value) => [...createHash('sha256').update(value).digest()] },
+    UrlFetchApp: { fetch(url, options) {
+      assert.equal(options.headers.Authorization, 'Bearer scpn_example');
+      let result;
+      if (url.endsWith('/send')) {
+        delivered.push(JSON.parse(options.payload)); result = { status: 'accepted' };
+      } else if (options.method === 'post') {
+        const { externalId } = JSON.parse(options.payload); states.set(externalId, { status: 'pending', externalId });
+        result = { id: externalId, connectUrl: 'https://example.test/notify/connect/mock' };
+      } else result = states.get(decodeURIComponent(url.split('/').pop()));
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(result) };
     } },
   });
-  // Both files live in one Apps Script project.
-  vm.runInContext(readFileSync(new URL('../GoogleFormsExample.gs', import.meta.url), 'utf8'), ctx);
-  vm.runInContext(readFileSync(new URL('./gas/SelfService.gs', import.meta.url), 'utf8'), ctx);
-
-  user = 'stranger@example.test';
-  assert.throws(() => ctx.scpPortalInfo(), /ยังไม่ได้รับอนุญาต/); // not on the admin's list
-  user = '';
-  assert.throws(() => ctx.scpPortalBegin(), /Google ไม่ส่งอีเมล/);
-
-  user = 'nurse@example.test';
-  assert.equal(ctx.scpPortalInfo().connected, false);
-  const { connectUrl } = ctx.scpPortalBegin();
-  assert.match(connectUrl, /^https:\/\/talk\.test\/notify\/connect\//);
-  assert.throws(() => ctx.scpPortalConfirm(), /ยังไม่ยืนยัน/);
-  const [cid] = connections.keys();
-  Object.assign(connections.get(cid), { status: 'connected', recipientId: 'rcpt-nurse' });
-  assert.deepEqual({ ...ctx.scpPortalConfirm() }, { connected: true });
-  assert.equal(ctx.scpPortalInfo().connected, true);
-
-  // A form answer from that verified email now reaches her, greeted by name, over several lines.
-  const item = (title, value) => ({ getItem: () => ({ getTitle: () => title }), getResponse: () => value });
-  ctx.onFormSubmit({
-    source: { getId: () => formID, getTitle: () => 'แบบฟอร์มทดสอบ', getPublishedUrl: () => 'https://docs.google.com/forms/d/e/x/viewform' },
-    response: { getId: () => 'resp-1', getRespondentEmail: () => 'NURSE@example.test', getTimestamp: () => new Date(), getItemResponses: () => [item('ชื่อ-นามสกุล', 'สมศรี ใจดี'), item('Enter your test message', 'ทดสอบหลายบรรทัด')] },
-  });
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].recipientId, 'rcpt-nurse');
-  const lines = sent[0].body.split('\n');
-  assert.equal(lines[0], 'สวัสดีครับ คุณสมศรี ใจดี');
-  assert.equal(lines[3], '');
-  assert.equal(lines.at(-1), 'ขอบคุณครับ');
+  vm.runInContext(readFileSync(new URL('./gas/SelfService.gs', import.meta.url), 'utf8'), context);
+  return { context, states, values, delivered, as: value => { email = value; } };
+}
+test('Apps Script portal rejects missing or unapproved identity and separates users', () => {
+  const h = portalHarness(); h.as(''); assert.throws(() => h.context.scpPortalBegin(), /อีเมล/);
+  h.as('outsider@example.test'); assert.throws(() => h.context.scpPortalBegin(), /อนุญาต/);
+  for (const email of ['a@example.test', 'b@example.test']) {
+    h.as(email); h.context.scpPortalBegin(); assert.throws(() => h.context.scpPortalConfirm(), /ยืนยัน/);
+    h.states.set(email, { status: 'connected', externalId: 'other@example.test', recipientId: 'wrong' });
+    assert.throws(() => h.context.scpPortalConfirm());
+    h.states.set(email, { status: 'connected', externalId: email, recipientId: 'recipient-' + email });
+    h.context.scpPortalConfirm();
+    const key = 'SCP_RECIPIENT_' + createHash('sha256').update(email).digest('hex');
+    assert.equal(h.values.get(key), 'recipient-' + email);
+  }
+});
+test('shared Apps Script project protects owner setup functions from portal users', () => {
+  const h = portalHarness();
+  vm.runInContext(readFileSync(new URL('../GoogleFormsExample.gs', import.meta.url), 'utf8'), h.context);
+  for (const name of ['createConnection', 'confirmConnection', 'installTriggers', 'testLinkedAccount']) {
+    assert.throws(() => h.context[name](), /แอดมิน/);
+  }
+  h.values.delete('SCP_PORTAL_ENABLED');
+  assert.throws(() => h.context.scpPortalBegin(), /SCP_PORTAL_ENABLED/);
+  assert.throws(() => h.context.createConnection(), /แอดมิน/, 'adding portal source must protect setup even before enabling portal');
+});
+test('Apps Script business events wait for consent and preserve sent markers', () => {
+  const h = portalHarness();
+  vm.runInContext(readFileSync(new URL('./gas/BusinessEvents.gs', import.meta.url), 'utf8'), h.context);
+  const record = { id: 'B1', ownerEmail: 'a@example.test', ownerName: 'พนักงาน ก', dateLabel: '25 พ.ย.', detail: 'เช้า\nหอผู้ป่วยใน' };
+  h.context.queueBusinessEvent_(record); h.context.businessRetryPending(); assert.equal(h.delivered.length, 0);
+  h.context.scpPortalBegin(); h.states.set('a@example.test', { status: 'connected', externalId: 'a@example.test', recipientId: 'recipient-a' });
+  h.context.scpPortalConfirm(); h.context.businessRetryPending();
+  assert.equal(h.delivered[0].recipientId, 'recipient-a'); assert.match(h.delivered[0].body, /^สวัสดีครับ คุณพนักงาน ก\n/);
+  h.context.queueBusinessEvent_(record); h.context.businessRetryPending(); assert.equal(h.delivered.length, 1);
+  assert.throws(() => h.context.queueBusinessEvent_({ ...record, detail: 'ต่างกัน' }), /ต่างกัน/);
+});
+test('external examples send multiline bodies to private recipients without real network', async () => {
+  const original = globalThis.fetch; const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    return { ok: true, status: 200, json: async () => ({ ok: true, message_code: 200 }) };
+  };
+  try {
+    const text = 'สวัสดีครับ คุณ ก\nเวรเช้า';
+    await sendLine({ token: 'mock', lineUserId: 'U' + 'a'.repeat(32), text });
+    await sendTelegram({ token: '123:mock', chatId: '456', text });
+    await sendMoph({ baseURL: 'https://morpromt2c.moph.go.th', clientKey: 'mock', secretKey: 'mock', cid: '0000000000000', title: 'ทดสอบ', text, detailURL: 'https://example.test/my' });
+    assert.equal(calls[0].body.messages[0].text, text); assert.equal(calls[1].body.text, text);
+    assert.match(calls[2].body.messages[0].text, /เวรเช้า\nhttps:/);
+    await assert.rejects(sendTelegram({ token: '123:mock', chatId: '-100123', text }));
+    await assert.rejects(sendMoph({ baseURL: 'https://evil.test', cid: '0000000000000' }));
+  } finally { globalThis.fetch = original; }
 });

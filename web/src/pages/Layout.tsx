@@ -1,7 +1,6 @@
 import { useApprovalsEnabled, useTermsVersion } from '../lib/features';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  BarChart3,
   BellRing,
   Bot,
   BookOpen,
@@ -21,12 +20,10 @@ import {
   Users,
   Video,
   type LucideIcon,
-  Sparkles,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
-import { api, chat, errorMessage, logout, type Message, type Org } from '../lib/api';
-import { enablePush, playDing, pushPermission, refreshPush, setUnreadTitle } from '../lib/notify';
-import { subscribe } from '../lib/realtime';
+import { api, errorMessage, logout, type Org } from '../lib/api';
+import { enablePush, pushPermission, refreshPush } from '../lib/notify';
 import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
@@ -38,6 +35,9 @@ import { Avatar } from './Avatar';
 import { IncomingCall } from './IncomingCall';
 import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
+import { LiveToastStack, NavBadgePill, NavBadgesContext, useNavBadges, useProvideNavBadges } from './NavBadges';
+import { DailyBriefingBanner, GlobalQuickSearch, PwaInstallButton } from './QuickFeatures';
+import { useAppTheme } from '../lib/chatlook';
 
 export interface OrgContext {
   orgs: Org[];
@@ -57,6 +57,8 @@ const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: Lu
       { to: '/announcements', label: 'ประกาศ', icon: Megaphone },
       { to: '/contacts', label: 'รายชื่อ', icon: Users },
       { to: '/meetings', label: 'การประชุม', icon: Video },
+      { to: '/notify', label: 'การแจ้งเตือน (Notify)', icon: BellRing },
+      { to: '/bots', label: 'บอตขององค์กร', icon: Bot },
     ],
   },
   {
@@ -79,24 +81,43 @@ const SIDE_GROUPS: { label: string; items: { to: string; label: string; icon: Lu
 ];
 
 function SideNav({ superadmin, admin }: { superadmin: boolean; admin: boolean }) {
-  const manage = [{ to: '/org', label: 'องค์กร', icon: Building2 }];
-  if (admin) manage.push({ to: '/stats', label: 'สถิติการใช้งาน', icon: BarChart3 });
-  if (admin) manage.push({ to: '/notify/admin', label: 'SCP Notify', icon: BellRing });
-  if (admin) manage.push({ to: '/bots/admin', label: 'บอตแชต', icon: Bot });
-  if (admin) manage.push({ to: '/assistant/admin', label: 'น้องชมพู (AI)', icon: Sparkles });
-  if (superadmin) manage.push({ to: '/admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck });
+  const { byPath, canClock } = useNavBadges();
   const approvals = useApprovalsEnabled();
+  const canManage = admin || superadmin;
+  const showAttendance = canClock || canManage;
+  const groups = [
+    ...SIDE_GROUPS,
+    ...(canManage
+      ? [
+          {
+            label: 'จัดการ',
+            items: [{ to: '/admin', label: 'ผู้ดูแลระบบ (Admin)', icon: ShieldCheck }],
+          },
+        ]
+      : [
+          {
+            label: 'จัดการ',
+            items: [{ to: '/org', label: 'องค์กร', icon: Building2 }],
+          },
+        ]),
+  ];
   return (
     <nav className="side" aria-label="เมนูด้านข้าง">
-      {[...SIDE_GROUPS, { label: 'จัดการ', items: manage }].map((g) => (
+      {groups.map((g) => (
         <div key={g.label}>
           <div className="side-group">{g.label}</div>
-          {g.items.filter((i) => approvals || i.to !== '/approvals').map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} title={label}>
-              <Icon size={19} aria-hidden />
-              <span className="side-label">{label}</span>
-            </NavLink>
-          ))}
+          {g.items
+            .filter((i) => (approvals || i.to !== '/approvals') && (showAttendance || i.to !== '/attendance'))
+            .map(({ to, label, icon: Icon }) => {
+            const badge = byPath[to];
+            return (
+              <NavLink key={to} to={to} end={to === '/notify' || to === '/bots' || to === '/attendance'} title={badge?.title ? `${label} · ${badge.title}` : label}>
+                <Icon size={19} aria-hidden />
+                <span className="side-label">{label}</span>
+                <NavBadgePill badge={badge} />
+              </NavLink>
+            );
+          })}
         </div>
       ))}
     </nav>
@@ -106,13 +127,23 @@ function SideNav({ superadmin, admin }: { superadmin: boolean; admin: boolean })
 /** Android-style bottom tabs for phones. */
 function TabBar({ pathname }: { pathname: string }) {
   const active = activeTab(pathname);
+  const { chatUnread, workActionCount, byPath } = useNavBadges();
   return (
     <nav className="tabbar" aria-label="เมนูหลัก">
       {TABS.map((t) => {
         const Icon = TAB_ICONS[t.path];
+        const count = t.path === '/chats' ? chatUnread : t.path === '/work' ? workActionCount : 0;
+        const isDing = t.path === '/chats' && byPath['/chats']?.tone === 'danger';
         return (
           <Link key={t.path} to={t.path} aria-current={active === t.path ? 'page' : undefined}>
-            <Icon size={22} aria-hidden />
+            <span className="tabbar-icon-wrap">
+              <Icon size={22} aria-hidden />
+              {count > 0 && (
+                <span className={`tabbar-badge${isDing ? ' ding' : ''}`} aria-label={`${count} รายการ`}>
+                  {count > 99 ? '99+' : count}
+                </span>
+              )}
+            </span>
             <span>{t.label}</span>
           </Link>
         );
@@ -203,6 +234,7 @@ function Onboarding({ name, onDone }: { name: string; onDone: (o: Org) => void }
 
 export function Layout() {
   const { user } = useSession();
+  useAppTheme(user?.avatarFileId);
   const navigate = useNavigate();
   // Runs before orgId's initializer so an org chosen in the app wins.
   const [embedded] = useState(() => initEmbed(location.search, tabStore(), (id) => prefs.set('org', id)));
@@ -210,6 +242,8 @@ export function Layout() {
   const mobile = useMobile() && !embedded;
   const termsVersion = useTermsVersion();
   const inChat = pathname.startsWith('/chats/');
+  // Writing a document: the whole screen is for the page (the editor has its own back button).
+  const inDoc = /^\/docs\/[^/]+$/.test(pathname);
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [orgId, setOrgId] = useState<string | null>(prefs.get('org'));
   const [error, setError] = useState('');
@@ -222,6 +256,7 @@ export function Layout() {
   }, []);
 
   const org = orgs?.find((o) => o.id === orgId) ?? orgs?.[0] ?? null;
+  const navBadges = useProvideNavBadges(org, pathname);
 
   function pick(id: string) {
     setOrgId(id);
@@ -234,118 +269,96 @@ export function Layout() {
   }
 
   const ready = !!orgs && orgs.length > 0;
-  const shellClass = embedded ? 'shell embedded' : mobile ? 'shell mobile' + (inChat ? ' in-chat' : '') : 'shell desk' + (ready ? ' with-side' : '');
+  const shellClass = embedded ? 'shell embedded' : mobile ? 'shell mobile' + (inChat ? ' in-chat' : '') + (inDoc ? ' in-doc' : '') : 'shell desk' + (ready ? ' with-side' : '');
   // Pages ease in when moving between sections (not between chats in one section).
   const section = pathname.split('/')[1] ?? '';
   return (
-    <div className={shellClass}>
-      {mobile && !inChat && (
-        <header className="mtop">
-          <img className="brand-logo" src="/icon-192.png" alt="" />
-          <span className="mtop-org">{org?.name ?? 'SCP Talk'}</span>
-          <span className="spacer" />
-          {ready && <NotificationBell />}
-        </header>
-      )}
-      {!embedded && !mobile && (
-        <header className="topbar">
-          <Link to="/chats" className="brand">
+    <NavBadgesContext.Provider value={navBadges}>
+      <div className={shellClass}>
+        {mobile && !inChat && (
+          <header className="mtop">
             <img className="brand-logo" src="/icon-192.png" alt="" />
-            SCP Talk
-          </Link>
-          {orgs && orgs.length > 1 && (
-            <select aria-label="องค์กร" value={org?.id} onChange={(e) => pick(e.target.value)}>
-              {orgs.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
+            <span className="mtop-org">{org?.name ?? 'SCP Talk'}</span>
+            <span className="spacer" />
+            {ready && <GlobalQuickSearch org={org} />}
+            {ready && <PwaInstallButton />}
+            {ready && <NotificationBell />}
+          </header>
+        )}
+        {!embedded && !mobile && (
+          <header className="topbar">
+            <Link to="/chats" className="brand">
+              <img className="brand-logo" src="/icon-192.png" alt="" />
+              SCP Talk
+            </Link>
+            {orgs && orgs.length > 1 && (
+              <select aria-label="องค์กร" value={org?.id} onChange={(e) => pick(e.target.value)}>
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {orgs && orgs.length === 1 && <span className="org-name">{org?.name}</span>}
+            <span className="spacer" />
+            {orgs && orgs.length > 0 && <GlobalQuickSearch org={org} />}
+            {orgs && orgs.length > 0 && <PwaInstallButton />}
+            {orgs && orgs.length > 0 && <NotificationBell />}
+            <Link to="/me" className="user user-chip" title={user?.email}>
+              <Avatar name={user?.displayName ?? '?'} size="sm" userId={user?.id} fileId={user?.avatarFileId} />
+              {user?.displayName}
+            </Link>
+            <button className="btn ghost small" onClick={signOut}>
+              <LogOut size={16} aria-hidden />
+              ออกจากระบบ
+            </button>
+          </header>
+        )}
+        {!embedded && !mobile && ready && <SideNav superadmin={!!user?.superadmin} admin={isAdmin(org?.myRole ?? '')} />}
+        <main className="content">
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
           )}
-          {orgs && orgs.length === 1 && <span className="org-name">{org?.name}</span>}
-          <span className="spacer" />
-          {orgs && orgs.length > 0 && <NotificationBell />}
-          <Link to="/me" className="user user-chip" title={user?.email}>
-            <Avatar name={user?.displayName ?? '?'} size="sm" userId={user?.id} fileId={user?.avatarFileId} />
-            {user?.displayName}
-          </Link>
-          <button className="btn ghost small" onClick={signOut}>
-            <LogOut size={16} aria-hidden />
-            ออกจากระบบ
-          </button>
-        </header>
-      )}
-      {!embedded && !mobile && ready && <SideNav superadmin={!!user?.superadmin} admin={isAdmin(org?.myRole ?? '')} />}
-      <main className="content">
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {orgs === null && !error && <Loading />}
-        {orgs && orgs.length === 0 && (
-          <Onboarding
-            name={user?.displayName ?? ''}
-            onDone={(o) => {
-              setOrgs([o]);
-              pick(o.id);
-            }}
-          />
-        )}
-        {ready && (
-          <div className="page" key={section}>
-            {mobile && DOC_SEGMENTS.some((d) => d.path === pathname) && <DocSegments pathname={pathname} />}
-            <Outlet context={{ orgs, org, pick, signOut } satisfies OrgContext} />
-          </div>
-        )}
-      </main>
-      {ready && mobile && !inChat && <TabBar pathname={pathname} />}
-      {ready && !embedded && org && pathname !== '/announcements' && <AnnouncementPopup key={org.id} orgId={org.id} />}
-      {ready && !embedded && <IncomingCall />}
-      {ready && !embedded && <ChatAlerts pathname={pathname} />}
-      {user && termsVersion && user.termsVersion !== termsVersion && <TermsDialog onSignOut={signOut} />}
-    </div>
+          {orgs === null && !error && <Loading />}
+          {orgs && orgs.length === 0 && (
+            <Onboarding
+              name={user?.displayName ?? ''}
+              onDone={(o) => {
+                setOrgs([o]);
+                pick(o.id);
+              }}
+            />
+          )}
+          {ready && (
+            <div className="page" key={section}>
+              {!inChat && !inDoc && <DailyBriefingBanner org={org} />}
+              {mobile && DOC_SEGMENTS.some((d) => d.path === pathname) && <DocSegments pathname={pathname} />}
+              <Outlet context={{ orgs, org, pick, signOut } satisfies OrgContext} />
+            </div>
+          )}
+        </main>
+        {ready && mobile && !inChat && !inDoc && <TabBar pathname={pathname} />}
+        {ready && !embedded && org && pathname !== '/announcements' && <AnnouncementPopup key={org.id} orgId={org.id} />}
+        {ready && !embedded && <IncomingCall />}
+        {ready && !embedded && <LiveToastStack />}
+        {ready && !embedded && <ChatAlerts />}
+        {user && termsVersion && user.termsVersion !== termsVersion && <TermsDialog onSignOut={signOut} />}
+      </div>
+    </NavBadgesContext.Provider>
   );
 }
 
 /**
- * Unread count in the tab title, a sound for new messages while the page is
- * open (not in that chat), and a one-time offer to turn on notifications.
+ * One-time offer to turn on browser push notifications.
  */
-function ChatAlerts({ pathname }: { pathname: string }) {
-  const { user } = useSession();
+function ChatAlerts() {
   const [ask, setAsk] = useState(() => pushPermission() === 'default' && !localStorageGet('push-asked'));
-  const path = useRef(pathname);
-  path.current = pathname;
   useEffect(() => {
     refreshPush();
-    let timer = 0;
-    const count = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        chat
-          .list()
-          .then((list) => setUnreadTitle(list.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0)))
-          .catch(() => undefined);
-      }, 800);
-    };
-    count();
-    const off = subscribe((ev) => {
-      if (ev.type === 'message.new') {
-        const m = ev.data as Message;
-        const here = path.current === '/chats/' + m.conversationId && !document.hidden;
-        if (m.senderId && m.senderId !== user?.id && m.type !== 'system' && !here) playDing(m.ding);
-        count();
-      } else if (ev.type === 'conversation.updated' || ev.type === 'hello') count();
-    });
-    window.addEventListener('focus', count);
-    return () => {
-      off();
-      window.removeEventListener('focus', count);
-      window.clearTimeout(timer);
-      setUnreadTitle(0);
-    };
-  }, [user?.id]);
+  }, []);
   if (!ask) return null;
   return (
     <div className="push-offer card" role="dialog" aria-label="เปิดการแจ้งเตือน">

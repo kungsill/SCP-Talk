@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"scptalk/server/internal/config"
@@ -25,6 +26,7 @@ const (
 	poseSmile
 	poseMasked
 	poseBlurry
+	poseDark // evening light: dim and soft, still clearly the person
 )
 
 var people = map[int][]float64{ // height → embedding
@@ -74,6 +76,8 @@ func fakeFaceService(t *testing.T, token string) *httptest.Server {
 			m["mask"] = 45.0
 		case poseBlurry:
 			m["sharpness"] = 3.0
+		case poseDark:
+			m["brightness"], m["sharpness"], m["face_brightness"], m["face_sharpness"] = 18.0, 6.0, 22.0, 7.0
 		}
 		_ = json.NewEncoder(w).Encode(m)
 	}))
@@ -165,7 +169,8 @@ func TestFaceScan(t *testing.T) {
 	bob := e.register("Bob", "web")
 	carol := e.register("Carol", "web")
 	dan := e.register("Dan", "web")
-	admin, org := setupOrg(e, bob, carol, dan)
+	erin := e.register("Erin", "web")
+	admin, org := setupOrg(e, bob, carol, dan, erin)
 	settings(t, admin, org, map[string]any{"faceRequired": true, "faceThreshold": 80}, 200)
 	base := "/api/v1/orgs/" + org + "/attendance"
 
@@ -254,8 +259,8 @@ func TestFaceScan(t *testing.T) {
 		}
 		for name, opts := range map[string]map[string]any{
 			"mask":       {"front": poseMasked},
-			"blurry":     {"front": poseBlurry},
 			"wrong step": {"wrongStep": true},
+			"looking away": {"front": poseLeft},
 		} {
 			if st, out := scan(t, dan, org, "in", 62, opts); st != 422 || out.Error.Code != "face_failed" {
 				t.Fatal(name, st, out)
@@ -303,6 +308,100 @@ func TestFaceScan(t *testing.T) {
 		// Rejected: Dan's day has no clock-in any more, so he can clock in again.
 		if st, out := scan(t, dan, org, "in", 62, nil); st != 200 || out.Face.Status != "pass" {
 			t.Fatal("clock in after rejection", st, out)
+		}
+	})
+
+	t.Run("evening light, failed and given-up scans", func(t *testing.T) {
+		enroll(t, erin, org, 61, "yes", 200)
+		// Registration still needs a bright, sharp picture.
+		body, ctype := multipartBody(t, map[string]string{"consent": "yes"}, map[string][]byte{
+			"front": facePicture(t, poseDark, 61), "left": facePicture(t, poseLeft, 61), "right": facePicture(t, poseRight, 61)})
+		if st, data, _ := erin.raw("POST", base+"/face/enroll", ctype, body); st != 422 || !bytes.Contains(data, []byte("มืด")) {
+			t.Fatal("dark registration", st, string(data))
+		}
+		var list []struct {
+			ID     string `json:"id"`
+			UserID string `json:"userId"`
+			Status string `json:"status"`
+		}
+		admin.call("GET", base+"/face/enrollments", nil, &list)
+		for _, l := range list {
+			if l.UserID == erin.user["id"].(string) && l.Status == "pending" {
+				admin.call("POST", base+"/face/enrollments/"+l.ID+"/decision", map[string]any{"approve": true}, &list)
+			}
+		}
+		// A dim, soft evening picture of the right person clocks in.
+		if st, out := scan(t, erin, org, "in", 61, map[string]any{"front": poseDark}); st != 200 || out.Face.Status != "pass" {
+			t.Fatal("evening scan", st, out)
+		}
+		// Clocking out with someone else's face: refused, written down, and the
+		// refusal says the picture was dark.
+		st, out := scan(t, erin, org, "out", 60, map[string]any{"front": poseDark})
+		if st != 422 || !strings.Contains(out.Error.Message, "มืด") {
+			t.Fatal("wrong face", st, out)
+		}
+		var days []struct {
+			Date           string `json:"date"`
+			Status         string `json:"status"`
+			ScanFailedKind string `json:"scanFailedKind"`
+			ScanFailedAt   *int64 `json:"scanFailedAt"`
+		}
+		erin.call("GET", base+"/me", nil, &days)
+		found := false
+		for _, d := range days {
+			if d.ScanFailedKind == "out" && d.ScanFailedAt != nil {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("history does not show the failed scan", days)
+		}
+		// Given up: told by the browser, or found when a new scan starts.
+		var ch struct {
+			ID       string `json:"id"`
+			Attempts int    `json:"attempts"`
+		}
+		erin.call("POST", base+"/face/challenge", map[string]any{"kind": "out"}, &ch)
+		var ab struct {
+			Attempts int `json:"attempts"`
+		}
+		if st := erin.call("POST", base+"/face/challenge/"+ch.ID+"/abandon", map[string]any{"reason": "ไม่เห็นท่าหลับตา"}, &ab); st != 200 || ab.Attempts != 2 {
+			t.Fatal("abandon", st, ab)
+		}
+		if st := bob.call("POST", base+"/face/challenge/"+ch.ID+"/abandon", map[string]any{}, nil); st != 404 {
+			t.Fatal("someone else's challenge", st)
+		}
+		erin.call("POST", base+"/face/challenge", map[string]any{"kind": "out"}, &ch) // closed the app
+		erin.call("POST", base+"/face/challenge", map[string]any{"kind": "out"}, &ch)
+		if ch.Attempts != 3 {
+			t.Fatal("unanswered scan not counted", ch)
+		}
+		// Three in a day: the scan can go to HRD (here with the wrong face).
+		if st, out := scan(t, erin, org, "out", 60, map[string]any{"review": true}); st != 200 || out.Face.Status != "review" {
+			t.Fatal("send to HRD", st, out)
+		}
+		var log struct {
+			Failures []struct {
+				UserID string `json:"userId"`
+				Kind   string `json:"kind"`
+				Reason string `json:"reason"`
+				Score  *int   `json:"score"`
+			} `json:"failures"`
+		}
+		if st := admin.call("GET", base+"/log", nil, &log); st != 200 {
+			t.Fatal("log", st)
+		}
+		var reasons []string
+		for _, f := range log.Failures {
+			if f.UserID == erin.user["id"].(string) {
+				reasons = append(reasons, f.Reason)
+			}
+		}
+		if len(reasons) != 4 || !strings.Contains(reasons[0], "ไม่ตรง") || !strings.Contains(reasons[1], "ไม่เห็นท่าหลับตา") {
+			t.Fatal("HRD log failures", reasons)
+		}
+		if st := erin.call("GET", base+"/log", nil, nil); st != 403 {
+			t.Fatal("member reads the log", st)
 		}
 	})
 

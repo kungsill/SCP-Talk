@@ -9,7 +9,8 @@ func TestPresenceAndOffDutySilence(t *testing.T) {
 	e := newEnv(t)
 	bob := e.register("Bob", "web")
 	carol := e.register("Carol", "web")
-	_, org := setupOrg(e, bob, carol)
+	owner, org := setupOrg(e, bob, carol)
+	settings(t, owner, org, nil, 200) // all day, every day: clocking out is open
 	bobID, carolID := bob.user["id"].(string), carol.user["id"].(string)
 	presence := func() map[string]map[string]any {
 		var out map[string]map[string]any

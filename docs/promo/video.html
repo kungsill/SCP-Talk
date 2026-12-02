@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>SCP Talk video</title>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --brand: #c2257a; --brand-dark: #7d1350; --ink: #2a1020; --muted: #6f5563; --line: #f3d3e4; --soft: #fff4f9; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  body { font-family: 'Sarabun', 'Leelawadee UI', sans-serif; color: var(--ink); }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    background: radial-gradient(1200px 900px at 100% 0%, #ffd3e8 0%, transparent 60%), radial-gradient(1100px 900px at 0% 100%, #ffe1ef 0%, transparent 60%), linear-gradient(180deg, #fffafd, #fff2f8); }
+  .scene { position: absolute; inset: 0; display: none; }
+  .scene.dark { background: radial-gradient(1200px 900px at 100% 0%, #e2559f55 0%, transparent 60%), radial-gradient(1100px 900px at 0% 100%, #7c4dff40 0%, transparent 60%), linear-gradient(160deg, #3a0f2a, #1d0816); color: #fff; }
+  [data-a] { will-change: transform, opacity; }
+  .abs { position: absolute; }
+
+  .brandbar { position: absolute; top: 48px; left: 80px; display: flex; align-items: center; gap: 14px; font: 700 28px 'Prompt'; }
+  .brandbar img { width: 54px; height: 54px; border-radius: 14px; box-shadow: 0 6px 18px #c2257a33; }
+  .brandbar small { display: block; font: 400 20px 'Sarabun'; color: var(--muted); margin-top: -4px; }
+  .dark .brandbar small { color: #f4c6dd; }
+  .copy { position: absolute; top: 250px; width: 800px; }
+  .copy.left { left: 110px; } .copy.right { right: 110px; }
+  .kicker { display: inline-flex; gap: 10px; align-items: center; font: 600 28px 'Prompt'; color: var(--brand); background: #fff; border: 2px solid var(--line); padding: 10px 24px; border-radius: 999px; }
+  .dark .kicker { background: #ffffff12; border-color: #ffffff2a; color: #ffc2e0; }
+  h1 { font: 800 92px/1.12 'Prompt'; margin: 26px 0 18px; letter-spacing: -.5px; }
+  h1 em { font-style: normal; color: var(--brand); }
+  .dark h1 em { color: #ff8cc6; }
+  .sub { font-size: 38px; line-height: 1.45; color: var(--muted); margin: 0; }
+  .dark .sub { color: #f6d4e5; }
+  .chips { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
+  .chip { display: inline-flex; align-items: center; gap: 10px; background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 12px 26px; font: 500 28px 'Prompt'; box-shadow: 0 6px 16px -10px #c2257a55; }
+  .chip i { font-style: normal; }
+  .dark .chip { background: #ffffff10; border-color: #ffffff26; color: #fff; }
+
+  .phone { position: absolute; width: 370px; aspect-ratio: 393 / 900; border-radius: 60px; background: #15121a; padding: 13px; box-shadow: 0 50px 90px -24px #7d135070, 0 0 0 2px #2c2530 inset; }
+  .phone::after { content: '9:41'; position: absolute; top: 13px; left: 13px; right: 13px; height: 46px; background: #fff; border-radius: 48px 48px 0 0; font: 600 17px 'Prompt'; color: #222; padding: 13px 0 0 36px; }
+  .phone::before { content: ''; position: absolute; top: 22px; left: 50%; transform: translateX(-50%); width: 30%; height: 28px; border-radius: 20px; background: #15121a; z-index: 2; }
+  .phone img { width: 100%; height: calc(100% - 44px); margin-top: 44px; display: block; border-radius: 0 0 48px 48px; object-fit: cover; object-position: top; }
+  .laptop { position: absolute; width: 1000px; }
+  .laptop .scr { background: #15121a; border-radius: 26px 26px 0 0; padding: 18px 18px 20px; box-shadow: 0 50px 90px -30px #7d135070; }
+  .laptop .scr img { width: 100%; display: block; border-radius: 6px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+  .laptop .base { height: 26px; margin: 0 -60px; background: linear-gradient(#e9e3ea, #c9c0cb); border-radius: 0 0 30px 30px; }
+
+  .badge { position: absolute; background: #fff; border-radius: 24px; padding: 18px 26px; box-shadow: 0 20px 44px -16px #7d135077; display: flex; gap: 16px; align-items: center; font: 600 30px 'Prompt'; border: 2px solid var(--line); white-space: nowrap; }
+  .badge small { display: block; font: 500 23px 'Sarabun'; color: var(--muted); }
+  .badge .big { font-size: 46px; }
+  .item { display: grid; grid-template-columns: 80px 1fr; gap: 20px; align-items: center; background: #fff; border: 2px solid var(--line); border-radius: 28px; padding: 20px 26px; box-shadow: 0 10px 24px -16px #c2257a66; }
+  .item .ic { width: 80px; height: 80px; border-radius: 22px; display: grid; place-items: center; font-size: 42px; background: var(--soft); }
+  .item b { display: block; font: 700 33px/1.25 'Prompt'; }
+  .item span { display: block; font-size: 26px; color: var(--muted); margin-top: 2px; }
+  .dark .item { background: #ffffff0f; border-color: #ffffff22; box-shadow: none; }
+  .dark .item .ic { background: #ffffff14; }
+  .dark .item span { color: #f2cfe0; }
+  .tag { display: inline-block; font: 600 19px 'Prompt'; padding: 3px 14px; border-radius: 999px; margin-top: 6px; }
+  .tag.plan { background: #ffe4f1; color: var(--brand-dark); }
+  .tag.study { background: #ede7ff; color: #4b2db3; }
+
+  .center { position: absolute; left: 0; right: 0; text-align: center; }
+  .bigline { font: 800 110px/1.15 'Prompt'; letter-spacing: -1px; }
+  .bigline em { font-style: normal; color: var(--brand); }
+  .mid { font: 500 44px/1.5 'Prompt'; color: var(--muted); }
+  .scatter { position: absolute; background: #fff; border: 2px solid var(--line); border-radius: 22px; padding: 16px 24px; font: 600 30px 'Prompt'; box-shadow: 0 16px 36px -18px #7d135066; white-space: nowrap; color: var(--muted); }
+  #progress { position: absolute; left: 0; bottom: 0; height: 8px; background: var(--brand); width: 0; z-index: 10; }
+  #chapter { position: absolute; right: 60px; bottom: 30px; font: 600 22px 'Prompt'; color: var(--brand); z-index: 10; background: #ffffffcc; border: 2px solid var(--line); border-radius: 999px; padding: 6px 18px; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1. intro -->
+<section class="scene" data-dur="5" data-chapter="">
+  <img class="abs" src="assets/icon-512.png" style="left: 810px; top: 190px; width: 300px; border-radius: 70px; box-shadow: 0 40px 80px -20px #c2257a88;" data-a="pop 0.1 0.9">
+  <div class="center bigline" style="top: 540px;" data-a="up 0.6">SCP Talk</div>
+  <div class="center mid" style="top: 700px;" data-a="up 1.0">แชต งาน และความรู้ของ<b style="color:var(--brand)">โรงพยาบาลสีชมพู</b> อยู่ในแอปเดียว</div>
+</section>
+
+<!-- 2. problem -->
+<section class="scene" data-dur="6" data-chapter="">
+  <div class="scatter" style="left: 180px; top: 200px; transform: rotate(-6deg);" data-a="pop 0.1">💬 ข่าวกระจายหลายกลุ่ม</div>
+  <div class="scatter" style="left: 1240px; top: 170px; transform: rotate(5deg);" data-a="pop 0.35">📄 เอกสารเดินหลายโต๊ะ</div>
+  <div class="scatter" style="left: 250px; top: 760px; transform: rotate(4deg);" data-a="pop 0.6">❓ ระเบียบอยู่ไฟล์ไหนนะ</div>
+  <div class="scatter" style="left: 1180px; top: 790px; transform: rotate(-4deg);" data-a="pop 0.85">📢 ประกาศแล้ว ใครอ่านบ้าง</div>
+  <div class="center bigline" style="top: 360px; font-size: 96px;" data-a="up 1.4">เลย<em>รวมทุกอย่าง</em><br>ไว้ในที่เดียว</div>
+</section>
+
+<!-- 3. chat -->
+<section class="scene" data-dur="6.5" data-chapter="แชต">
+  <div class="copy left">
+    <span class="kicker" data-a="up 0.1">💬 แชต</span>
+    <h1 data-a="up 0.25">คุยงานแบบที่<br><em>คุ้นมือ</em></h1>
+    <p class="sub" data-a="up 0.4">ห้องแชตตามหน่วยงาน รู้ว่าใครอ่านแล้ว<br>ส่งรูป ไฟล์ และข้อความเสียงได้</p>
+    <div class="chips" data-a="up 0.6"><span class="chip"><i>@</i>แท็กชื่อ</span><span class="chip"><i>📞</i>โทรเสียง / วิดีโอ</span></div>
+  </div>
+  <div class="phone" style="left: 1020px; top: 100px; transform: rotate(-3deg);" data-a="right 0.3 0.9" data-drift="1"><img src="shots/m-group.png"></div>
+  <div class="phone" style="left: 1440px; top: 120px; transform: rotate(3deg);" data-a="right 0.55 0.9" data-drift="1"><img src="shots/m-sticker.png"></div>
+  <div class="badge" style="left: 900px; top: 300px;" data-a="pop 1.5"><span class="big">👀</span><div>อ่านแล้ว 4 คน<small>เห็นทุกข้อความ</small></div></div>
+  <div class="badge" style="left: 1380px; top: 830px;" data-a="pop 1.9"><span class="big">😍</span><div>สติกเกอร์ 140+<small>และ GIF</small></div></div>
+</section>
+
+<!-- 4. ding -->
+<section class="scene" data-dur="6.5" data-chapter="DING และประกาศ">
+  <div class="phone" style="left: 170px; top: 140px; transform: rotate(-4deg);" data-a="left 0.3 0.9" data-drift="1"><img src="shots/m-plus.png"></div>
+  <div class="phone" style="left: 600px; top: 110px; transform: rotate(3deg);" data-a="left 0.5 0.9" data-drift="-1"><img src="shots/m-ann.png"></div>
+  <div class="copy right" style="width: 760px;">
+    <span class="kicker" data-a="up 0.1">🔔 DING และประกาศ</span>
+    <h1 data-a="up 0.25">เรื่องสำคัญ<br><em>ต้องไม่หลุด</em></h1>
+    <p class="sub" data-a="up 0.4">DING ต้องกดรับทราบ ประกาศปักหมุด<br>ผู้ส่งเห็นว่าใครรับทราบแล้ว</p>
+    <div class="chips" data-a="up 0.6"><span class="chip"><i>📌</i>ปักหมุด</span><span class="chip"><i>📊</i>โหวต</span></div>
+  </div>
+  <div class="badge" style="left: 780px; top: 820px;" data-a="pop 1.6"><span class="big">✅</span><div>รับทราบแล้ว 14/18<small>ผู้ส่งเห็นทันที</small></div></div>
+</section>
+
+<!-- 5. attendance -->
+<section class="scene" data-dur="6.5" data-chapter="ลงเวลา">
+  <div class="copy left" style="width: 760px;">
+    <span class="kicker" data-a="up 0.1">⏰ ลงเวลา</span>
+    <h1 data-a="up 0.25">ลงเวลาเข้า–ออก<br><em>จากมือถือ</em></h1>
+    <p class="sub" data-a="up 0.4">กดปุ่มเดียว บันทึกเวลา ตำแหน่ง และรูปถ่าย</p>
+  </div>
+  <div class="phone" style="left: 900px; top: 120px; transform: rotate(-3deg);" data-a="up 0.3 0.9" data-drift="1"><img src="shots/m-att.png"></div>
+  <div class="abs" style="left: 1360px; top: 200px; width: 470px; display: grid; gap: 18px;">
+    <div class="item" data-a="right 0.9"><div class="ic">📍</div><div><b>ตรวจตำแหน่ง</b><span>ในพื้นที่โรงพยาบาล</span></div></div>
+    <div class="item" data-a="right 1.1"><div class="ic">🙂</div><div><b>ยืนยันใบหน้า</b><span>กันการลงเวลาแทนกัน</span></div></div>
+    <div class="item" data-a="right 1.3"><div class="ic">🚑</div><div><b>งานนอกสถานที่</b><span>ระบุเหตุผลได้</span></div></div>
+    <div class="item" data-a="right 1.5"><div class="ic">📅</div><div><b>รายงานรายเดือน</b><span>มา สาย ลา</span></div></div>
+  </div>
+</section>
+
+<!-- 6. approvals -->
+<section class="scene" data-dur="6.5" data-chapter="อนุมัติ">
+  <div class="laptop" style="left: 140px; top: 270px; width: 880px;" data-a="up 0.3 0.9" data-drift="0.5"><div class="scr"><img src="shots/d-approvals.png"></div><div class="base"></div></div>
+  <div class="copy right" style="width: 680px; top: 230px;">
+    <span class="kicker" data-a="up 0.1">✍️ อนุมัติและงาน</span>
+    <h1 data-a="up 0.25" style="font-size: 80px;">ขอ–อนุมัติ<br><em>ไม่ต้องเดินเอกสาร</em></h1>
+    <p class="sub" data-a="up 0.4">ใบลา ขอซื้อ เบิกเงิน ส่งผ่านแอป<br>อนุมัติทีละขั้น ติดตามได้ตลอด</p>
+  </div>
+  <div class="badge" style="left: 180px; top: 850px;" data-a="pop 1.3"><span class="big">🧑‍⚕️</span><div>ขั้นที่ 1 หัวหน้างาน<small>อนุมัติแล้ว ✓</small></div></div>
+  <div class="badge" style="left: 620px; top: 850px;" data-a="pop 1.8"><span class="big">🏥</span><div>ขั้นที่ 2 ผู้อำนวยการ<small>รอพิจารณา</small></div></div>
+</section>
+
+<!-- 7. meetings -->
+<section class="scene" data-dur="6.5" data-chapter="ประชุมออนไลน์">
+  <div class="copy left" style="width: 780px;">
+    <span class="kicker" data-a="up 0.1">🎥 ประชุมออนไลน์</span>
+    <h1 data-a="up 0.25">ประชุมได้ทันที<br><em>ไม่ต้องลงแอปเพิ่ม</em></h1>
+    <p class="sub" data-a="up 0.4">นัดล่วงหน้าหรือเปิดห้องทันที<br>ส่งลิงก์ให้คนนอกเข้าร่วมได้</p>
+    <div class="chips" data-a="up 0.6"><span class="chip"><i>🖥️</i>แชร์หน้าจอ</span><span class="chip"><i>🚪</i>ห้องรอ</span><span class="chip"><i>🌫️</i>เบลอพื้นหลัง</span></div>
+  </div>
+  <div class="laptop" style="left: 930px; top: 300px; width: 880px;" data-a="right 0.3 0.9" data-drift="0.5"><div class="scr"><img src="shots/d-meet.png"></div><div class="base"></div></div>
+  <div class="phone" style="left: 1500px; top: 260px; width: 330px; transform: rotate(4deg);" data-a="up 0.7 0.9" data-drift="-1"><img src="shots/m-meet.png"></div>
+</section>
+
+<!-- 8. knowledge -->
+<section class="scene" data-dur="6.5" data-chapter="คลังความรู้">
+  <div class="laptop" style="left: 330px; top: 300px; width: 780px;" data-a="up 0.3 0.9" data-drift="0.5"><div class="scr"><img src="shots/d-doc.png"></div><div class="base"></div></div>
+  <div class="phone" style="left: 110px; top: 220px; width: 330px; transform: rotate(-4deg);" data-a="left 0.5 0.9" data-drift="1"><img src="shots/m-wiki.png"></div>
+  <div class="copy right" style="width: 640px; top: 230px; right: 90px;">
+    <span class="kicker" data-a="up 0.1">📚 คลังความรู้</span>
+    <h1 data-a="up 0.25" style="font-size: 72px;">คู่มือ เอกสาร ฟอร์ม<br><em>หาเจอในที่เดียว</em></h1>
+    <p class="sub" data-a="up 0.4">เขียนเอกสารร่วมกัน เก็บทุกรุ่น<br>เปิด Word, Excel, PDF บนเว็บ</p>
+    <div class="chips" data-a="up 0.6"><span class="chip"><i>🎓</i>อบรมออนไลน์</span><span class="chip"><i>📝</i>แบบฟอร์ม</span></div>
+  </div>
+</section>
+
+<!-- 9. nong chompoo -->
+<section class="scene" data-dur="8" data-chapter="น้องชมพู AI">
+  <img class="abs" src="assets/nong-chompoo.webp" style="left: 120px; top: 330px; width: 520px; filter: drop-shadow(0 30px 40px #c2257a55);" data-a="pop 0.2 0.9" data-drift="1">
+  <div class="copy" style="left: 700px; top: 200px; width: 620px;">
+    <span class="kicker" data-a="up 0.4">🤖 ผู้ช่วย AI</span>
+    <h1 data-a="up 0.55">รู้จัก<br><em>“น้องชมพู”</em></h1>
+    <p class="sub" data-a="up 0.7">ถามเรื่องระเบียบ คู่มือ ขั้นตอนงาน<br>ตอบจากเอกสารของโรงพยาบาล<br>พร้อมบอกแหล่งที่มา</p>
+    <div class="chips" data-a="up 0.9"><span class="chip"><i>📎</i>มีแหล่งอ้างอิง</span><span class="chip"><i>🛡️</i>ไม่รับข้อมูลผู้ป่วย</span></div>
+  </div>
+  <div class="phone" style="left: 1420px; top: 110px; transform: rotate(3deg);" data-a="right 0.6 0.9" data-drift="1"><img src="shots/m-ai-answer.png"></div>
+</section>
+
+<!-- 10. notify -->
+<section class="scene" data-dur="6.5" data-chapter="SCP Notify">
+  <div class="copy left" style="width: 800px;">
+    <span class="kicker" data-a="up 0.1">📣 SCP Notify</span>
+    <h1 data-a="up 0.25">ระบบอื่นแจ้งเตือน<br><em>เข้าแชตได้เลย</em></h1>
+    <p class="sub" data-a="up 0.4">แบบฟอร์ม ตารางเวร หรือระบบงานมีเรื่องใหม่<br>ส่งถึงคนที่เกี่ยวข้องอัตโนมัติ</p>
+  </div>
+  <div class="abs" style="left: 950px; top: 300px; width: 440px; display: grid; gap: 18px;">
+    <div class="item" data-a="left 0.8"><div class="ic">📝</div><div><b>Google Forms</b><span>มีคำตอบใหม่</span></div></div>
+    <div class="item" data-a="left 1.0"><div class="ic">🗓️</div><div><b>ระบบเวร</b><span>ประกาศตาราง</span></div></div>
+    <div class="item" data-a="left 1.2"><div class="ic">🔌</div><div><b>ระบบงานอื่น</b><span>เชื่อมผ่าน API</span></div></div>
+  </div>
+  <div class="phone" style="left: 1450px; top: 140px; width: 380px; transform: rotate(3deg);" data-a="right 0.4 0.9" data-drift="-1"><img src="shots/m-notify.png"></div>
+</section>
+
+<!-- 11. admin -->
+<section class="scene" data-dur="6" data-chapter="ผู้บริหาร">
+  <div class="copy left" style="width: 700px;">
+    <span class="kicker" data-a="up 0.1">📊 ผู้บริหารและผู้ดูแล</span>
+    <h1 data-a="up 0.25">เห็นภาพรวม<br><em>ทั้งองค์กร</em></h1>
+    <p class="sub" data-a="up 0.4">สถิติการใช้งาน โครงสร้างหน่วยงาน<br>สิทธิ์ และรายงานลงเวลา</p>
+  </div>
+  <div class="laptop" style="left: 860px; top: 140px; width: 860px;" data-a="right 0.3 0.9" data-drift="0.5"><div class="scr"><img src="shots/d-stats.png"></div><div class="base"></div></div>
+  <div class="laptop" style="left: 1060px; top: 560px; width: 760px;" data-a="up 0.7 0.9" data-drift="-0.5"><div class="scr"><img src="shots/d-org.png"></div><div class="base"></div></div>
+</section>
+
+<!-- 12. touches -->
+<section class="scene" data-dur="6" data-chapter="ลูกเล่น">
+  <div class="phone" style="left: 1400px; top: 110px; transform: rotate(4deg);" data-a="right 0.3 0.9" data-drift="1"><img src="shots/m-me.png"></div>
+  <div class="copy left" style="top: 170px; width: 1200px;">
+    <span class="kicker" data-a="up 0.1">🎨 ลูกเล่นเล็กๆ</span>
+    <h1 data-a="up 0.25">ใช้ทุกวัน ก็ต้อง<em>ใช้สนุก</em></h1>
+  </div>
+  <div class="abs" style="left: 110px; top: 470px; width: 1180px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px;">
+    <div class="item" data-a="up 0.6"><div class="ic">🎨</div><div><b>ธีมสีและพื้นหลังแชต</b><span>เลือกได้ตามสไตล์</span></div></div>
+    <div class="item" data-a="up 0.75"><div class="ic">🌙</div><div><b>โหมดมืด</b><span>สบายตาเวรดึก</span></div></div>
+    <div class="item" data-a="up 0.9"><div class="ic">☀️</div><div><b>สรุปงานวันนี้</b><span>ลงเวลา ประชุม ประกาศ</span></div></div>
+    <div class="item" data-a="up 1.05"><div class="ic">⌨️</div><div><b>ค้นหาด่วน Ctrl+K</b><span>คน แชต เอกสาร</span></div></div>
+    <div class="item" data-a="up 1.2"><div class="ic">🟢</div><div><b>สถานะปฏิบัติงาน</b><span>ใครออนไลน์ ใครเข้าเวร</span></div></div>
+    <div class="item" data-a="up 1.35"><div class="ic">📱</div><div><b>ติดตั้งบนมือถือได้</b><span>Android และ iPhone</span></div></div>
+  </div>
+</section>
+
+<!-- 13. privacy -->
+<section class="scene dark" data-dur="6.5" data-chapter="ความปลอดภัย">
+  <div class="copy left" style="top: 160px; width: 1700px;">
+    <span class="kicker" data-a="up 0.1">🔒 ความปลอดภัย</span>
+    <h1 data-a="up 0.25">ข้อมูลของโรงพยาบาล <em>อยู่กับโรงพยาบาล</em></h1>
+    <p class="sub" data-a="up 0.4">ไม่มีโฆษณา ไม่ขายข้อมูล ใช้เพื่องานของโรงพยาบาลเท่านั้น</p>
+  </div>
+  <div class="abs" style="left: 110px; right: 110px; top: 560px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px;">
+    <div class="item" data-a="up 0.7"><div class="ic">🏥</div><div><b>เซิร์ฟเวอร์ของโรงพยาบาล</b><span>ในประเทศไทย</span></div></div>
+    <div class="item" data-a="up 0.85"><div class="ic">🔑</div><div><b>ยืนยันตัวตนสองชั้น</b><span>รหัสจากแอปยืนยันตัวตน</span></div></div>
+    <div class="item" data-a="up 1.0"><div class="ic">👥</div><div><b>เห็นตามสิทธิ์</b><span>ตามหน่วยงาน / บทบาท</span></div></div>
+    <div class="item" data-a="up 1.15"><div class="ic">🧾</div><div><b>บันทึกการใช้งาน</b><span>ตรวจย้อนหลังได้</span></div></div>
+    <div class="item" data-a="up 1.3"><div class="ic">📜</div><div><b>ขอความยินยอม</b><span>ตาม พ.ร.บ.คุ้มครองข้อมูลฯ</span></div></div>
+    <div class="item" data-a="up 1.45"><div class="ic">🤖</div><div><b>AI ในเครื่องเป็นหลัก</b><span>เอกสารภายในไม่ออกนอก</span></div></div>
+  </div>
+</section>
+
+<!-- 14. roadmap -->
+<section class="scene" data-dur="8" data-chapter="ก้าวต่อไป">
+  <div class="copy left" style="top: 120px; width: 1700px;">
+    <span class="kicker" data-a="up 0.1">🚀 ก้าวต่อไป</span>
+    <h1 data-a="up 0.25">แนวทาง<em>พัฒนาต่อ</em></h1>
+  </div>
+  <div class="abs" style="left: 110px; right: 110px; top: 400px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px;">
+    <div class="item" data-a="up 0.6"><div class="ic">🗓️</div><div><b>เวรและคำขอผ่านน้องชมพู</b><span class="tag plan">กำลังทดลองใช้</span></div></div>
+    <div class="item" data-a="up 0.8"><div class="ic">🔔</div><div><b>แจ้งเตือนบนมือถือครบทุกเครื่อง</b><span class="tag plan">อยู่ในแผน</span></div></div>
+    <div class="item" data-a="up 1.0"><div class="ic">🏢</div><div><b>ปฏิทินและจองห้องประชุม</b><span class="tag plan">อยู่ในแผน</span></div></div>
+    <div class="item" data-a="up 1.2"><div class="ic">📝</div><div><b>AI สรุปการประชุม</b><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item" data-a="up 1.4"><div class="ic">🔁</div><div><b>ฟอร์ม → ตาราง → งานอัตโนมัติ</b><span class="tag study">กำลังศึกษา</span></div></div>
+    <div class="item" data-a="up 1.6"><div class="ic">🔗</div><div><b>เชื่อมระบบโรงพยาบาลเพิ่ม</b><span class="tag study">กำลังศึกษา</span></div></div>
+  </div>
+  <div class="center mid" style="top: 860px; font-size: 32px;" data-a="up 2.2">ลำดับและรายละเอียดอาจปรับตามความพร้อมและความต้องการของหน่วยงาน</div>
+</section>
+
+<!-- 15. outro -->
+<section class="scene" data-dur="5.5" data-chapter="">
+  <img class="abs" src="assets/logo.webp" style="left: 760px; top: 140px; width: 400px;" data-a="pop 0.1 0.9">
+  <div class="center bigline" style="top: 560px;" data-a="up 0.5">SCP <em>Talk</em></div>
+  <div class="center mid" style="top: 720px;" data-a="up 0.8">ระบบสื่อสารภายใน โรงพยาบาลสีชมพู</div>
+  <div class="center mid" style="top: 810px; font-size: 32px;" data-a="up 1.1">สอบถามการใช้งาน ติดต่องานเทคโนโลยีสารสนเทศ</div>
+</section>
+
+<div id="progress"></div>
+<div id="chapter" style="display:none"></div>
+</div>
+
+<script>
+const OVERLAP = 0.5;
+const scenes = [...document.querySelectorAll('.scene')];
+for (const s of scenes) {
+  s._els = [...s.querySelectorAll('[data-a]')].map((el) => {
+    const [type, delay, dur] = el.dataset.a.split(' ');
+    return { el, type, delay: parseFloat(delay || 0), dur: parseFloat(dur || 0.7), base: el.style.transform || '', drift: parseFloat(el.dataset.drift || 0) };
+  });
+}
+/** Lay the scenes out on the timeline; durations (seconds) default to each scene's data-dur. */
+window.setDurations = (durs) => {
+  let t0 = 0;
+  scenes.forEach((s, i) => { s._start = t0; s._dur = durs?.[i] ?? parseFloat(s.dataset.dur); t0 += s._dur - OVERLAP; });
+  window.TOTAL = t0 + OVERLAP;
+  return scenes.map((s) => ({ start: s._start, dur: s._dur }));
+};
+window.setDurations();
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const backOut = (x) => { const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+window.render = (t) => {
+  for (const s of scenes) {
+    const local = t - s._start;
+    if (local < 0 || local > s._dur) { s.style.display = 'none'; continue; }
+    s.style.display = 'block';
+    const fin = s === scenes[0] ? 1 : clamp(local / OVERLAP);
+    const fout = s === scenes[scenes.length - 1] ? clamp((s._dur - local) / 0.8) : clamp((s._dur - local) / OVERLAP);
+    s.style.opacity = Math.min(fin, fout);
+    s.style.zIndex = scenes.indexOf(s);
+    for (const e of s._els) {
+      const p = clamp((local - e.delay) / e.dur);
+      const q = easeOut(p);
+      let tr = '';
+      if (e.type === 'up') tr = `translateY(${(1 - q) * 50}px)`;
+      else if (e.type === 'left') tr = `translateX(${(1 - q) * -120}px)`;
+      else if (e.type === 'right') tr = `translateX(${(1 - q) * 120}px)`;
+      else if (e.type === 'pop') tr = `scale(${0.6 + 0.4 * backOut(p)})`;
+      const drift = e.drift ? `translateY(${Math.sin(local * 0.9) * 8 * e.drift - local * 3 * e.drift}px)` : '';
+      e.el.style.opacity = p <= 0 ? 0 : Math.min(1, p * 1.6);
+      e.el.style.transform = `${tr} ${drift} ${e.base}`;
+    }
+  }
+  document.getElementById('progress').style.width = (100 * t / window.TOTAL) + '%';
+  const cur = scenes.filter((s) => t >= s._start && t <= s._start + s._dur).pop();
+  const ch = document.getElementById('chapter');
+  ch.style.display = cur && cur.dataset.chapter ? 'block' : 'none';
+  if (cur) ch.textContent = cur.dataset.chapter;
+};
+window.render(0);
+// Preview in a normal browser: ?play
+if (location.search.includes('play')) { const st = performance.now(); const tick = () => { const t = (performance.now() - st) / 1000; window.render(t % window.TOTAL); requestAnimationFrame(tick); }; tick(); }
+</script>
+</body>
+</html>

@@ -20,6 +20,8 @@
     "@tiptap/react": "3.32.0",
     "@tiptap/starter-kit": "3.32.0",
     "@tiptap/y-tiptap": "3.0.10",
+    "docx-preview": "0.4.1",
+    "jszip": "3.10.1",
     "leaflet": "1.9.4",
     "livekit-client": "2.22.4",
     "lucide-react": "0.460.0",
@@ -29,6 +31,7 @@
     "react-dom": "18.3.1",
     "react-router": "7.18.5",
     "tslib": "2.8.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yjs": "13.6.33"
   },
   "devDependencies": {

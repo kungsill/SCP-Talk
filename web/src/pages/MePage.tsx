@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Building2, Camera, Check, Globe, KeyRound, LogOut, Monitor, Pencil, ShieldCheck, Smartphone, Trash2, X } from 'lucide-react';
+import { BellRing, Building2, Camera, Check, Globe, ImagePlus, KeyRound, LogOut, Monitor, Palette, Pencil, RotateCcw, ShieldCheck, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import { changePassword, errorMessage, me, removeAvatar, setAvatar, updateProfile, type DeviceSession } from '../lib/api';
+import { PRESETS, uploadBackground, useAppTheme, type Look } from '../lib/chatlook';
+import { scpNotify, type NotifySubscription } from '../lib/scpnotify';
 import { listTime } from '../lib/chatview';
 import { passwordChecks, platformLabel } from '../lib/password';
 import { ROLE_LABEL } from '../lib/tabs';
@@ -53,7 +55,6 @@ export function MePage() {
 
   return (
     <div className="me-page">
-      <Link className="card notify-card" to="/notify"><strong>SCP Notify</strong><span className="muted small">การแจ้งเตือนจากเว็บไซต์ · จัดการเว็บไซต์ที่เชื่อมต่อ</span></Link>
       {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onDone={(b) => void savePhoto(b)} />}
       <section className="card me-card">
         <div className={'me-photo' + (photoBusy ? ' busy' : '')}>
@@ -122,6 +123,11 @@ export function MePage() {
         </p>
       )}
 
+      <ThemeCustomizer
+        avatarFileId={user?.avatarFileId}
+        onNotice={(msg) => setNotice(msg)}
+      />
+
       {org && (
         <section className="card me-section">
           <h2>
@@ -164,10 +170,299 @@ export function MePage() {
           </ul>
         </section>
       )}
+
+      <NotifySubscriptionsSection onNotice={(msg) => setNotice(msg)} />
+
       <button className="btn danger sign-out" onClick={signOut}>
         <LogOut size={17} aria-hidden /> ออกจากระบบ
       </button>
     </div>
+  );
+}
+
+function NotifySubscriptionsSection({ onNotice }: { onNotice: (msg: string) => void }) {
+  const [subs, setSubs] = useState<NotifySubscription[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    scpNotify
+      .subscriptions()
+      .then(setSubs)
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  async function revoke(s: NotifySubscription) {
+    if (!window.confirm(`ยกเลิกรับแจ้งเตือนจาก "${s.name}"? เว็บไซต์นี้จะไม่สามารถส่งข้อความแจ้งเตือนเข้าบัญชีของคุณได้อีก`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await scpNotify.unsubscribe(s.id);
+      onNotice(`ยกเลิกรับแจ้งเตือนจาก "${s.name}" แล้ว`);
+      load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card me-section" aria-label="เว็บไซต์ที่ฉันรับแจ้งเตือน">
+      <div className="me-section-head">
+        <h2>
+          <BellRing size={18} aria-hidden /> เว็บไซต์ที่ฉันรับแจ้งเตือน (SCP Notify)
+        </h2>
+        <Link className="btn ghost small" to="/notify">
+          ดูแจ้งเตือนทั้งหมด
+        </Link>
+      </div>
+      <p className="muted small">
+        แสดงรายชื่อเว็บไซต์หรือระบบภายนอกของโรงพยาบาล (เช่น เว็บจองเวร, ระบบจองคิว Refer, Google Forms) ที่คุณกดอนุญาตให้ส่งแจ้งเตือนเข้าบัญชี SCP Talk ของคุณ หากไม่ต้องการรับแจ้งเตือนแล้วสามารถกด “ยกเลิกรับแจ้งเตือน” ได้ตลอดเวลา
+      </p>
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+      {subs && subs.length === 0 && (
+        <p className="muted small">ยังไม่ได้เชื่อมต่อรับแจ้งเตือนจากเว็บไซต์ภายนอก (เมื่อกด “รับแจ้งเตือนผ่าน SCP Talk” จากเว็บไซต์อื่น รายชื่อจะมาแสดงที่นี่)</p>
+      )}
+      {subs && subs.length > 0 && (
+        <ul className="device-list">
+          {subs.map((s) => (
+            <li key={s.id}>
+              <span className="device-icon">
+                <Globe size={18} aria-hidden />
+              </span>
+              <span className="grow device-text">
+                <strong>{s.name}</strong>
+                <span className="muted small">{s.origin}</span>
+              </span>
+              <button type="button" className="btn ghost small danger-text" disabled={busy} onClick={() => void revoke(s)}>
+                ยกเลิกรับแจ้งเตือน
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ThemeCustomizer({ avatarFileId, onNotice }: { avatarFileId?: string | null; onNotice: (msg: string) => void }) {
+  const { look, customImageUrl, setAppLook } = useAppTheme(avatarFileId);
+  const [syncChat, setSyncChat] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const colorPresets = PRESETS.filter((p) => p.group === 'color');
+  const wallpaperPresets = PRESETS.filter((p) => p.group === 'wallpaper');
+  const darkPreset = PRESETS.find((p) => p.key === 'dark');
+
+  async function pickLook(next: Look, label: string) {
+    setBusy(true);
+    setError('');
+    try {
+      await setAppLook(next, syncChat);
+      onNotice(`เปลี่ยนธีมเป็น "${label}" แล้ว`);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onUploadWallpaper(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('กรุณาเลือกไฟล์รูปภาพ (JPG, PNG, WebP)');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const fileId = await uploadBackground(file);
+      await setAppLook({ bg: 'image', image: fileId }, syncChat);
+      onNotice('อัปโหลดและตั้งรูปพื้นหลังของคุณแล้ว');
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card me-section theme-customizer">
+      <div className="me-section-head">
+        <h2>
+          <Palette size={18} aria-hidden /> ตกแต่งธีมและพื้นหลัง (ตามสไตล์คุณ)
+        </h2>
+        {look.bg !== 'white' && (
+          <button
+            type="button"
+            className="btn ghost small"
+            disabled={busy}
+            onClick={() => void pickLook({ bg: 'white' }, 'ขาวสะอาด (ค่าเริ่มต้น)')}
+          >
+            <RotateCcw size={14} aria-hidden /> คืนค่าสีขาวมาตรฐาน
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        ค่าเริ่มต้นเป็นโทนสีขาวสว่างสดใส คุณสามารถเลือกโทนสีพาสเทล ปรับสีตามรูปโปรไฟล์ เลือกลวดลาย หรืออัปโหลดรูปพื้นหลังของคุณเองได้ (บันทึกผูกกับบัญชีของคุณทุกเครื่อง)
+      </p>
+
+      <div className="theme-group-label">1. โทนสีสว่างสดใส (แนะนำ)</div>
+      <div className="theme-swatch-grid">
+        {colorPresets.map((p) => {
+          const active = look.bg === p.key;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              disabled={busy}
+              className={`theme-swatch-card${active ? ' active' : ''}`}
+              onClick={() => void pickLook({ bg: p.key }, p.label)}
+            >
+              <span className="theme-preview" style={{ background: p.css, borderColor: p.border ?? 'var(--border)' }}>
+                <span className="theme-preview-bar" style={{ background: p.brand ?? '#c2257a' }} />
+                <span className="theme-preview-card">
+                  <i style={{ background: p.brand ?? '#c2257a' }} />
+                  <b />
+                </span>
+                {active && (
+                  <span className="theme-check">
+                    <Check size={13} aria-hidden />
+                  </span>
+                )}
+              </span>
+              <strong className="theme-swatch-title">{p.label}</strong>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="theme-group-label">2. ปรับตามรูปโปรไฟล์ & รูปพื้นหลังของคุณ</div>
+      <div className="theme-special-grid">
+        <button
+          type="button"
+          disabled={busy || !avatarFileId}
+          className={`theme-special-btn${look.bg === 'avatar' ? ' active' : ''}`}
+          onClick={() => void pickLook({ bg: 'avatar' }, 'ปรับตามรูปโปรไฟล์ของฉัน')}
+          title={avatarFileId ? 'ดึงโทนสีและพื้นหลังเบลอจากรูปโปรไฟล์ปัจจุบันของคุณ' : 'กรุณาตั้งรูปโปรไฟล์ด้านบนก่อน'}
+        >
+          <span
+            className="theme-special-icon"
+            style={
+              look.bg === 'avatar' && customImageUrl
+                ? { backgroundImage: `url("${customImageUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                : undefined
+            }
+          >
+            <Sparkles size={18} aria-hidden />
+          </span>
+          <span className="grow">
+            <strong>ปรับสี & พื้นหลังตามรูปโปรไฟล์</strong>
+            <span className="muted small">
+              {avatarFileId ? 'ดึงโทนสีอัตโนมัติพร้อมภาพพื้นหลังเบลอนุ่มตาจากรูปโปรไฟล์' : 'อัปโหลดรูปโปรไฟล์ด้านบนเพื่อเปิดใช้งาน'}
+            </span>
+          </span>
+          {look.bg === 'avatar' && <span className="sbadge brand">ใช้อยู่</span>}
+        </button>
+
+        <label className={`theme-special-btn upload${look.bg === 'image' ? ' active' : ''}`}>
+          <span
+            className="theme-special-icon"
+            style={
+              look.bg === 'image' && customImageUrl
+                ? { backgroundImage: `url("${customImageUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                : undefined
+            }
+          >
+            <ImagePlus size={18} aria-hidden />
+          </span>
+          <span className="grow">
+            <strong>{look.bg === 'image' ? 'เปลี่ยนรูปพื้นหลังของคุณ' : 'อัปโหลดรูปพื้นหลังของคุณเอง'}</strong>
+            <span className="muted small">เลือกรูปถ่าย วิว หรือภาพที่ชอบมาตั้งเป็นพื้นหลังแอปและแชต</span>
+          </span>
+          {look.bg === 'image' && <span className="sbadge brand">ใช้อยู่</span>}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            onChange={(e) => {
+              void onUploadWallpaper(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      </div>
+
+      <div className="theme-group-label">3. ลวดลายพื้นหลัง & โหมดกลางคืน</div>
+      <div className="theme-swatch-grid">
+        {wallpaperPresets.map((p) => {
+          const active = look.bg === p.key;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              disabled={busy}
+              className={`theme-swatch-card${active ? ' active' : ''}`}
+              onClick={() => void pickLook({ bg: p.key }, p.label)}
+            >
+              <span className="theme-preview" style={{ background: p.css }}>
+                <span className="theme-preview-bar" style={{ background: p.brand ?? '#c2257a' }} />
+                <span className="theme-preview-card">
+                  <i style={{ background: p.brand ?? '#c2257a' }} />
+                  <b />
+                </span>
+                {active && (
+                  <span className="theme-check">
+                    <Check size={13} aria-hidden />
+                  </span>
+                )}
+              </span>
+              <strong className="theme-swatch-title">{p.label}</strong>
+            </button>
+          );
+        })}
+        {darkPreset && (
+          <button
+            type="button"
+            disabled={busy}
+            className={`theme-swatch-card${look.bg === 'dark' ? ' active' : ''}`}
+            onClick={() => void pickLook({ bg: 'dark' }, darkPreset.label)}
+          >
+            <span className="theme-preview is-dark" style={{ background: darkPreset.css }}>
+              <span className="theme-preview-bar" style={{ background: '#ff8cc6' }} />
+              <span className="theme-preview-card dark">
+                <i style={{ background: '#ff8cc6' }} />
+                <b />
+              </span>
+              {look.bg === 'dark' && (
+                <span className="theme-check">
+                  <Check size={13} aria-hidden />
+                </span>
+              )}
+            </span>
+            <strong className="theme-swatch-title">{darkPreset.label}</strong>
+          </button>
+        )}
+      </div>
+
+      <label className="check small">
+        <input type="checkbox" checked={syncChat} onChange={(e) => setSyncChat(e.target.checked)} />
+        <span>ใช้สี/พื้นหลังนี้กับห้องแชตทั้งหมดของฉันด้วย</span>
+      </label>
+
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

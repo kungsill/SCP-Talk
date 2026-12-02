@@ -14,7 +14,24 @@ const (
 	ModeAuto      = "auto"       // the orchestrator chooses
 	ModeLocalOnly = "local_only" // only AI running on this server
 	ModeDual      = "dual"       // two allowed AIs, merged into one answer
+	ModeExternal  = "external"   // prefer KKU Cloud; data the policy keeps inside still goes to local AI
+	ModeSearch    = "search"     // public questions the knowledge base cannot answer: search the web
 )
+
+// searchWords: questions about the present that a model's own knowledge
+// cannot answer (as in the router's own auto mode).
+var searchWords = []string{"วันนี้", "ล่าสุด", "ราคา", "ข่าว", "สภาพอากาศ", "พยากรณ์", "ผลบอล", "ตอนนี้", "ปีนี้", "ค้นหา", "ค้นเว็บ", "search"}
+
+// SearchIntent reports whether the question asks for current information.
+func SearchIntent(question string) bool {
+	q := strings.ToLower(question)
+	for _, w := range searchWords {
+		if strings.Contains(q, w) {
+			return true
+		}
+	}
+	return false
+}
 
 // Request is one question with the knowledge the asker may use.
 type Request struct {
@@ -24,6 +41,10 @@ type Request struct {
 	Mode      string
 	Providers []ProviderConfig
 	Group     bool // asked with @น้องชมพู in a group: everyone there reads the answer
+	// Session lets the router remember the conversation (one per chat room).
+	// Local and cloud turns are remembered apart, so what was only allowed to
+	// stay inside is never replayed to a cloud model.
+	Session string
 }
 
 // Result is the answer to post, and what to record about it (never the question).
@@ -39,6 +60,8 @@ type Result struct {
 	CompletionTokens int
 	Latency          time.Duration
 	Sources          int
+	Web              bool   // summarised from a web search
+	Engine           string // router only: the engine that answered first
 }
 
 const (
@@ -48,6 +71,7 @@ const (
 	aiDown      = "ขออภัยค่ะ ระบบ AI ไม่ตอบในขณะนี้ แชตอื่นยังใช้งานได้ตามปกติ กรุณาลองถามใหม่อีกครั้งในอีกสักครู่ค่ะ"
 	medicalNote = "⚠️ ข้อมูลนี้ใช้อ้างอิงประกอบการทำงานเท่านั้น ไม่ใช่การวินิจฉัยหรือคำสั่งการรักษา การตัดสินใจทางคลินิกเป็นของแพทย์/พยาบาลผู้รับผิดชอบ"
 	generalNote = "ℹ️ คำตอบจากความรู้ทั่วไปของ AI ไม่ใช่ระเบียบของโรงพยาบาล"
+	webNote     = "🔍 สรุปจากการค้นหาเว็บ ไม่ใช่ระเบียบของโรงพยาบาล โปรดตรวจสอบจากลิงก์ต้นทางอีกครั้ง"
 )
 
 // RoleFor picks the kind of AI a question needs.
@@ -84,7 +108,11 @@ func Eligible(ps []ProviderConfig, level Level, mode, role string) []ProviderCon
 		}
 		out = append(out, p)
 	}
+	cloudFirst := mode == ModeExternal || mode == ModeSearch
 	sort.SliceStable(out, func(i, j int) bool {
+		if li, lj := out[i].Local(), out[j].Local(); cloudFirst && li != lj {
+			return lj // the asker chose the cloud; local stays as fallback
+		}
 		ri, rj := out[i].HasRole(role), out[j].HasRole(role)
 		if ri != rj {
 			return ri
@@ -132,17 +160,29 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		res.Text, res.Outcome = noProvider, "no_provider"
 		return res
 	}
+	// Web search: only public questions about general matters that the
+	// hospital's own documents do not cover; the question goes to search engines.
+	searching := (mode == ModeSearch || (mode == ModeAuto && SearchIntent(req.Question))) &&
+		len(req.Passages) == 0 && res.Level == Public && !a.NeedsSources && a.Task == TaskQA && !req.Group
+	eligible = routed(eligible, req, searching)
 	msgs := Prompt(req)
 	first, idx, err := ask(ctx, call, eligible, 0, msgs, &res)
 	if err != nil {
 		res.Text, res.Outcome = aiDown, "error"
 		return res
 	}
+	res.Engine = first.Source
+	res.Web = strings.HasPrefix(first.Source, "SearXNG")
 	text := first.Text
 	if mode == ModeDual {
 		// A second, different allowed AI; then one of them merges both into a single answer.
 		if second, _, err := ask(ctx, call, eligible, idx+1, msgs, &res); err == nil {
-			merged, err := call(ctx, eligible[idx], MergePrompt(req.Question, first.Text, second.Text), 900)
+			merger := eligible[idx]
+			merger.Router.Session, merger.Router.Question = "", "" // merging is not part of the conversation
+			if merger.Router.Route == RouteSearch {
+				merger.Router.Route = RouteExternal
+			}
+			merged, err := call(ctx, merger, MergePrompt(req.Question, first.Text, second.Text), 900)
 			if err == nil {
 				text = merged.Text
 				res.PromptTokens += merged.PromptTokens
@@ -157,8 +197,40 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		return res
 	}
 	res.Text = Format(tidy(text), req, a)
+	if res.Web {
+		res.Text = strings.Replace(res.Text, generalNote, webNote, 1)
+	}
 	res.Outcome = "answered"
 	return res
+}
+
+// routed tells each router row how to handle this request (and which memory
+// to use), and when searching, puts the cloud router first so the web is
+// searched; the other providers stay as fallback.
+func routed(eligible []ProviderConfig, req Request, searching bool) []ProviderConfig {
+	out := make([]ProviderConfig, 0, len(eligible))
+	var searchers []ProviderConfig
+	for _, p := range eligible {
+		if p.Kind != KindRouter {
+			out = append(out, p)
+			continue
+		}
+		p.Router = RouterCall{Route: RouteLocal, Question: clipRunes(strings.TrimSpace(req.Question), 2000)}
+		memory := "local"
+		if !p.Local() {
+			p.Router.Route, memory = RouteExternal, "cloud"
+		}
+		if req.Session != "" {
+			p.Router.Session = req.Session + ":" + memory
+		}
+		if searching && !p.Local() {
+			p.Router.Route = RouteSearch
+			searchers = append(searchers, p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return append(searchers, out...)
 }
 
 var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ"}

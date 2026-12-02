@@ -8,6 +8,7 @@ import { canJoin, formatDate, formatRange, formatTime, meetingPhase } from '../l
 import { Avatar } from './Avatar';
 import { GuestLinkCard } from './GuestLink';
 import { Loading } from './Loading';
+import { MeetingRecord } from './MeetingRecord';
 import { phaseLabel, phaseTone, useNow } from './MeetingsPage';
 
 const responseLabel: Record<string, string> = {
@@ -226,6 +227,8 @@ export function MeetingDetailPage() {
           ))}
         </ul>
       </section>
+
+      <MeetingRecord m={m} me={user?.id} />
 
       {organizer && attendance && attendance.length > 0 && (
         <section className="card meet-section">

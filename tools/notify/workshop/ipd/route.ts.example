@@ -1,0 +1,6 @@
+// วางเป็น web/src/app/api/profile/scp-link/route.ts หลังติดตั้ง module และ schema
+// ใช้ route wrapper เดิมของ IPD ไม่รับ userId จาก body
+import { route } from '@/lib/api';
+import { beginScp, confirmScp } from '@/server/scp-notify';
+export const POST = route(async ({ user }) => beginScp(user.userId));
+export const PATCH = route(async ({ user }) => confirmScp(user.userId));

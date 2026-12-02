@@ -21,7 +21,7 @@ func allDays() []int { return []int{1, 2, 3, 4, 5, 6, 7} }
 
 func settings(t *testing.T, c *client, org string, body map[string]any, want int) {
 	t.Helper()
-	base := map[string]any{"workStart": "00:00", "workEnd": "23:59", "graceMinutes": 0, "workdays": allDays(), "allowedNetworks": []string{}, "officeRadiusM": 0}
+	base := map[string]any{"workStart": "00:00", "workEnd": "23:59", "graceMinutes": 0, "workdays": allDays(), "allowedNetworks": []string{}, "officeRadiusM": 0, "earlyOutLock": false}
 	for k, v := range body {
 		base[k] = v
 	}
@@ -179,4 +179,38 @@ func TestAttendance(t *testing.T) {
 	other := e.register("Zed", "web")
 	other.call("POST", "/api/v1/orgs", map[string]any{"name": "Other"}, nil)
 	clockAt(t, other, org, "in", nil, 404)
+}
+
+// Once clocked in, clocking out (button or face scan) stays closed until the
+// end of the work day; HRD can switch the lock off.
+func TestAttendanceEarlyOutLock(t *testing.T) {
+	if n := time.Now().In(bkk); n.Hour() == 23 && n.Minute() >= 58 {
+		t.Skip("too close to the end of the test work day")
+	}
+	e := newEnv(t)
+	b := e.register("Bob", "web")
+	a, org := setupOrg(e, b)
+	settings(t, a, org, map[string]any{"workEnd": "23:59", "earlyOutLock": true}, 200)
+	var st map[string]any
+	a.call("GET", "/api/v1/orgs/"+org+"/attendance/settings", nil, &st)
+	if st["earlyOutLock"] != true {
+		t.Fatal("lock not saved", st)
+	}
+	clockAt(t, b, org, "in", nil, 200)
+	refused := clockAt(t, b, org, "out", nil, 409)
+	if refused["error"].(map[string]any)["code"] != "too_early_out" {
+		t.Fatal("early clock-out", refused)
+	}
+	var ch map[string]any
+	if code := b.call("POST", "/api/v1/orgs/"+org+"/attendance/face/challenge", map[string]any{"kind": "out"}, &ch); code != 409 {
+		t.Fatal("face challenge for an early clock-out", code, ch)
+	}
+	// A save without the field (an older page) keeps the lock on.
+	var saved map[string]any
+	a.call("PUT", "/api/v1/orgs/"+org+"/attendance/settings", map[string]any{"workStart": "00:00", "workEnd": "23:59", "workdays": allDays(), "allowedNetworks": []string{}}, &saved)
+	if saved["earlyOutLock"] != true {
+		t.Fatal("lock dropped by a save without it", saved)
+	}
+	settings(t, a, org, map[string]any{"workEnd": "23:59", "earlyOutLock": false}, 200)
+	clockAt(t, b, org, "out", nil, 200)
 }

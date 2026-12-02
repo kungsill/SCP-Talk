@@ -56,9 +56,9 @@ function harness() {
     const entry = [...connections.values()].at(-1); entry.status = 'connected'; entry.recipientId = recipient;
     context.confirmConnection();
   };
-  const submit = (email, id, message = 'ข้อความของ ' + email, channel) => context.onFormSubmit({ source: form, response: {
+  const submit = (email, id, message = 'ข้อความของ ' + email, channel, name) => context.onFormSubmit({ source: form, response: {
     getRespondentEmail: () => email, getId: () => id, getTimestamp: () => new Date('2026-11-19T11:00:00Z'),
-    getItemResponses: () => [{ getItem: () => ({ getTitle: () => 'Enter your test message' }), getResponse: () => message }, ...(channel === undefined ? [] : [{ getItem: () => ({ getTitle: () => 'Select the notification channel' }), getResponse: () => channel }])],
+    getItemResponses: () => [{ getItem: () => ({ getTitle: () => 'Enter your test message' }), getResponse: () => message }, ...(channel === undefined ? [] : [{ getItem: () => ({ getTitle: () => 'Select the notification channel' }), getResponse: () => channel }]), ...(name === undefined ? [] : [{ getItem: () => ({ getTitle: () => 'ชื่อ-นามสกุล' }), getResponse: () => name }])],
   } });
   return { context, data, connections, sent, triggers, logs, link, submit, failNext: status => { failure = status; }, setCollect: value => { collectEmail = value; } };
 }
@@ -70,6 +70,13 @@ test('per-respondent routing is independent of the currently selected setup emai
   assert.equal(h.sent[0].recipientId, 'recipient-alice'); assert.equal(h.sent[1].recipientId, 'recipient-bob');
   assert.match(h.sent[0].body, /ข้อความของ alice@example.test/);
   assert.ok(h.sent[0].eventId.length < 200);
+});
+test('display name changes greeting only, with actual multiline body', () => {
+  const h = harness(); h.link('alice@example.test', 'recipient-alice');
+  h.submit('alice@example.test', 'named-response', 'ชั้น 1\nเวรเช้า', 'Scp notify', 'ชื่อของบ๊อบ\nต่อบรรทัด');
+  assert.equal(h.sent[0].recipientId, 'recipient-alice');
+  assert.equal(h.sent[0].body.split('\n')[0], 'สวัสดีครับ คุณชื่อของบ๊อบ ต่อบรรทัด');
+  assert.match(h.sent[0].body, /รายละเอียด: ชั้น 1\nเวรเช้า/);
 });
 test('unlinked respondents wait until consent, with no fallback to the form owner', () => {
   const h = harness(); h.link('alice@example.test', 'recipient-alice');

@@ -27,14 +27,14 @@ async function open(browser: Browser, a: Account, path: string, geo?: { latitude
   await page.getByLabel('อีเมล').fill(a.email);
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
-  await page.waitForURL('**/attendance*');
+  await page.waitForURL('**/attendance**');
   return page;
 }
 
 test('HRD draws the clock-in boundary on the map', async ({ browser, request }) => {
   const head = await register(request, 'Head');
   const org = await (await request.post('/api/v1/orgs', { headers: auth(head), data: { name: 'ขอบเขต ' + tag } })).json();
-  const h = await open(browser, head, '/attendance?tab=settings', C);
+  const h = await open(browser, head, '/attendance/admin?tab=settings', C);
 
   // Circle mode shows labelled fields.
   await h.getByRole('radio', { name: /วงกลม/ }).check();
@@ -81,7 +81,7 @@ test('clock-in opens only inside the boundary', async ({ browser, request }) => 
   const cur = await (await request.get(`/api/v1/orgs/${org.id}/attendance/settings`, { headers: auth(head) })).json();
   const put = await request.put(`/api/v1/orgs/${org.id}/attendance/settings`, {
     headers: auth(head),
-    data: { ...cur, workdays: [1, 2, 3, 4, 5, 6, 7], areaMode: 'polygon', areaPolygon: sq, areaMarginM: 20 },
+    data: { ...cur, workdays: [1, 2, 3, 4, 5, 6, 7], areaMode: 'polygon', areaPolygon: sq, areaMarginM: 20, earlyOutLock: false },
   });
   expect(put.status()).toBe(200);
 
@@ -92,7 +92,7 @@ test('clock-in opens only inside the boundary', async ({ browser, request }) => 
   // Outside is blocked until HRD explicitly authorizes this member.
   await expect(btn).toBeDisabled();
   await expect(n.getByText('คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่', { exact: false })).toBeVisible();
-  const h = await open(browser, head, '/attendance?tab=settings', C);
+  const h = await open(browser, head, '/attendance/admin?tab=settings', C);
   const allowed = h.getByRole('group', { name: 'รายชื่อผู้มีสิทธิ์ลงเวลานอกพื้นที่' }).getByRole('checkbox', { name: 'Nurse', exact: true });
   await allowed.check();
   await h.getByRole('button', { name: 'บันทึก', exact: true }).click();

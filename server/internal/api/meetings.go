@@ -36,6 +36,7 @@ type meetingDTO struct {
 	LobbyEnabled  bool             `json:"lobbyEnabled"`
 	Locked        bool             `json:"locked"`
 	ScreenShare   string           `json:"screenShare"` // all | hosts
+	Transcribe    bool             `json:"transcribe"`  // people's browsers turn speech into text for the meeting record
 	MyResponse    string           `json:"myResponse"`
 	Participants  []participantDTO `json:"participants"`
 }
@@ -44,10 +45,10 @@ func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) 
 	m := &meetingDTO{}
 	var closed sql.NullInt64
 	err := q.QueryRow(ctx, `SELECT m.id, m.org_id, m.organizer_id, u.display_name, m.title, m.description, m.location, m.online_url, m.start_at, m.end_at, m.status, m.room_closed_at,
-		m.lobby_enabled, m.room_locked, m.screen_share
+		m.lobby_enabled, m.room_locked, m.screen_share, m.transcribe
 		FROM meetings m JOIN users u ON u.id = m.organizer_id WHERE m.id = ?`, id).
 		Scan(&m.ID, &m.OrgID, &m.OrganizerID, &m.OrganizerName, &m.Title, &m.Description, &m.Location, &m.OnlineURL, &m.StartAt, &m.EndAt, &m.Status, &closed,
-			&m.LobbyEnabled, &m.Locked, &m.ScreenShare)
+			&m.LobbyEnabled, &m.Locked, &m.ScreenShare, &m.Transcribe)
 	m.RoomClosed = closed.Valid
 	if err != nil {
 		return nil, err
@@ -498,10 +499,17 @@ func (s *Server) cleanup(ctx context.Context) {
 	// Orphan uploads never attached to a message after 24h.
 	orphanCut := time.Now().Add(-24 * time.Hour).UnixMilli()
 	rows, err := s.DB.Query(ctx, `SELECT f.id FROM files f WHERE f.deleted_at IS NULL AND f.org_id IS NULL AND f.created_at < ?
+		AND f.name NOT IN ('face-enroll.jpg', 'attendance.jpg', 'chat-background')
 		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.file_id = f.id)
 		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_file_id = f.id)
 		AND NOT EXISTS (SELECT 1 FROM files v WHERE v.thumb_file_id = f.id AND v.deleted_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)`, orphanCut)
+		AND NOT EXISTS (SELECT 1 FROM announcement_files af WHERE af.file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM wiki_space_files sf WHERE sf.file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM kb_documents kd WHERE kd.file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM face_enrollments fe WHERE fe.photo_file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM attendance_records ar WHERE ar.photo_file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM conv_album_photos ap WHERE ap.file_id = f.id)
+		AND NOT EXISTS (SELECT 1 FROM conv_notes cn WHERE cn.files LIKE '%' || f.id || '%')`, orphanCut)
 	if err != nil {
 		return
 	}
@@ -519,6 +527,9 @@ func (s *Server) cleanup(ctx context.Context) {
 	}
 	_, _ = s.DB.Exec(ctx, `DELETE FROM qr_logins WHERE expires_at < ?`, now())
 	_, _ = s.DB.Exec(ctx, `DELETE FROM web_handoffs WHERE expires_at < ?`, now())
+	_, _ = s.DB.Exec(ctx, `DELETE FROM oauth_requests WHERE expires_at < ?`, now())
+	_, _ = s.DB.Exec(ctx, `DELETE FROM oauth_codes WHERE expires_at < ?`, now()-24*3600_000)
+	_, _ = s.DB.Exec(ctx, `DELETE FROM mcp_tokens WHERE refresh_expires_at < ? OR revoked_at < ?`, now(), now()-30*24*3600_000)
 	s.pruneMediaEvents(ctx)
 	s.purgeOldTrash(ctx)
 	_, _ = s.DB.Exec(ctx, `DELETE FROM doc_presence WHERE seen_at < ?`, time.Now().Add(-time.Hour).UnixMilli())

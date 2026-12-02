@@ -82,6 +82,7 @@ func (s *Server) backofficeCall(ctx context.Context, method, path string, query 
 	}
 	req.Header.Set("api-token", s.Cfg.BackofficeToken)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SCPTalk/1.0")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -265,12 +266,18 @@ func (s *Server) testBackoffice(w http.ResponseWriter, r *http.Request) error {
 	var out struct {
 		Message string            `json:"message"`
 		Data    []backofficeEntry `json:"data"`
+		Total   *int              `json:"total"`
 	}
 	if status != 200 || json.Unmarshal(body, &out) != nil {
 		writeJSON(w, 200, map[string]any{"ok": false, "message": fmt.Sprintf("BACKoffice ตอบ %d: %s", status, shortBody(body))})
 		return nil
 	}
-	writeJSON(w, 200, map[string]any{"ok": strings.EqualFold(out.Message, "success"), "message": out.Message, "deviceSn": sn, "date": today, "count": len(out.Data)})
+	ok := strings.EqualFold(out.Message, "success") || out.Data != nil || out.Total != nil
+	msg := out.Message
+	if msg == "" {
+		msg = "success"
+	}
+	writeJSON(w, 200, map[string]any{"ok": ok, "message": msg, "deviceSn": sn, "date": today, "count": len(out.Data)})
 	return nil
 }
 

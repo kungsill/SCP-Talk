@@ -4,7 +4,7 @@ CREATE TABLE scp_notify_links (
   user_id VARCHAR(160) PRIMARY KEY,
   connection_id VARCHAR(100) NULL,
   recipient_id VARCHAR(100) NULL
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 CREATE TABLE scp_notify_outbox (
   event_id VARCHAR(190) PRIMARY KEY,
   payload LONGTEXT NOT NULL,
@@ -14,4 +14,4 @@ CREATE TABLE scp_notify_outbox (
   claimed_at BIGINT NOT NULL DEFAULT 0,
   last_status VARCHAR(30) NULL,
   INDEX scp_outbox_state (state, next_try)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

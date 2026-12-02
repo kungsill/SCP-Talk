@@ -10,6 +10,7 @@ import {
   Download,
   ImageOff,
   LogIn,
+  Lock,
   LogOut,
   MapPin,
   ScanFace,
@@ -17,7 +18,7 @@ import {
   Umbrella,
   UserX,
 } from 'lucide-react';
-import { dayTone, lateText, monthStats, shownDays } from '../lib/attview';
+import { dayTone, lateText, monthStats, outOpensAt, scanFailNote, shownDays } from '../lib/attview';
 import { Avatar } from './Avatar';
 import { ClockCamera } from './ClockCamera';
 import { FaceScan } from './FaceScan';
@@ -37,6 +38,7 @@ import {
   type FaceEnrollment,
   type FaceMe,
   type OutsideReason,
+  type ScanFailure,
   OUTSIDE_TYPES,
 } from '../lib/api';
 import { formatDate, formatTime } from '../lib/time';
@@ -45,6 +47,7 @@ import { saveBlob } from '../lib/download';
 import { areaStatus } from '../lib/geo';
 import { AreaMap } from './AreaMap';
 import { AttendanceSettingsPanel, boLabel } from './AttendanceSettings';
+import { HrdPersonModal } from './HrdPersonModal';
 import { DayPicker, MonthPicker } from './ThaiDate';
 
 const statusLabel: Record<DayStatus['status'], string> = {
@@ -74,12 +77,79 @@ function position(): Promise<{ lat: number; lng: number; accuracy: number }> {
   });
 }
 
-export function AttendancePage() {
+/** The tab strip. On a narrow phone it scrolls sideways to show the chosen
+ * tab, only when the tab changes: it never moves the page up or down (it
+ * scrolled itself into view on every redraw, which threw the page back to the top). */
+function AttTabs({ tabs, active, onPick }: { tabs: [string, string][]; active: string; onPick: (k: string) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = strip.current;
+    const el = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.left < b.left) box.scrollLeft -= b.left - r.left;
+    else if (r.right > b.right) box.scrollLeft += r.right - b.right;
+  }, [active]);
+  return (
+    <div className="seg att-tabs" role="tablist" ref={strip}>
+      {tabs.map(([k, label]) => (
+        <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'active' : ''} onClick={() => onPick(k)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function AttendancePage({ manage = false }: { manage?: boolean }) {
   const { org } = useOrg();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') ?? 'me';
   const admin = org && (org.myRole === 'owner' || org.myRole === 'admin');
   if (!org) return null;
+
+  if (manage) {
+    if (!admin) {
+      return (
+        <section className="card">
+          <h1>จัดการลงเวลา (HRD)</h1>
+          <p role="alert">หน้านี้สำหรับผู้ดูแลและเจ้าขององค์กร</p>
+          <Link className="btn" to="/attendance">
+            กลับหน้าลงเวลา
+          </Link>
+        </section>
+      );
+    }
+    const tab = params.get('tab') ?? 'faces';
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>ลงเวลา · จัดการระบบ</h1>
+            <p className="muted small page-sub">อนุมัติใบหน้าสำหรับสแกนลงเวลา ตั้งค่าเวลา/พื้นที่/วันหยุด และเชื่อมต่อ BACKoffice</p>
+          </div>
+          <Link className="btn ghost small" to="/attendance">
+            <Clock size={16} aria-hidden /> ไปหน้าลงเวลาและรายงาน
+          </Link>
+        </div>
+        <AttTabs
+          tabs={[
+            ['faces', 'ใบหน้า'],
+            ['settings', 'ตั้งค่า'],
+          ]}
+          active={tab}
+          onPick={(k) => {
+            const next = new URLSearchParams(params);
+            next.set('tab', k);
+            setParams(next);
+          }}
+        />
+        {tab === 'settings' ? <AttendanceSettingsPanel orgId={org.id} /> : <FaceAdmin orgId={org.id} />}
+      </>
+    );
+  }
+
+  const tab = params.get('tab') ?? 'me';
   return (
     <>
       <div className="page-head">
@@ -87,41 +157,31 @@ export function AttendancePage() {
           <h1>ลงเวลา</h1>
           <p className="muted small page-sub">ลงเวลาเข้า-ออกงานจากมือถือหรือคอม และดูประวัติ</p>
         </div>
+        {admin && (
+          <Link className="btn ghost small" to="/admin?section=attendance">
+            จัดการใบหน้า & ตั้งค่า (หน้า Admin) →
+          </Link>
+        )}
       </div>
-      <div className="seg att-tabs" role="tablist">
-        {[
-          ['me', 'ของฉัน'],
-          ...(admin
-            ? [
-                ['report', 'รายงาน'],
-                ['log', 'บันทึกรายวัน'],
-                ['faces', 'ใบหน้า'],
-                ['settings', 'ตั้งค่า'],
-              ]
-            : []),
-        ].map(([k, label]) => (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={tab === k}
-            className={tab === k ? 'active' : ''}
-            ref={(el) => {
-              if (el && tab === k) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // phones: never hide the chosen tab
-            }}
-            onClick={() => setParams({ tab: k })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {admin && (
+        <AttTabs
+          tabs={[
+            ['me', 'ของฉัน'],
+            ['report', 'รายงาน'],
+            ['log', 'บันทึกรายวัน'],
+          ]}
+          active={tab}
+          onPick={(k) => {
+            const next = new URLSearchParams(params);
+            next.set('tab', k);
+            setParams(next);
+          }}
+        />
+      )}
       {tab === 'report' && admin ? (
         <Report orgId={org.id} />
       ) : tab === 'log' && admin ? (
         <DailyLog orgId={org.id} />
-      ) : tab === 'faces' && admin ? (
-        <FaceAdmin orgId={org.id} />
-      ) : tab === 'settings' && admin ? (
-        <AttendanceSettingsPanel orgId={org.id} />
       ) : (
         <Mine orgId={org.id} />
       )}
@@ -194,6 +254,7 @@ function Mine({ orgId }: { orgId: string }) {
   }, [settings?.faceRequired]);
   const area = settings ? areaStatus(settings, pos) : { kind: 'free' as const };
   const inArea = area.kind === 'free' || area.kind === 'inside';
+  const canClock = !settings || settings.clockAccessMode !== 'selected' || (!!user && (settings.clockUserIds ?? []).includes(user.id));
   const canOutside = !!user && !!settings?.outsideUserIds?.includes(user.id);
   const areaBlocked = area.kind === 'outside' && !canOutside;
 
@@ -227,6 +288,29 @@ function Mine({ orgId }: { orgId: string }) {
     } catch (e) {
       setError(errorMessage(e));
     }
+  }
+
+  // Closed or timed out before the pictures were taken: it counts as a failed
+  // scan (three let the person send one to HRD), and HRD sees why.
+  async function giveUp(why?: string) {
+    if (!scan) return;
+    const { kind, challenge } = scan;
+    setScan(null);
+    let attempts = challenge.attempts + 1;
+    try {
+      attempts = (await attendance.faceAbandon(orgId, challenge.id, why ?? '')).attempts;
+    } catch {
+      /* counted when the next scan starts */
+    }
+    const canReview = attempts >= challenge.maxAttempts;
+    setFaceMsg({
+      tone: 'fail',
+      kind,
+      canReview,
+      text:
+        `ยังสแกน${kind === 'in' ? 'เข้า' : 'ออก'}งานไม่สำเร็จ ยังไม่ได้ลงเวลา` +
+        (canReview ? ` · ไม่สำเร็จ ${attempts} ครั้งแล้ว ส่งให้ HRD ตรวจได้` : ' · ลองอีกครั้งในที่สว่าง หรือกดเปิดไฟหน้าจอ'),
+    });
   }
 
   async function sendScan(pictures: Blob[]) {
@@ -296,6 +380,7 @@ function Mine({ orgId }: { orgId: string }) {
   const clockText = new Date(now).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false });
   const canIn = today && !today.in && today.status !== 'leave';
   const canOut = today && today.in;
+  const outLock = canOut && !today?.out && settings ? outOpensAt(settings, now) : null;
   const stats = monthStats(days);
   const rows = shownDays(days);
 
@@ -329,53 +414,77 @@ function Mine({ orgId }: { orgId: string }) {
             )}
           </div>
         )}
-        {settings && mode !== 'none' && (
+        {!canClock ? (
+          <div className="notice warn" role="status" style={{ maxWidth: 460, textAlign: 'left', marginTop: '0.4rem' }}>
+            <strong>🔒 บัญชีนี้ยังไม่ได้เปิดสิทธิ์ลงเวลาผ่านแอป SCP Talk</strong>
+            <p className="muted small" style={{ margin: '0.35rem 0 0' }}>
+              ขณะนี้ระบบเปิดให้ลงเวลาผ่านแอปเฉพาะผู้ที่ได้รับสิทธิ์ (กลุ่มนำร่อง: แอดมิน / HRD / งานสุขภาพดิจิทัล) กรุณาลงเวลาผ่านเครื่องสแกนของโรงพยาบาลตามปกติ หรือติดต่อ HRD หากต้องการขอเปิดสิทธิ์
+            </p>
+          </div>
+        ) : (
           <>
-            <div className={'area-status ' + area.kind} data-testid="area-status" role="status">
-              {area.kind === 'inside' && '✅ อยู่ในพื้นที่ลงเวลา'}
-              {area.kind === 'outside' && `📍 ยังไม่ถึงพื้นที่ลงเวลา อีกประมาณ ${Math.max(1, Math.round(area.distanceM ?? 0)).toLocaleString('th-TH')} ม.`}
-              {area.kind === 'waiting' && (geoError || 'กำลังหาตำแหน่ง GPS…')}
+            {settings && mode !== 'none' && (
+              <>
+                <div className={'area-status ' + area.kind} data-testid="area-status" role="status">
+                  {area.kind === 'inside' && '✅ อยู่ในพื้นที่ลงเวลา'}
+                  {area.kind === 'outside' && `📍 ยังไม่ถึงพื้นที่ลงเวลา อีกประมาณ ${Math.max(1, Math.round(area.distanceM ?? 0)).toLocaleString('th-TH')} ม.`}
+                  {area.kind === 'waiting' && (geoError || 'กำลังหาตำแหน่ง GPS…')}
+                </div>
+                {area.kind === 'outside' && (canIn || (canOut && !today?.out)) && <p className="muted small">{canOutside ? 'คุณได้รับสิทธิ์ลงเวลานอกพื้นที่ ต้องเลือกเหตุผลและระบุรายละเอียด' : 'คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่ กรุณาเข้าพื้นที่ลงเวลาหรือติดต่อผู้ดูแลระบบ'}</p>}
+                <AreaMap
+                  className="small"
+                  mode={mode}
+                  polygon={settings.areaPolygon}
+                  center={settings.officeLat != null && settings.officeLng != null ? [settings.officeLat, settings.officeLng] : null}
+                  radiusM={settings.officeRadiusM}
+                  me={pos ? [pos.lat, pos.lng] : null}
+                  editable={false}
+                />
+              </>
+            )}
+            <div className="clock-action">
+              {today?.status === 'leave' ? (
+                <div className="clock-done leave">
+                  <Umbrella size={30} aria-hidden />
+                  วันนี้ลา{today.leave ? ` (${today.leave})` : ''}
+                </div>
+              ) : canIn ? (
+                <button className={'clock-btn in' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('in')} aria-label="ลงเวลาเข้างาน">
+                  <LogIn size={30} aria-hidden />
+                  <strong>เข้างาน</strong>
+                  <span>{clockText.slice(0, 5)}</span>
+                </button>
+              ) : canOut && !today?.out && outLock ? (
+                <div className="clock-locked">
+                  <button className="clock-btn out" disabled aria-label={`ออกงานได้ตั้งแต่ ${outLock.at} น.`} data-testid="clock-out-locked">
+                    <Lock size={28} aria-hidden />
+                    <strong>ออกงาน</strong>
+                    <span>{outLock.at} น.</span>
+                  </button>
+                  <p className="muted small" role="status">
+                    กำลังปฏิบัติงาน · สแกนออกได้ตั้งแต่ {outLock.at} น. (อีก {lateText(outLock.minutesLeft)})
+                    <br />
+                    ต้องออกก่อนเวลา? ยื่นคำขอแก้เวลาหรือติดต่อ HRD
+                  </p>
+                </div>
+              ) : canOut && !today?.out ? (
+                <button className={'clock-btn out' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')} aria-label="ลงเวลาออกงาน">
+                  <LogOut size={30} aria-hidden />
+                  <strong>ออกงาน</strong>
+                  <span>{clockText.slice(0, 5)}</span>
+                </button>
+              ) : today?.out ? (
+                <div className="clock-done">
+                  <CheckCircle2 size={34} aria-hidden />
+                  ลงเวลาครบแล้ว
+                  <button className="btn ghost small" disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')}>
+                    ลงเวลาออกงานใหม่
+                  </button>
+                </div>
+              ) : null}
             </div>
-            {area.kind === 'outside' && (canIn || (canOut && !today?.out)) && <p className="muted small">{canOutside ? 'คุณได้รับสิทธิ์ลงเวลานอกพื้นที่ ต้องเลือกเหตุผลและระบุรายละเอียด' : 'คุณไม่ได้รับสิทธิ์ลงเวลานอกพื้นที่ กรุณาเข้าพื้นที่ลงเวลาหรือติดต่อผู้ดูแลระบบ'}</p>}
-            <AreaMap
-              className="small"
-              mode={mode}
-              polygon={settings.areaPolygon}
-              center={settings.officeLat != null && settings.officeLng != null ? [settings.officeLat, settings.officeLng] : null}
-              radiusM={settings.officeRadiusM}
-              me={pos ? [pos.lat, pos.lng] : null}
-              editable={false}
-            />
           </>
         )}
-        <div className="clock-action">
-          {today?.status === 'leave' ? (
-            <div className="clock-done leave">
-              <Umbrella size={30} aria-hidden />
-              วันนี้ลา{today.leave ? ` (${today.leave})` : ''}
-            </div>
-          ) : canIn ? (
-            <button className={'clock-btn in' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('in')} aria-label="ลงเวลาเข้างาน">
-              <LogIn size={30} aria-hidden />
-              <strong>เข้างาน</strong>
-              <span>{clockText.slice(0, 5)}</span>
-            </button>
-          ) : canOut && !today?.out ? (
-            <button className={'clock-btn out' + (!inArea ? ' outside' : '')} disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')} aria-label="ลงเวลาออกงาน">
-              <LogOut size={30} aria-hidden />
-              <strong>ออกงาน</strong>
-              <span>{clockText.slice(0, 5)}</span>
-            </button>
-          ) : today?.out ? (
-            <div className="clock-done">
-              <CheckCircle2 size={34} aria-hidden />
-              ลงเวลาครบแล้ว
-              <button className="btn ghost small" disabled={busy || area.kind === 'waiting' || areaBlocked} onClick={() => clock('out')}>
-                ลงเวลาออกงานใหม่
-              </button>
-            </div>
-          ) : null}
-        </div>
         {today && (
           <div className="clock-today">
             <span className={'sbadge ' + dayTone[today.status]}>{statusLabel[today.status]}</span>
@@ -435,8 +544,9 @@ function Mine({ orgId }: { orgId: string }) {
           title={`สแกนใบหน้า ลงเวลา${scan.kind === 'in' ? 'เข้างาน' : 'ออกงาน'}`}
           steps={['front', ...scan.challenge.steps]}
           expiresAt={scan.challenge.expiresAt}
+          manual={scan.review}
           onDone={(p) => void sendScan(p)}
-          onClose={() => setScan(null)}
+          onClose={(why) => void giveUp(why)}
         />
       )}
       {enrolling && (
@@ -512,6 +622,7 @@ function Mine({ orgId }: { orgId: string }) {
                       {d.holiday && <span className="muted small"> {d.holiday}</span>}
                       {d.lateMinutes > 0 && <span className="late-note small"> {lateText(d.lateMinutes)}</span>}
                       {d.corrected && <span className="muted small"> (แก้ไขแล้ว)</span>}
+                      {scanFailNote(d) && <span className="scan-fail-note small">{scanFailNote(d)}</span>}
                     </td>
                     <td className="att-time">{t(d.in)}</td>
                     <td className="att-time">{t(d.out)}</td>
@@ -519,7 +630,13 @@ function Mine({ orgId }: { orgId: string }) {
                       {approvals && ['absent', 'incomplete', 'late'].includes(d.status) && (
                         <button
                           className="btn ghost small"
-                          onClick={() => setFixing({ date: d.date, kind: d.in ? 'out' : 'in', time: d.in ? (settingsEnd(settings) ?? '17:00') : (settings?.workStart ?? '08:00'), reason: '' })}
+                          onClick={() => {
+                            const kind = d.in ? 'out' : 'in';
+                            // The scan that did not pass is the best guess of the real time.
+                            const failed = d.scanFailedKind === kind && d.scanFailedAt ? formatTime(d.scanFailedAt) : null;
+                            const time = failed ?? (kind === 'out' ? (settingsEnd(settings) ?? '17:00') : (settings?.workStart ?? '08:00'));
+                            setFixing({ date: d.date, kind, time, reason: failed ? `สแกนใบหน้าตอน ${failed} น. แต่ไม่ผ่าน` : '' });
+                          }}
                         >
                           ขอแก้เวลา
                         </button>
@@ -572,13 +689,15 @@ function Report({ orgId }: { orgId: string }) {
   const [month, setMonth] = useState(thisMonth());
   const [people, setPeople] = useState<AttendanceSummary[] | null>(null);
   const [q, setQ] = useState('');
+  const [hrdView, setHrdView] = useState<{ userId: string; tab: 'profile' | 'face' | 'attendance' } | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = useCallback(() => {
     attendance
       .report(orgId, month)
       .then((r) => setPeople(r.people))
       .catch((e) => setError(errorMessage(e)));
   }, [orgId, month]);
+  useEffect(load, [load]);
 
   async function csv() {
     try {
@@ -627,7 +746,7 @@ function Report({ orgId }: { orgId: string }) {
         <table className="att-table report">
           <thead>
             <tr>
-              <th>ชื่อ</th>
+              <th>ชื่อ (กดดูข้อมูลได้)</th>
               <th>แผนก</th>
               <th>มา</th>
               <th>สาย</th>
@@ -635,16 +754,24 @@ function Report({ orgId }: { orgId: string }) {
               <th>ขาด</th>
               <th>ลา</th>
               <th>ไม่ลงออก</th>
+              <th>จัดการ</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((p) => (
-              <tr key={p.userId}>
+              <tr key={p.userId} className="hrd-clickable-row" onClick={() => setHrdView({ userId: p.userId, tab: 'attendance' })}>
                 <td>
-                  <span className="att-person">
-                    <Avatar name={p.displayName} size="sm" />
-                    {p.displayName}
-                  </span>
+                  <button
+                    type="button"
+                    className="att-person link-like"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHrdView({ userId: p.userId, tab: 'attendance' });
+                    }}
+                  >
+                    <Avatar name={p.displayName} userId={p.userId} size="sm" />
+                    <strong>{p.displayName}</strong>
+                  </button>
                 </td>
                 <td className="muted">{p.department || '—'}</td>
                 <td>{p.present}</td>
@@ -653,11 +780,24 @@ function Report({ orgId }: { orgId: string }) {
                 <td className={p.absent ? 'bad' : 'zero'}>{p.absent}</td>
                 <td className={p.leave ? '' : 'zero'}>{p.leave}</td>
                 <td className={p.incomplete ? 'warn' : 'zero'}>{p.incomplete}</td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  <div className="actions" style={{ justifyContent: 'flex-start', gap: '0.25rem' }}>
+                    <button type="button" className="btn ghost small" onClick={() => setHrdView({ userId: p.userId, tab: 'profile' })}>
+                      โปรไฟล์
+                    </button>
+                    <button type="button" className="btn ghost small" onClick={() => setHrdView({ userId: p.userId, tab: 'face' })}>
+                      ใบหน้า
+                    </button>
+                    <button type="button" className="btn ghost small" onClick={() => setHrdView({ userId: p.userId, tab: 'attendance' })}>
+                      ตารางเวลา
+                    </button>
+                  </div>
+                </td>
               </tr>
             ))}
             {people && shown.length === 0 && (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={9} className="muted">
                   ไม่พบพนักงานที่ค้นหา
                 </td>
               </tr>
@@ -665,6 +805,16 @@ function Report({ orgId }: { orgId: string }) {
           </tbody>
         </table>
       </div>
+      {hrdView && (
+        <HrdPersonModal
+          orgId={orgId}
+          userId={hrdView.userId}
+          initialTab={hrdView.tab}
+          initialMonth={month}
+          onClose={() => setHrdView(null)}
+          onChanged={load}
+        />
+      )}
     </>
   );
 }
@@ -781,13 +931,17 @@ function LoadedImg({ load, alt }: { load: () => Promise<string>; alt: string }) 
 /** HRD: approve or decline face registrations; see who is registered. */
 function FaceAdmin({ orgId }: { orgId: string }) {
   const [list, setList] = useState<FaceEnrollment[] | null>(null);
+  const [q, setQ] = useState('');
+  const [zoom, setZoom] = useState<{ id: string; name: string } | null>(null);
+  const [hrdView, setHrdView] = useState<{ userId: string; tab: 'profile' | 'face' | 'attendance' } | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = useCallback(() => {
     attendance
       .faceEnrollments(orgId)
       .then(setList)
       .catch((e) => setError(errorMessage(e)));
   }, [orgId]);
+  useEffect(load, [load]);
   async function decide(id: string, approve: boolean) {
     setError('');
     try {
@@ -796,30 +950,50 @@ function FaceAdmin({ orgId }: { orgId: string }) {
       setError(errorMessage(e));
     }
   }
-  const pending = (list ?? []).filter((e) => e.status === 'pending');
-  const active = (list ?? []).filter((e) => e.status === 'active');
+  async function resetUser(userId: string, name: string) {
+    if (!window.confirm(`ล้างข้อมูลใบหน้าของ ${name} เพื่อให้สแกนลงทะเบียนใหม่หรือไม่?`)) return;
+    setError('');
+    try {
+      setList(await attendance.resetUserFace(orgId, userId));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  const term = q.trim().toLowerCase();
+  const filtered = (list ?? []).filter((e) => !term || `${e.displayName} ${e.department}`.toLowerCase().includes(term));
+  const pending = filtered.filter((e) => e.status === 'pending');
+  const active = filtered.filter((e) => e.status === 'active');
   return (
     <>
+      <div className="report-tools">
+        <label className="search">
+          <Search size={18} aria-hidden />
+          <input type="search" placeholder="ค้นหาชื่อหรือหน่วยงานที่ลงทะเบียนใบหน้า" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหาใบหน้า" />
+        </label>
+      </div>
       {error && <p className="error">{error}</p>}
       <section className="card">
         <h2>รออนุมัติ {pending.length ? `(${pending.length})` : ''}</h2>
-        <p className="muted small">ตรวจว่ารูปเป็นของเจ้าของบัญชีจริง ก่อนกดอนุมัติ</p>
+        <p className="muted small">กดที่รูปใบหน้าเพื่อขยายดู หรือกดที่ชื่อเพื่อดูข้อมูลโปรไฟล์และประวัติสแกน</p>
         {pending.length === 0 ? (
           <p className="muted">ไม่มีคำขอที่รออนุมัติ</p>
         ) : (
           <ul className="face-list">
             {pending.map((e) => (
               <li key={e.id}>
-                <span className="att-thumb">
+                <button type="button" className="att-thumb" onClick={() => setZoom({ id: e.id, name: e.displayName })} title="กดเพื่อขยายดูรูปใบหน้า">
                   <LoadedImg key={e.id} load={() => attendance.enrollmentPhoto(orgId, e.id)} alt={`ใบหน้าของ ${e.displayName}`} />
-                </span>
-                <span className="grow">
+                </button>
+                <button type="button" className="grow link-like" onClick={() => setHrdView({ userId: e.userId, tab: 'face' })}>
                   <strong>{e.displayName}</strong>
                   <span className="muted small">
                     {' '}
                     {e.department && `· ${e.department} `}· ส่งเมื่อ {formatDate(e.createdAt)} {formatTime(e.createdAt)}
                   </span>
-                </span>
+                </button>
+                <button className="btn ghost small" onClick={() => setHrdView({ userId: e.userId, tab: 'profile' })}>
+                  โปรไฟล์
+                </button>
                 <button className="btn small" onClick={() => void decide(e.id, false)}>
                   ไม่อนุมัติ
                 </button>
@@ -839,18 +1013,49 @@ function FaceAdmin({ orgId }: { orgId: string }) {
           <ul className="face-list">
             {active.map((e) => (
               <li key={e.id}>
-                <span className="att-thumb">
+                <button type="button" className="att-thumb" onClick={() => setZoom({ id: e.id, name: e.displayName })} title="กดเพื่อขยายดูรูปใบหน้า">
                   <LoadedImg key={e.id} load={() => attendance.enrollmentPhoto(orgId, e.id)} alt={`ใบหน้าของ ${e.displayName}`} />
-                </span>
-                <span className="grow">
+                </button>
+                <button type="button" className="grow link-like" onClick={() => setHrdView({ userId: e.userId, tab: 'face' })}>
                   <strong>{e.displayName}</strong>
                   <span className="muted small"> {e.department && `· ${e.department} `}· อนุมัติเมื่อ {formatDate(e.decidedAt ?? e.createdAt)}</span>
-                </span>
+                </button>
+                <button className="btn ghost small" onClick={() => setHrdView({ userId: e.userId, tab: 'profile' })}>
+                  โปรไฟล์
+                </button>
+                <button className="btn ghost small" onClick={() => setHrdView({ userId: e.userId, tab: 'face' })}>
+                  ประวัติสแกน
+                </button>
+                <button className="btn small" onClick={() => void resetUser(e.userId, e.displayName)}>
+                  ให้สแกนใหม่
+                </button>
               </li>
             ))}
           </ul>
         )}
       </section>
+      {zoom && (
+        <div className="dialog-backdrop" onClick={() => setZoom(null)}>
+          <figure className="dialog card att-photo-view" onClick={(e) => e.stopPropagation()}>
+            <LoadedImg key={zoom.id} load={() => attendance.enrollmentPhoto(orgId, zoom.id)} alt={`ใบหน้าของ ${zoom.name}`} />
+            <figcaption>
+              <strong>ใบหน้าลงทะเบียนของ {zoom.name}</strong>
+            </figcaption>
+            <button className="btn" onClick={() => setZoom(null)}>
+              ปิด
+            </button>
+          </figure>
+        </div>
+      )}
+      {hrdView && (
+        <HrdPersonModal
+          orgId={orgId}
+          userId={hrdView.userId}
+          initialTab={hrdView.tab}
+          onClose={() => setHrdView(null)}
+          onChanged={load}
+        />
+      )}
     </>
   );
 }
@@ -899,15 +1104,20 @@ function PhotoThumb({ orgId, entry, onOpen }: { orgId: string; entry: Attendance
 function DailyLog({ orgId }: { orgId: string }) {
   const [date, setDate] = useState(todayDate());
   const [records, setRecords] = useState<AttendanceLogEntry[] | null>(null);
-  const [filter, setFilter] = useState<'all' | 'review'>('all');
+  const [failures, setFailures] = useState<ScanFailure[]>([]);
+  const [filter, setFilter] = useState<'all' | 'review' | 'failed'>('all');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<{ url: string; entry: AttendanceLogEntry } | null>(null);
   const [reviewing, setReviewing] = useState<AttendanceLogEntry | null>(null);
+  const [hrdView, setHrdView] = useState<{ userId: string; tab: 'profile' | 'face' | 'attendance' } | null>(null);
   const [error, setError] = useState('');
   const reload = useCallback(() => {
     attendance
       .log(orgId, date)
-      .then((r) => setRecords(r.records))
+      .then((r) => {
+        setRecords(r.records);
+        setFailures(r.failures ?? []);
+      })
       .catch((e) => setError(errorMessage(e)));
   }, [orgId, date]);
   useEffect(() => {
@@ -931,6 +1141,7 @@ function DailyLog({ orgId }: { orgId: string }) {
     (r) => (filter === 'all' || toReview(r)) && (!q.trim() || (r.displayName + ' ' + r.department).toLowerCase().includes(q.trim().toLowerCase())),
   );
   const nReview = (records ?? []).filter(toReview).length;
+  const failedShown = failures.filter((f) => !q.trim() || (f.displayName + ' ' + f.department).toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
     <>
@@ -947,10 +1158,61 @@ function DailyLog({ orgId }: { orgId: string }) {
           <button role="tab" aria-selected={filter === 'review'} className={filter === 'review' ? 'active' : ''} onClick={() => setFilter('review')}>
             รอตรวจ {nReview || ''}
           </button>
+          <button role="tab" aria-selected={filter === 'failed'} className={filter === 'failed' ? 'active' : ''} onClick={() => setFilter('failed')}>
+            สแกนไม่ผ่าน {failures.length || ''}
+          </button>
         </div>
       </div>
       {error && <p className="error">{error}</p>}
-      {records && shown.length === 0 ? (
+      {filter === 'failed' ? (
+        failedShown.length === 0 ? (
+          <div className="empty-state card">
+            <CalendarX size={34} aria-hidden />
+            <p>วันนี้ไม่มีการสแกนใบหน้าที่ไม่ผ่าน</p>
+          </div>
+        ) : (
+          <div className="table-wrap card">
+            <p className="muted small scan-fail-intro">สแกนใบหน้าแล้วระบบไม่ลงเวลาให้ (ไม่ผ่าน ปิดไปก่อน หรือหมดเวลา) ใช้ตรวจสอบเวลาจริงตอนมีคำขอแก้เวลา</p>
+            <table className="att-table att-log">
+              <thead>
+                <tr>
+                  <th>เวลา</th>
+                  <th>ชื่อ · เหตุผล</th>
+                  <th>รายการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failedShown.map((f, i) => (
+                  <tr key={i}>
+                    <td className="att-time">{formatTime(f.at)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="att-person link-like"
+                        onClick={() => setHrdView({ userId: f.userId, tab: 'attendance' })}
+                        title={`กดเพื่อดูประวัติลงเวลาของ ${f.displayName}`}
+                      >
+                        <Avatar name={f.displayName} userId={f.userId} size="sm" />
+                        <span>
+                          <strong>{f.displayName}</strong>
+                          {f.department && <span className="muted small"> · {f.department}</span>}
+                        </span>
+                      </button>
+                      <p className="small scan-fail-reason">
+                        {f.reason}
+                        {f.score != null && <span className="muted"> · เหมือน {f.score}%</span>}
+                      </p>
+                    </td>
+                    <td>
+                      <span className="sbadge off">{f.kind === 'in' ? 'สแกนเข้า' : 'สแกนออก'}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : records && shown.length === 0 ? (
         <div className="empty-state card">
           <CalendarX size={34} aria-hidden />
           <p>{records.length === 0 ? 'วันนี้ยังไม่มีใครลงเวลา' : 'ไม่พบรายการที่ค้นหา'}</p>
@@ -972,13 +1234,18 @@ function DailyLog({ orgId }: { orgId: string }) {
                 <tr key={r.id}>
                   <td className="att-time">{formatTime(r.at)}</td>
                   <td>
-                    <span className="att-person">
+                    <button
+                      type="button"
+                      className="att-person link-like"
+                      onClick={() => setHrdView({ userId: r.userId, tab: 'face' })}
+                      title={`กดเพื่อดูโปรไฟล์และรูปสแกนของ ${r.displayName}`}
+                    >
                       <Avatar name={r.displayName} userId={r.userId} size="sm" />
                       <span>
-                        {r.displayName}
+                        <strong>{r.displayName}</strong>
                         {r.department && <span className="muted small"> · {r.department}</span>}
                       </span>
-                    </span>
+                    </button>
                   </td>
                   <td>
                     <span className={'sbadge ' + (r.kind === 'in' ? 'ok' : 'info')}>{r.kind === 'in' ? 'เข้างาน' : 'ออกงาน'}</span>
@@ -1074,11 +1341,25 @@ function DailyLog({ orgId }: { orgId: string }) {
             <figcaption>
               <strong>{open.entry.displayName}</strong> · {open.entry.kind === 'in' ? 'เข้างาน' : 'ออกงาน'} {formatTime(open.entry.at)} น.
             </figcaption>
-            <button className="btn" onClick={() => setOpen(null)}>
-              ปิด
-            </button>
+            <div className="actions">
+              <button className="btn ghost" onClick={() => { const uid = open.entry.userId; setOpen(null); setHrdView({ userId: uid, tab: 'profile' }); }}>
+                ดูโปรไฟล์
+              </button>
+              <button className="btn" onClick={() => setOpen(null)}>
+                ปิด
+              </button>
+            </div>
           </figure>
         </div>
+      )}
+      {hrdView && (
+        <HrdPersonModal
+          orgId={orgId}
+          userId={hrdView.userId}
+          initialTab={hrdView.tab}
+          onClose={() => setHrdView(null)}
+          onChanged={reload}
+        />
       )}
     </>
   );

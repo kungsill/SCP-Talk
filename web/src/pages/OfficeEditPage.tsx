@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
-import { Check, ChevronLeft, CloudOff, Loader2, PencilLine, Users } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { BookOpen, Check, ChevronLeft, CloudOff, Download, Loader2, PencilLine, Users } from 'lucide-react';
 import { api, drive, errorMessage } from '../lib/api';
 import { OFFICE_NAMES, editorsText, officeAppFor, saveTarget, type OfficeApp } from '../lib/office';
 import { useSession } from '../lib/session';
+import { phoneScreen, viewKindFor } from '../lib/officeview';
+import { saveBlob } from '../lib/download';
+import { OfficeReader } from './OfficeReader';
+import { PdfViewer } from './PdfViewer';
 
 type Status = { tone: 'busy' | 'ok' | 'off' | 'idle'; text: string };
 
@@ -19,7 +23,8 @@ export function OfficeEditPage() {
   const [params] = useSearchParams();
   const orgId = params.get('org') ?? '';
   const folderId = params.get('folder') ?? '';
-  const back = '/drive' + (folderId ? `?folder=${encodeURIComponent(folderId)}` : '');
+  // Opened from "เอกสารใหม่" goes back there; otherwise to the Drive folder.
+  const back = params.get('from') === 'docs' ? '/docs' : '/drive' + (folderId ? `?folder=${encodeURIComponent(folderId)}` : '');
   const [file, setFile] = useState<{ name: string; bytes: ArrayBuffer } | null>(null);
   const [installed, setInstalled] = useState<string[] | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -31,6 +36,11 @@ export function OfficeEditPage() {
   const sent = useRef(false);
   /** The version this copy is based on, to warn before saving over someone else's save. */
   const baseVersion = useRef(0);
+  const navigate = useNavigate();
+  // Phones open the reading view (fits the screen, no app download); the editor is one tap away.
+  const [reading, setReading] = useState(phoneScreen);
+  const readKind = file ? (/\.pdf$/i.test(file.name) ? 'pdf' : viewKindFor(file.name)) : null;
+  const read = reading && (!file || !!readKind);
 
   useEffect(() => {
     drive
@@ -43,8 +53,9 @@ export function OfficeEditPage() {
       .catch(() => setInstalled([]));
   }, [id]);
 
-  // Say we have the file open (every half minute while the page is open) and see who else has.
+  // Say we have the file open (every half minute while the editor is open) and see who else has.
   useEffect(() => {
+    if (read) return;
     let live = true;
     const beat = () =>
       drive
@@ -62,7 +73,7 @@ export function OfficeEditPage() {
       clearInterval(t);
       drive.leaveEditing(id).catch(() => undefined);
     };
-  }, [id]);
+  }, [id, read]);
 
   // Closing the tab or reloading with unsaved work asks first.
   useEffect(() => {
@@ -153,6 +164,7 @@ export function OfficeEditPage() {
 
   // Unsaved work shows unless a save is under way or something failed.
   const shown: Status & { warn?: boolean } = dirty && status.tone !== 'busy' && status.tone !== 'off' ? { tone: 'idle', text: 'มีการแก้ไขที่ยังไม่ได้บันทึก (Ctrl+S)', warn: true } : status;
+  const download = () => file && void saveBlob(new Blob([file.bytes]), file.name);
   const Icon = shown.warn ? PencilLine : shown.tone === 'busy' ? Loader2 : shown.tone === 'ok' ? Check : shown.tone === 'off' ? CloudOff : null;
   return (
     <div className="office-edit">
@@ -160,7 +172,7 @@ export function OfficeEditPage() {
         <Link
           to={back}
           className="icon-btn"
-          aria-label="กลับไปหน้าไฟล์"
+          aria-label={params.get('from') === 'docs' ? 'กลับไปหน้าเอกสาร' : 'กลับไปหน้าไฟล์'}
           onClick={(e) => {
             if (dirty && !window.confirm('มีการแก้ไขที่ยังไม่ได้บันทึก ออกจากหน้านี้หรือไม่? งานที่ยังไม่บันทึกจะหายไป')) e.preventDefault();
           }}
@@ -171,12 +183,58 @@ export function OfficeEditPage() {
           <strong>{file?.name ?? 'กำลังเปิด…'}</strong>
           {app && <span className="sbadge brand">{OFFICE_NAMES[app]}</span>}
         </div>
-        <span role="status" className={'office-status ' + (shown.warn ? 'warn' : shown.tone)}>
-          {Icon && <Icon size={15} aria-hidden className={shown.tone === 'busy' ? 'spin' : undefined} />}
-          {shown.text}
-        </span>
+        {read ? (
+          <>
+            {status.tone === 'off' && (
+              <span role="status" className="office-status off">
+                <CloudOff size={15} aria-hidden /> {status.text}
+              </span>
+            )}
+            {file && (
+              <button type="button" className="icon-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={download}>
+                <Download size={18} aria-hidden />
+              </button>
+            )}
+            {usable && readKind !== 'pdf' && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => {
+                  if (window.confirm(`เปิดใน ${OFFICE_NAMES[app!]} เพื่อแก้ไข?\n\nโปรแกรมแก้ไขออกแบบสำหรับคอมพิวเตอร์และแท็บเล็ต บนมือถือปุ่มจะเล็ก ครั้งแรกดาวน์โหลดประมาณ 10-18 MB`)) setReading(false);
+                }}
+              >
+                <PencilLine size={15} aria-hidden /> แก้ไข
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <span role="status" className={'office-status ' + (shown.warn ? 'warn' : shown.tone)}>
+              {Icon && <Icon size={15} aria-hidden className={shown.tone === 'busy' ? 'spin' : undefined} />}
+              {shown.text}
+            </span>
+            {phoneScreen() && readKind && readKind !== 'pdf' && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="กลับไปโหมดอ่าน"
+                title="โหมดอ่าน"
+                onClick={() => {
+                  if (dirty && !window.confirm('มีการแก้ไขที่ยังไม่ได้บันทึก กลับไปโหมดอ่านหรือไม่? งานที่ยังไม่บันทึกจะหายไป')) return;
+                  setDirty(false);
+                  sent.current = false;
+                  appReady.current = false;
+                  setLoaded(false);
+                  setReading(true);
+                }}
+              >
+                <BookOpen size={18} aria-hidden />
+              </button>
+            )}
+          </>
+        )}
       </header>
-      {others.length > 0 && (
+      {!read && others.length > 0 && (
         <div className="office-others" role="note">
           <Users size={16} aria-hidden />
           <span>
@@ -184,9 +242,17 @@ export function OfficeEditPage() {
           </span>
         </div>
       )}
-      <div className="office-stage">
-        {usable && <iframe ref={frame} src={`/office/${app}/${app === 'pdf' ? '?host=parent&author=' + encodeURIComponent(user?.displayName ?? '') : ''}`} title={OFFICE_NAMES[app!]} allow="clipboard-read; clipboard-write; fullscreen; local-fonts" />}
-        {usable && !loaded && (
+      <div className={'office-stage' + (read ? ' reading' : '')}>
+        {read && file && readKind && readKind !== 'pdf' && <OfficeReader name={file.name} bytes={file.bytes} />}
+        {read && file && readKind === 'pdf' && <PdfViewer name={file.name} load={async () => new Blob([file.bytes], { type: 'application/pdf' })} onClose={() => navigate(back)} onDownload={download} />}
+        {read && !file && status.tone !== 'off' && (
+          <div className="office-loading">
+            <Loader2 size={28} className="spin" aria-hidden />
+            <p>กำลังเปิดไฟล์…</p>
+          </div>
+        )}
+        {usable && !read && <iframe ref={frame} src={`/office/${app}/${app === 'pdf' ? '?host=parent&author=' + encodeURIComponent(user?.displayName ?? '') : ''}`} title={OFFICE_NAMES[app!]} allow="clipboard-read; clipboard-write; fullscreen; local-fonts" />}
+        {usable && !read && !loaded && (
           <div className="office-loading">
             <Loader2 size={28} className="spin" aria-hidden />
             <p>กำลังโหลด {OFFICE_NAMES[app!]}…</p>

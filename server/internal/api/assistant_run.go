@@ -80,6 +80,22 @@ func (s *Server) runAssistant(job assistantJob) {
 	if err != nil || role == "" {
 		return // no longer a member
 	}
+	if !s.assistantAllowed(ctx, s.DB, job.OrgID, job.AskerID, role) {
+		return
+	}
+	if s.answerAssistantRefer(ctx, job, a, job.Question) {
+		return
+	}
+	if s.answerAssistantBilling(ctx, job, a, job.Question) {
+		return
+	}
+	if s.answerAssistantRoster(ctx, job, a, job.Question) {
+		return
+	}
+	if job.Place == "direct" && (strings.Contains(job.Question, "ขอวัน off") || strings.Contains(job.Question, "ขอวันoff") || strings.Contains(job.Question, "ขอแลกเวร")) {
+		s.postAssistant(ctx, job, "เตรียมคำขอให้ตรวจได้ค่ะ กดปุ่ม ‘เวรและคำขอของฉัน’ ด้านบน เลือก IPD วันที่ และเหตุผล แล้วอ่านสรุปก่อนยืนยันร่าง จากนั้นตรวจและยืนยันบันทึกใน IPD อีกครั้ง\nน้องชมพูจะไม่บันทึกหรืออนุมัติคำขอจากข้อความแชทเพียงอย่างเดียวค่ะ", a)
+		return
+	}
 	// One answer at a time per few people on a CPU server: wait in line, but not forever.
 	select {
 	case s.aiSem <- struct{}{}:
@@ -97,6 +113,11 @@ func (s *Server) runAssistant(job assistantJob) {
 	}
 	if question == "" {
 		s.postAssistant(ctx, job, "สวัสดีค่ะ มีอะไรให้น้องชมพูช่วยไหมคะ พิมพ์คำถามต่อจาก @"+a.Name+" ได้เลยค่ะ", a)
+		return
+	}
+	session := "scptalk:" + job.ConvID // one memory per room: a private room never feeds a group
+	if job.Place == "direct" && clearMemoryRe.MatchString(question) {
+		s.postAssistant(ctx, job, s.clearAssistantMemory(ctx, job.OrgID, session), a)
 		return
 	}
 	analysis := ai.Analyze(question)
@@ -119,14 +140,42 @@ func (s *Server) runAssistant(job assistantJob) {
 	if call == nil {
 		call = ai.Call
 	}
-	res := ai.Answer(ctx, call, ai.Request{Question: question, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Group: job.Place == "group"})
+	res := ai.Answer(ctx, call, ai.Request{Question: question, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Group: job.Place == "group", Session: session})
 	s.postAssistant(ctx, job, res.Text, a)
 	if _, err := s.DB.Exec(context.Background(), `INSERT INTO ai_usage (id,org_id,user_id,place,category,task,level,mode,outcome,provider_id,model,providers_used,sources,prompt_tokens,completion_tokens,latency_ms,created_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		newID(), job.OrgID, job.AskerID, job.Place, analysis.Category, analysis.Task, res.Level.String(), mode, res.Outcome, nullIfEmpty(res.ProviderID), res.Model,
+		newID(), job.OrgID, job.AskerID, job.Place, analysis.Category, analysis.Task, res.Level.String(), mode, res.Outcome, nullIfEmpty(res.ProviderID), usageModel(res),
 		strings.Join(res.Used, ","), res.Sources, res.PromptTokens, res.CompletionTokens, res.Latency.Milliseconds(), now()); err != nil {
 		s.Log.Error("assistant usage", "err", err)
 	}
+}
+
+// "ล้างความจำ" / "เริ่มเรื่องใหม่" / "/clear": forget this room's conversation.
+var clearMemoryRe = regexp.MustCompile(`^\s*(ล้างความจำ|ลืมบทสนทนา|เริ่มเรื่องใหม่|/clear)\s*(ค่ะ|ครับ|นะ|หน่อย)?\s*$`)
+
+// clearAssistantMemory asks every router this org uses to forget the room.
+func (s *Server) clearAssistantMemory(ctx context.Context, orgID, session string) string {
+	rows, err := s.providerRows(ctx, orgID)
+	if err != nil {
+		s.Log.Error("assistant providers", "err", err)
+	}
+	seen := map[string]bool{}
+	failed := false
+	for _, p := range rows {
+		if p.Kind != ai.KindRouter || seen[p.BaseURL] {
+			continue
+		}
+		seen[p.BaseURL] = true
+		for _, part := range []string{":local", ":cloud"} {
+			if err := ai.ClearRouter(ctx, p.BaseURL, session+part); err != nil {
+				failed = true
+			}
+		}
+	}
+	if failed {
+		return "ขออภัยค่ะ ล้างความจำไม่สำเร็จ ระบบ AI ไม่ตอบในขณะนี้ ลองใหม่อีกครั้งในอีกสักครู่นะคะ"
+	}
+	return "ล้างความจำเรียบร้อยแล้วค่ะ เริ่มคุยเรื่องใหม่ได้เลยนะคะ 😊"
 }
 
 func nullIfEmpty(s string) any {
@@ -196,4 +245,12 @@ func (s *Server) postAssistant(ctx context.Context, job assistantJob, text strin
 func (s *Server) isAssistantRoom(ctx context.Context, q db.Querier, convID string) bool {
 	var n int
 	return q.QueryRow(ctx, `SELECT COUNT(*) FROM ai_rooms WHERE conversation_id=?`, convID).Scan(&n) == nil && n > 0
+}
+
+// usageModel: for the router, the engine that answered (e.g. "KKU Cloud (gemma4-e4b)").
+func usageModel(res ai.Result) string {
+	if res.Engine != "" {
+		return clip(res.Engine, 120)
+	}
+	return res.Model
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BellOff, Bot, Lock, MessagesSquare, Search, Sparkles, SquarePen, X } from 'lucide-react';
+import { BellOff, Bot, Lock, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, chat, errorMessage, type Conversation, type Member, type Message } from '../lib/api';
 import { subscribe } from '../lib/realtime';
@@ -298,9 +298,7 @@ function AssistantEntry() {
         }
       }}
     >
-      <span className="ai-avatar small" aria-hidden>
-        <Sparkles size={18} />
-      </span>
+      <img className="ai-avatar small photo" src="/nong-chompoo.webp" alt="" width={36} height={36} />
       <span className="grow">
         <strong>คุยกับ{info.name}</strong>
         <span className="muted small">{error || 'ผู้ช่วย AI · ถามระเบียบ IT แบบฟอร์ม ประกาศ'}</span>

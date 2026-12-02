@@ -236,3 +236,24 @@ test('new document from the list, rename it in place, find it again', async ({ b
   await a.getByLabel('ค้นหาเอกสารและ Wiki ที่ฉันมีสิทธิ์').fill('อบรม');
   await expect(row).toBeVisible();
 });
+
+test('writing on a phone: no bottom menu, and the toolbar stays in view down a long document', async ({ browser, request }) => {
+  const { ann, org } = await setup(request);
+  const { doc } = await (await request.post('/api/v1/docs', { headers: headers(ann), data: { orgId: org.id, title: 'เขียนบนมือถือ' } })).json();
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  await page.goto('/login?next=' + encodeURIComponent(`/docs/${doc.id}`));
+  await page.getByLabel('อีเมล').fill(ann.email);
+  await page.getByLabel('รหัสผ่าน', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
+  await page.waitForURL(`**/docs/${doc.id}`);
+  await field(page).click();
+  await expect(page.getByRole('navigation', { name: 'เมนูหลัก' })).toHaveCount(0);
+  for (let i = 1; i <= 30; i++) {
+    await page.keyboard.insertText('บรรทัดที่ ' + i);
+    await page.keyboard.press('Enter');
+  }
+  const bar = page.getByRole('toolbar', { name: 'จัดรูปแบบเอกสาร' });
+  const box = await bar.boundingBox();
+  expect(box && box.y >= 0 && box.y < 120).toBe(true);
+  await expect(bar.getByRole('button', { name: 'ตัวหนา' })).toBeVisible();
+});

@@ -44,6 +44,17 @@ export function BotsPage({ manage = false }: { manage?: boolean }) {
     setBusy(true); setError('');
     try { const r = await bots.open(b.id); navigate('/chats/' + r.conversationId); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
+  async function remove(b: ChatBot) {
+    if (!window.confirm(`ลบบอต "${b.name}"? บอตจะหายจากรายการ และห้องแชตกับบอตนี้จะหายจากแชตของทุกคน ลบแล้วกู้คืนไม่ได้\n\nเว็บไซต์ใน SCP Notify ยังอยู่ ถ้าไม่ใช้แล้วให้ลบที่หน้าจัดการเว็บไซต์ Notify`)) return;
+    setBusy(true); setError(''); setNotice(''); const id = org?.id;
+    try {
+      await bots.remove(b.id);
+      if (orgRef.current !== id) return;
+      if (editing === b.id) { setDraft(blank()); setEditing(undefined); setPhoto(null); }
+      setNotice(`ลบบอต "${b.name}" แล้ว`); await load();
+    } catch (e) { if (orgRef.current === id) setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
   function action(index: number, patch: Partial<BotAction>) { setDraft(d => ({ ...d, actions: d.actions.map((a, i) => i === index ? { ...a, ...patch } : a) })); }
   if (manage && !admin) return <section className="notify-page"><h1>จัดการบอต</h1><p role="alert">หน้านี้สำหรับผู้ดูแลและเจ้าขององค์กร</p><Link to="/bots">ดูบอตขององค์กร</Link></section>;
   const available = apps.filter(a => a.id === draft.appId || !items.some(b => b.appId === a.id));
@@ -64,6 +75,6 @@ export function BotsPage({ manage = false }: { manage?: boolean }) {
         <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'กำลังบันทึก…' : 'บันทึกบอต'}</button>{editing && <button type="button" className="btn ghost" onClick={() => { setDraft(blank()); setEditing(undefined); setPhoto(null); }}>ยกเลิกแก้ไข</button>}</div>
       </form>}
     </section>}
-    <section className="bot-directory" aria-label="รายการบอต">{!items.length && <div className="card notify-card"><p className="muted">ยังไม่มีบอตที่เปิดให้ใช้งาน</p></div>}{items.map(b => <article className="card notify-card bot-directory-card" key={b.id}><div className="bot-directory-head"><Avatar name={b.name} userId={b.userId} fileId={b.avatarFileId} /><div><h2>{b.name} <span className="bot-badge">BOT</span></h2><p className="muted small">{b.description || b.origin}</p></div></div><p className="bot-welcome-preview">{b.welcome}</p><p className="muted small">{b.actions.length} เมนู · {b.enabled ? 'พร้อมใช้งาน' : 'หยุดให้บริการ'}</p><div className="actions"><button className="btn primary" disabled={busy || !b.enabled} onClick={() => void open(b)}>เปิดคุยกับบอต</button>{manage && <button className="btn" disabled={busy} onClick={() => { setDraft({ appId: b.appId, name: b.name, description: b.description, welcome: b.welcome, actions: b.actions, enabled: b.enabled }); setEditing(b.id); setPhoto(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>แก้ไขบอต</button>}</div></article>)}</section>
+    <section className="bot-directory" aria-label="รายการบอต">{!items.length && <div className="card notify-card"><p className="muted">ยังไม่มีบอตที่เปิดให้ใช้งาน</p></div>}{items.map(b => <article className="card notify-card bot-directory-card" key={b.id}><div className="bot-directory-head"><Avatar name={b.name} userId={b.userId} fileId={b.avatarFileId} /><div><h2>{b.name} <span className="bot-badge">BOT</span></h2><p className="muted small">{b.description || b.origin}</p></div></div><p className="bot-welcome-preview">{b.welcome}</p><p className="muted small">{b.actions.length} เมนู · {b.enabled ? 'พร้อมใช้งาน' : 'หยุดให้บริการ'}</p><div className="actions"><button className="btn primary" disabled={busy || !b.enabled} onClick={() => void open(b)}>เปิดคุยกับบอต</button>{manage && <button className="btn" disabled={busy} onClick={() => { setDraft({ appId: b.appId, name: b.name, description: b.description, welcome: b.welcome, actions: b.actions, enabled: b.enabled }); setEditing(b.id); setPhoto(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>แก้ไขบอต</button>}{manage && <button className="btn danger" disabled={busy} aria-label={'ลบบอต ' + b.name} onClick={() => void remove(b)}><Trash2 size={15} />ลบบอต</button>}</div></article>)}</section>
   </section>;
 }

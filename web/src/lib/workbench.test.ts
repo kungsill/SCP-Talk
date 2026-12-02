@@ -4,9 +4,31 @@ import { isAdmin, workbenchItems } from './workbench';
 // Mirrors app/lib/ui/workbench_items.dart so the phone web and the Android app look the same.
 describe('workbench', () => {
   it('lists office and knowledge apps in the Android order', () => {
-    expect(workbenchItems(false).map((i) => i.label)).toEqual(['ประกาศ', 'อนุมัติ', 'ลงเวลา', 'งาน', 'ฟอร์ม', 'ประชุม', 'ไฟล์', 'เอกสาร', 'คลังความรู้']);
+    expect(workbenchItems(false).map((i) => i.label)).toEqual([
+      'ประกาศ',
+      'อนุมัติ',
+      'ลงเวลา',
+      'งาน',
+      'ฟอร์ม',
+      'ประชุม',
+      'SCP Notify',
+      'บอตองค์กร',
+      'ไฟล์',
+      'เอกสาร',
+      'คลังความรู้',
+    ]);
     expect(workbenchItems(false).map((i) => i.section)).toEqual([
-      'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'งานสำนักงาน', 'เอกสารและความรู้', 'เอกสารและความรู้', 'เอกสารและความรู้',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'งานสำนักงาน',
+      'เอกสารและความรู้',
+      'เอกสารและความรู้',
+      'เอกสารและความรู้',
     ]);
   });
   it('opens meetings on the web', () => {

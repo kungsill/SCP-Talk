@@ -12,7 +12,8 @@ import { isPhoto, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoVie
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
-import { assistant, modeNames, type AssistantInfo, type AssistantMode } from '../lib/assistant';
+import { assistant, modeNames, roomModes, type AssistantInfo, type AssistantMode } from '../lib/assistant';
+import { AssistantTools } from './AssistantTools';
 import { TaskForm } from './TasksPage';
 import { saveBlob } from '../lib/download';
 import { insertEmoji, myReaction, reactionChips, type StickerCatalog } from '../lib/chatfun';
@@ -24,7 +25,7 @@ import { presenceLabel, useChatLook, usePresence } from '../lib/chatlook';
 import type { Presence, ServerInfo } from '../lib/api';
 import { MAX_STAGED, releaseStaged, stageFiles, UploadPreview, videoThumbnail, type Staged } from './UploadPreview';
 import { EmojiPicker, ReactionBar, ReactionChips, StickerPicker, StickerView, useStickers } from './ChatPickers';
-import { BotChatFooter, BotMessageActions } from './BotChat';
+import { BotChatFooter, BotFlexCard, BotMessageActions } from './BotChat';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
 const RECALL_WINDOW = 24 * 60 * 60_000; // server default SCP_RECALL_WINDOW
@@ -280,6 +281,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           )}
         </div>
         {conv?.assistant && org && <AssistantModeSelect orgId={org.id} />}
+        {conv?.assistant && org && <AssistantTools orgId={org.id} />}
         {conv && !conv.secret && !conv.bot && !conv.assistant && (
           <>
             <button className="icon-btn" onClick={() => startCall('audio')} aria-label="โทรเสียง" title="โทรเสียง">
@@ -512,39 +514,45 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
                   <span>ข้อความที่ยังไม่อ่าน</span>
                 </div>
               )}
-              <MessageRow
-                m={m}
-                first={runs[i]?.first ?? true}
-                last={runs[i]?.last ?? true}
-                mine={mine}
-                group={isGroup}
-                readCount={mine ? othersRead.filter((s) => s >= tailSeq).length : 0}
-                album={album}
-                onOpenPhoto={setViewing}
-                photo={m.senderId ? photos.get(m.senderId) : undefined}
-                me={user?.id ?? ''}
-                myName={user?.displayName ?? ''}
-                quoted={m.replyTo ? byId.get(m.replyTo) ?? null : null}
-                pinned={pinned.has(m.id)}
-                secret={!!conv?.secret}
-                stickers={stickers}
-                nameOf={(u) => names.get(u) ?? 'สมาชิก'}
-                onReact={(emoji) => run(() => chat.react(m.id, emoji).then((x) => x && merge([x])))}
-                onReply={() => setReplyTo(m)}
-                onForward={() => setOverlay({ kind: 'forward', msg: m })}
-                onPin={() => run(() => chat.pin(id, m.id, !pinned.has(m.id)).then(loadPins))}
-                onEdit={() => setEditing(m)}
-                onRecall={() => {
-                  const all = album ?? [m];
-                  if (window.confirm(all.length > 1 ? `ยกเลิกรูปทั้ง ${all.length} รูปสำหรับทุกคน?` : 'ยกเลิกข้อความนี้สำหรับทุกคน?'))
-                    void run(() => Promise.all(all.map((x) => chat.recall(x.id))).then(() => chat.messages(id).then(merge)));
-                }}
-                onReads={() => setOverlay({ kind: 'reads', msg: m })}
-                onDing={() => setOverlay({ kind: 'ding', msg: m })}
-                onTask={() => setOverlay({ kind: 'task', msg: m })}
-                onProfile={() => m.senderId && setProfile({ userId: m.senderId, name: m.senderName, fileId: photos.get(m.senderId) })}
-              />
-              {!m.recalled && !!m.botActions?.length && <BotMessageActions actions={m.botActions} />}
+              {conv?.bot && !mine && !m.recalled && m.type === 'text' ? (
+                <BotFlexCard m={m} bot={conv.bot} />
+              ) : (
+                <>
+                  <MessageRow
+                    m={m}
+                    first={runs[i]?.first ?? true}
+                    last={runs[i]?.last ?? true}
+                    mine={mine}
+                    group={isGroup}
+                    readCount={mine ? othersRead.filter((s) => s >= tailSeq).length : 0}
+                    album={album}
+                    onOpenPhoto={setViewing}
+                    photo={m.senderId ? photos.get(m.senderId) : undefined}
+                    me={user?.id ?? ''}
+                    myName={user?.displayName ?? ''}
+                    quoted={m.replyTo ? byId.get(m.replyTo) ?? null : null}
+                    pinned={pinned.has(m.id)}
+                    secret={!!conv?.secret}
+                    stickers={stickers}
+                    nameOf={(u) => names.get(u) ?? 'สมาชิก'}
+                    onReact={(emoji) => run(() => chat.react(m.id, emoji).then((x) => x && merge([x])))}
+                    onReply={() => setReplyTo(m)}
+                    onForward={() => setOverlay({ kind: 'forward', msg: m })}
+                    onPin={() => run(() => chat.pin(id, m.id, !pinned.has(m.id)).then(loadPins))}
+                    onEdit={() => setEditing(m)}
+                    onRecall={() => {
+                      const all = album ?? [m];
+                      if (window.confirm(all.length > 1 ? `ยกเลิกรูปทั้ง ${all.length} รูปสำหรับทุกคน?` : 'ยกเลิกข้อความนี้สำหรับทุกคน?'))
+                        void run(() => Promise.all(all.map((x) => chat.recall(x.id))).then(() => chat.messages(id).then(merge)));
+                    }}
+                    onReads={() => setOverlay({ kind: 'reads', msg: m })}
+                    onDing={() => setOverlay({ kind: 'ding', msg: m })}
+                    onTask={() => setOverlay({ kind: 'task', msg: m })}
+                    onProfile={() => m.senderId && setProfile({ userId: m.senderId, name: m.senderName, fileId: photos.get(m.senderId) })}
+                  />
+                  {!m.recalled && !!m.botActions?.length && <BotMessageActions actions={m.botActions} />}
+                </>
+              )}
             </div>
           );
         })}
@@ -1690,7 +1698,7 @@ function AnnounceDialog({ onSend, onClose }: { onSend: (body: string) => Promise
   );
 }
 
-/** In the room with น้องชมพู: Auto / Local only / Dual AI (if allowed). */
+/** In the room with น้องชมพู: Auto / KKU Cloud / web search / Local only / Dual AI (if allowed). Data the policy keeps inside always stays local. */
 function AssistantModeSelect({ orgId }: { orgId: string }) {
   const [info, setInfo] = useState<AssistantInfo | null>(null);
   useEffect(() => {
@@ -1701,7 +1709,7 @@ function AssistantModeSelect({ orgId }: { orgId: string }) {
     };
   }, [orgId]);
   if (!info) return null;
-  const modes = (['auto', 'local_only', 'dual'] as AssistantMode[]).filter((m) => m !== 'dual' || info.canDual);
+  const modes = roomModes.filter((m) => m !== 'dual' || info.canDual);
   return (
     <label className="ai-mode" title="วิธีที่น้องชมพูเลือกใช้ AI">
       <span className="sr-only">โหมด AI</span>

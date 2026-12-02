@@ -96,6 +96,8 @@ export interface LobbyEntry {
 /** Guest access to one meeting (hosts). */
 export interface GuestLink {
   enabled: boolean;
+  /** Guests with the link come straight in, without a host letting them in. */
+  autoAdmit?: boolean;
   token?: string;
   /** On the server's public address (works from outside even if this page was opened on the LAN). */
   url?: string;
@@ -112,6 +114,8 @@ export interface GuestMeetingInfo {
   startAt: number;
   endAt: number;
   state: 'open' | 'not_yet' | 'ended' | 'cancelled';
+  /** People's browsers turn speech into text for this meeting. */
+  transcribe?: boolean;
 }
 
 /** Public calls for a guest: no sign-in, no cookies. */
@@ -119,7 +123,7 @@ export const guestApi = {
   async info(token: string): Promise<GuestMeetingInfo> {
     return (await parse(await fetch(`/api/v1/guest/meetings/${encodeURIComponent(token)}`, { credentials: 'omit' }))) as GuestMeetingInfo;
   },
-  async join(token: string, body: { name?: string; guestId?: string; secret?: string }): Promise<(JoinGrant & { name: string }) | { status: 'waiting'; guestId: string; secret: string }> {
+  async join(token: string, body: { name?: string; guestId?: string; secret?: string }): Promise<(JoinGrant & { name: string; guestId?: string; secret?: string }) | { status: 'waiting'; guestId: string; secret: string }> {
     const resp = await fetch(`/api/v1/guest/meetings/${encodeURIComponent(token)}/join`, {
       method: 'POST',
       credentials: 'omit',
@@ -128,12 +132,22 @@ export const guestApi = {
     });
     return (await parse(resp)) as (JoinGrant & { name: string }) | { status: 'waiting'; guestId: string; secret: string };
   },
+  async say(token: string, body: { guestId: string; secret: string; text: string; at: number }): Promise<void> {
+    const resp = await fetch(`/api/v1/guest/meetings/${encodeURIComponent(token)}/transcript`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (resp.status !== 204) await parse(resp);
+  },
 };
 
 export interface RoomSettings {
   lobbyEnabled?: boolean;
   locked?: boolean;
   screenShare?: 'all' | 'hosts';
+  transcribe?: boolean;
 }
 
 /** Organizer or co-host. */
@@ -158,8 +172,38 @@ export interface Meeting {
   lobbyEnabled: boolean;
   locked: boolean;
   screenShare: 'all' | 'hosts';
+  /** People's browsers turn speech into text for the meeting record (organizer can switch off). */
+  transcribe: boolean;
   myResponse: string;
   participants: Participant[];
+}
+
+export interface TranscriptLine {
+  at: number;
+  speaker: string;
+  guest?: boolean;
+  text: string;
+}
+
+export interface MeetingSummary {
+  text: string;
+  authorName: string;
+  /** web, or mcp:<AI app name> */
+  via: string;
+  updatedAt: number;
+}
+
+export interface MeetingTranscript {
+  transcribe: boolean;
+  lines: TranscriptLine[];
+  summary: MeetingSummary | null;
+}
+
+export interface AIConnection {
+  id: string;
+  clientName: string;
+  createdAt: number;
+  lastUsedAt?: number;
 }
 
 export interface MeetingInput {
@@ -210,6 +254,12 @@ export interface ServerInfo {
   approvals?: boolean;
   /** The online-training system is connected (knowledge base). */
   training?: boolean;
+  /** Sign-in with ThaID (DOPA digital ID) is set up on the server. */
+  thaid?: boolean;
+  /** The meetings-only site's address ('' when there is none). */
+  meetingUrl?: string;
+  /** Which site this page was opened as. */
+  site?: 'talk' | 'meeting';
   meetingConfigured: boolean;
   registrationMode: string;
   /** SCP Office apps the server has (word, grid, deck, pdf). */
@@ -858,6 +908,11 @@ export interface AttendanceSettings {
   holidays?: { date: string; name: string }[];
   /** Only these explicitly selected members may clock outside the area/network. */
   outsideUserIds?: string[];
+  /** 'all' = everyone in org, 'selected' = only users listed in clockUserIds may clock via app. */
+  clockAccessMode?: 'all' | 'selected';
+  clockUserIds?: string[];
+  /** Once clocked in, clocking out stays closed until workEnd (workdays only). */
+  earlyOutLock?: boolean;
 }
 
 export interface FaceMe {
@@ -953,6 +1008,20 @@ export interface DayStatus {
   leave?: string;
   /** The holiday's name when status is holiday. */
   holiday?: string;
+  /** The first face scan that day that did not pass, for the clock-in or out still missing. */
+  scanFailedKind?: 'in' | 'out';
+  scanFailedAt?: number;
+}
+
+/** A face scan that clocked nothing (refused, given up or timed out), in HRD's daily log. */
+export interface ScanFailure {
+  userId: string;
+  displayName: string;
+  department: string;
+  kind: 'in' | 'out';
+  at: number;
+  reason: string;
+  score: number | null;
 }
 
 export interface AttendanceSummary {
@@ -978,7 +1047,7 @@ export const attendance = {
     const resp = await authedFetch(att(orgId) + '/photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
     return ((await parse(resp)) as { photoId: string }).photoId;
   },
-  log: (orgId: string, date: string) => request<{ date: string; records: AttendanceLogEntry[] }>('GET', att(orgId) + '/log?date=' + date),
+  log: (orgId: string, date: string) => request<{ date: string; records: AttendanceLogEntry[]; failures?: ScanFailure[] }>('GET', att(orgId) + '/log?date=' + date),
   /** A record's picture as an object URL (HRD and the person only). */
   photoUrl: (orgId: string, recordId: string) => blobUrl(att(orgId) + '/records/' + encodeURIComponent(recordId) + '/photo'),
   review: (orgId: string, recordId: string, approve: boolean) => request<{ faceStatus: string }>('POST', att(orgId) + '/records/' + encodeURIComponent(recordId) + '/review', { approve }),
@@ -1012,7 +1081,16 @@ export const attendance = {
     if (!r.ok) throw new Error('photo ' + r.status);
     return URL.createObjectURL(await r.blob());
   },
+  resetUserFace: (orgId: string, userId: string) =>
+    request<FaceEnrollment[]>('DELETE', att(orgId) + '/face/users/' + encodeURIComponent(userId)),
+  userDetail: (orgId: string, userId: string, month: string) =>
+    request<{ days: DayStatus[]; records: AttendanceLogEntry[]; face: FaceMe }>('GET', `${att(orgId)}/users/${encodeURIComponent(userId)}?month=${encodeURIComponent(month)}`),
+  setUserRecord: (orgId: string, userId: string, body: { date: string; kind: 'in' | 'out'; time: string; note?: string }) =>
+    request<{ ok: boolean }>('POST', `${att(orgId)}/users/${encodeURIComponent(userId)}/records`, body),
   faceChallenge: (orgId: string, kind: 'in' | 'out') => request<FaceChallenge>('POST', att(orgId) + '/face/challenge', { kind }),
+  /** The person closed the scan, or it timed out, before the pictures were taken (counts as a failed scan). */
+  faceAbandon: (orgId: string, challengeId: string, reason: string) =>
+    request<{ attempts: number; maxAttempts: number }>('POST', att(orgId) + '/face/challenge/' + encodeURIComponent(challengeId) + '/abandon', { reason }),
   async faceClock(
     orgId: string,
     challengeId: string,
@@ -1127,6 +1205,7 @@ export const announcements = {
   read: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/read`),
   ack: (id: string) => request<void>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/ack`),
   receipts: (id: string) => request<AnnouncementReceipt[]>('GET', `/api/v1/announcements/${encodeURIComponent(id)}/receipts`),
+  nudge: (id: string) => request<{ nudged: number }>('POST', `/api/v1/announcements/${encodeURIComponent(id)}/nudge`),
   setPinned: (id: string, pinned: boolean) => request<void>('PATCH', `/api/v1/announcements/${encodeURIComponent(id)}`, { pinned }),
   remove: (id: string) => request<void>('DELETE', `/api/v1/announcements/${encodeURIComponent(id)}`),
 };
@@ -1271,6 +1350,7 @@ export const api = {
   guestLink: (id: string) => request<GuestLink>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
   openGuestLink: (id: string) => request<GuestLink>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
   closeGuestLink: (id: string) => request<null>('DELETE', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`),
+  setGuestAutoAdmit: (id: string, autoAdmit: boolean) => request<GuestLink>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}/guest-link`, { autoAdmit }),
   decide: (id: string, uid: string, decision: 'admit' | 'deny') =>
     request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/lobby/${encodeURIComponent(uid)}`, { decision }),
   roomSettings: (id: string, s: RoomSettings) => request<Meeting>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}/room`, s),
@@ -1283,6 +1363,20 @@ export const api = {
     request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants/${encodeURIComponent(uid)}/remove`),
   endMeeting: (id: string) => request<Meeting>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/end`),
   attendance: (id: string) => request<Attendance[]>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/attendance`),
+  transcript: (id: string) => request<MeetingTranscript>('GET', `/api/v1/meetings/${encodeURIComponent(id)}/transcript`),
+  say: (id: string, text: string, at: number) => request<null>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/transcript`, { text, at }),
+  deleteTranscript: (id: string) => request<{ deleted: number }>('DELETE', `/api/v1/meetings/${encodeURIComponent(id)}/transcript`),
+  saveSummary: (id: string, text: string) => request<{ summary: MeetingSummary | null }>('PUT', `/api/v1/meetings/${encodeURIComponent(id)}/summary`, { text }),
+  /** Open the meeting site (or this one) already signed in. */
+  handoff: (next: string, site?: 'meeting') => request<{ url?: string; path: string }>('POST', '/api/v1/web-handoff', { next, site }),
+};
+
+/** AI apps connected to the meeting site (/mcp), and the consent step. */
+export const aiConnect = {
+  list: () => request<{ connections: AIConnection[]; mcpUrl: string }>('GET', '/api/v1/mcp/connections'),
+  revoke: (id: string) => request<null>('DELETE', `/api/v1/mcp/connections/${encodeURIComponent(id)}`),
+  request: (rid: string) => request<{ clientName: string; redirectHost: string }>('GET', `/api/v1/oauth/requests/${encodeURIComponent(rid)}`),
+  decide: (rid: string, approve: boolean) => request<{ redirect: string }>('POST', `/api/v1/oauth/requests/${encodeURIComponent(rid)}`, { approve }),
 };
 
 export function errorMessage(e: unknown): string {
