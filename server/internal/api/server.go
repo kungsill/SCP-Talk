@@ -696,6 +696,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/assistant/eval/cases/approve", s.approveEvalCases)
 		private("POST /api/v1/assistant/eval/seed", s.importEvalSeed)
 		private("POST /api/v1/assistant/eval/canary", s.prepareEvalCanary)
+		private("POST /api/v1/assistant/eval/manual", s.importEvalManual)
 		private("GET /api/v1/assistant/eval/runs", s.listEvalRuns)
 		private("POST /api/v1/assistant/eval/runs", s.startEvalRun)
 		private("GET /api/v1/assistant/eval/runs/{id}", s.getEvalRun)

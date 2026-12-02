@@ -762,3 +762,44 @@ func TestEvalReport(t *testing.T) {
 		t.Fatal("member read a summary", st)
 	}
 }
+
+// The SCP Talk staff manual goes into the knowledge base when an admin asks:
+// public, for everyone, versioned; then น้องชมพู answers from it.
+func TestEvalManualImport(t *testing.T) {
+	c := setupChompoo(t)
+	nurse := c.e.register("Nurse", "web")
+	var inv map[string]any
+	c.admin.call("GET", "/api/v1/orgs/"+c.org, nil, &inv)
+	nurse.call("POST", "/api/v1/orgs/join", map[string]any{"inviteCode": inv["inviteCode"]}, nil)
+	ctx := context.Background()
+	db := c.e.app.Server.DB
+	var got map[string]int
+	if st := c.admin.call("POST", "/api/v1/assistant/eval/manual", map[string]any{"orgId": c.org}, &got); st != 200 || got["added"] < 8 {
+		t.Fatal("import", st, got)
+	}
+	files := got["added"]
+	c.admin.call("POST", "/api/v1/assistant/eval/manual", map[string]any{"orgId": c.org}, &got)
+	if got["skipped"] != files || got["added"] != 0 {
+		t.Fatal("imported twice", got)
+	}
+	db.Exec(ctx, `UPDATE kb_documents SET version = 'old' WHERE org_id = ? AND category = 'คู่มือระบบ SCP Talk'`, c.org)
+	c.admin.call("POST", "/api/v1/assistant/eval/manual", map[string]any{"orgId": c.org}, &got)
+	var active, archived int
+	db.QueryRow(ctx, `SELECT COUNT(*) FROM kb_documents WHERE org_id = ? AND category = 'คู่มือระบบ SCP Talk' AND status = 'active' AND classification = 'public' AND audience = 'org'`, c.org).Scan(&active)
+	db.QueryRow(ctx, `SELECT COUNT(*) FROM kb_documents WHERE org_id = ? AND category = 'คู่มือระบบ SCP Talk' AND status = 'archived'`, c.org).Scan(&archived)
+	if got["updated"] != files || active != files || archived != files {
+		t.Fatal("new version", got, active, archived)
+	}
+	var list []map[string]any
+	if st := c.admin.call("GET", "/api/v1/assistant/kb?orgId="+c.org, nil, &list); st != 200 || len(list) < files {
+		t.Fatal("knowledge list with text-made documents", st, len(list))
+	}
+	var room map[string]string
+	nurse.call("POST", "/api/v1/assistant/open", map[string]any{"orgId": c.org}, &room)
+	waitReply(c.e, nurse, room["conversationId"], c.botID, 0)
+	sendText(c.e, nurse, room["conversationId"], "ลืมสแกนออกงาน ขอแก้เวลายังไง")
+	waitReply(c.e, nurse, room["conversationId"], c.botID, 1)
+	if !strings.Contains(c.llm.last(), "ขอแก้เวลา") || !strings.Contains(c.llm.last(), "<ข้อมูลอ้างอิง>") {
+		t.Fatal("the manual is used for staff questions", c.llm.last())
+	}
+}

@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -845,5 +845,103 @@ func (s *Server) prepareEvalCanary(w http.ResponseWriter, r *http.Request) error
 		s.audit(ctx, s.DB, r, in.OrgID, "eval.canary_docs_created", in.DepartmentID, itoaInt(made)+" ฉบับ")
 	}
 	writeJSON(w, 200, map[string]int{"created": made})
+	return nil
+}
+
+// ---------- SCP Talk staff manual ----------
+
+//go:embed assets/manual/*.md
+var evalManualFS embed.FS
+
+const (
+	evalManualVersion  = "2569-12-02"
+	evalManualCategory = "คู่มือระบบ SCP Talk"
+)
+
+type manualFile struct{ Name, Title, Text string }
+
+// evalManual: the staff manual shipped with the server, in file order; the
+// title is the first "# " line.
+func evalManual() ([]manualFile, error) {
+	entries, err := evalManualFS.ReadDir("assets/manual")
+	if err != nil {
+		return nil, err
+	}
+	var out []manualFile
+	for _, e := range entries {
+		b, err := evalManualFS.ReadFile("assets/manual/" + e.Name())
+		if err != nil {
+			return nil, err
+		}
+		text := strings.ReplaceAll(string(b), "\r\n", "\n")
+		f := manualFile{Name: e.Name(), Text: text}
+		for _, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "# ") {
+				f.Title = strings.TrimSpace(line[2:])
+				break
+			}
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// importEvalManual puts the staff manual into the knowledge base (public, for
+// the whole organization). A document already there in this version is left
+// alone; an older version is archived and replaced.
+func (s *Server) importEvalManual(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		OrgID string `json:"orgId"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if _, err := s.requireOrg(r, in.OrgID, "admin"); err != nil {
+		return err
+	}
+	files, err := evalManual()
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	added, updated, skipped := 0, 0, 0
+	var made []kbTextDoc
+	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
+		for _, f := range files {
+			var oldID, oldVersion string
+			err := tx.QueryRow(ctx, `SELECT id, version FROM kb_documents WHERE org_id = ? AND category = ? AND title = ? AND status = 'active' AND eval_only = FALSE`,
+				in.OrgID, evalManualCategory, f.Title).Scan(&oldID, &oldVersion)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+			if err == nil && oldVersion == evalManualVersion {
+				skipped++
+				continue
+			}
+			d := kbTextDoc{OrgID: in.OrgID, Title: f.Title, Category: evalManualCategory, Classification: "public", Audience: "org",
+				Version: evalManualVersion, Text: f.Text, CreatedBy: userID(r)}
+			if err == nil {
+				if _, err := tx.Exec(ctx, `UPDATE kb_documents SET status = 'archived', updated_at = ? WHERE id = ?`, now(), oldID); err != nil {
+					return err
+				}
+				d.ReplacesID = oldID
+				updated++
+			} else {
+				added++
+			}
+			if _, err := insertKBText(ctx, tx, d); err != nil {
+				return err
+			}
+			made = append(made, d)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, d := range made {
+		s.audit(ctx, s.DB, r, in.OrgID, "assistant.kb_create", "", d.Title+" · public · คู่มือ SCP Talk "+evalManualVersion)
+	}
+	writeJSON(w, 200, map[string]int{"added": added, "updated": updated, "skipped": skipped})
 	return nil
 }
