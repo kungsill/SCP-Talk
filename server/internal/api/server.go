@@ -44,6 +44,9 @@ type Server struct {
 	editing    editingRegistry // who has a Drive file open in SCP Office online
 	aiSem      chan struct{}   // น้องชมพู: answers worked on at the same time
 	aiCall     ai.Caller       // tests replace the AI call; nil: ai.Call
+	evalMu     sync.Mutex      // one evaluation worker at a time
+	// EvalClock: the evaluation room's clock (tests set it); nil: time.Now.
+	EvalClock func() time.Time
 }
 
 func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hub, log *slog.Logger) *Server {
@@ -693,6 +696,11 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("POST /api/v1/assistant/eval/cases/approve", s.approveEvalCases)
 		private("POST /api/v1/assistant/eval/seed", s.importEvalSeed)
 		private("POST /api/v1/assistant/eval/canary", s.prepareEvalCanary)
+		private("POST /api/v1/assistant/eval/runs", s.startEvalRun)
+		private("POST /api/v1/assistant/eval/runs/{id}/pause", s.evalRunAction("pause"))
+		private("POST /api/v1/assistant/eval/runs/{id}/resume", s.evalRunAction("resume"))
+		private("POST /api/v1/assistant/eval/runs/{id}/stop", s.evalRunAction("stop"))
+		private("POST /api/v1/assistant/eval/emergency-stop", s.emergencyStopEval)
 		private("PUT /api/v1/assistant/providers/{pid}", s.updateProvider)
 		private("DELETE /api/v1/assistant/providers/{pid}", s.deleteProvider)
 		private("POST /api/v1/assistant/providers/{pid}/test", s.testProvider)

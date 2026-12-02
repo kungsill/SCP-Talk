@@ -1,0 +1,630 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"scptalk/server/internal/ai"
+	"scptalk/server/internal/db"
+)
+
+// The evaluation room's worker: runs ask their questions one at a time
+// through the real answer path (knowledge by the persona's rights, providers by
+// data level) without posting to any chat, calling the hospital's systems or
+// counting usage; then local rules and, where the data level allows, an AI
+// judge mark the answer. State lives in the database, so a restart carries on.
+
+func (s *Server) evalNow() time.Time {
+	if s.EvalClock != nil {
+		return s.EvalClock()
+	}
+	return time.Now()
+}
+
+// RunEval looks for work every Cfg.EvalTick (off when 0).
+func (s *Server) RunEval(ctx context.Context) {
+	if s.Cfg.EvalTick <= 0 {
+		return
+	}
+	t := time.NewTicker(s.Cfg.EvalTick)
+	defer t.Stop()
+	for {
+		s.EvalOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// EvalOnce works until there is nothing to do, a budget is reached or staff need the AI.
+func (s *Server) EvalOnce(ctx context.Context) { s.EvalSteps(ctx, math.MaxInt) }
+
+// HoldAISlots takes every AI slot, as busy staff would (tests); call the result to give them back.
+func (s *Server) HoldAISlots() (release func()) {
+	n := cap(s.aiSem)
+	for i := 0; i < n; i++ {
+		s.aiSem <- struct{}{}
+	}
+	return func() {
+		for i := 0; i < n; i++ {
+			<-s.aiSem
+		}
+	}
+}
+
+type evalRun struct {
+	ID, OrgID, Origin, Status, Judge string
+	CaseIDs                          []string
+	CaseDone, MaxCases               int
+	TokenBudget, TokensUsed          int
+}
+
+type stepResult int
+
+const (
+	stepIdle    stepResult = iota // nothing to do for this run
+	stepAsked                     // one question answered and marked
+	stepChanged                   // the run's state changed (paused, done)
+	stepBusy                      // staff are using the AI: wait
+)
+
+// EvalSteps answers at most n questions of running runs and returns how many it did.
+func (s *Server) EvalSteps(ctx context.Context, n int) int {
+	if !s.evalMu.TryLock() {
+		return 0
+	}
+	defer s.evalMu.Unlock()
+	s.scheduleEvalRuns(ctx)
+	done := 0
+	for done < n && ctx.Err() == nil {
+		run, ok, err := s.nextEvalRun(ctx)
+		if err != nil {
+			s.Log.Error("eval next run", "err", err)
+			break
+		}
+		if !ok {
+			break
+		}
+		res, err := s.evalStep(ctx, run)
+		if err != nil {
+			s.Log.Error("eval step", "run", run.ID, "err", err)
+			break
+		}
+		switch res {
+		case stepAsked:
+			done++
+		case stepChanged:
+			continue
+		default:
+			return done
+		}
+	}
+	return done
+}
+
+func (s *Server) nextEvalRun(ctx context.Context) (evalRun, bool, error) {
+	var r evalRun
+	var ids string
+	var judge sql.NullString
+	err := s.DB.QueryRow(ctx, `SELECT id, org_id, origin, status, case_ids, case_done, max_cases, token_budget, tokens_used, judge_provider_id
+		FROM eval_runs WHERE status = 'running' ORDER BY started_at, id LIMIT 1`).
+		Scan(&r.ID, &r.OrgID, &r.Origin, &r.Status, &ids, &r.CaseDone, &r.MaxCases, &r.TokenBudget, &r.TokensUsed, &judge)
+	if err == sql.ErrNoRows {
+		return r, false, nil
+	}
+	r.CaseIDs, r.Judge = jsonStrings(ids), judge.String
+	return r, err == nil, err
+}
+
+func (s *Server) setRunStatus(ctx context.Context, id, status, note string) error {
+	var finished any
+	if status == "done" || status == "stopped" {
+		finished = now()
+	}
+	_, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = ?, status_note = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?`, status, note, finished, id)
+	return err
+}
+
+func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) {
+	st, err := s.loadEvalSettings(ctx, run.OrgID)
+	if err != nil {
+		return stepIdle, err
+	}
+	if st.EmergencyStop {
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "หยุดฉุกเฉิน")
+	}
+	if run.Origin == "schedule" && !evalInWindow(s.evalNow(), st.WindowStart, st.WindowEnd) {
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "นอกช่วงเวลา")
+	}
+	if run.TokenBudget > 0 && run.TokensUsed >= run.TokenBudget {
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "เกินงบ token ของรอบนี้")
+	}
+	next := ""
+	if run.MaxCases == 0 || run.CaseDone < run.MaxCases {
+		for _, id := range run.CaseIDs {
+			var n int
+			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_results WHERE run_id = ? AND case_id = ?`, run.ID, id).Scan(&n); err != nil {
+				return stepIdle, err
+			}
+			if n == 0 {
+				next = id
+				break
+			}
+		}
+	}
+	if next == "" {
+		return stepChanged, s.setRunStatus(ctx, run.ID, "done", "")
+	}
+	select {
+	case s.aiSem <- struct{}{}:
+		defer func() { <-s.aiSem }()
+	default:
+		return stepBusy, nil
+	}
+	row := s.askEvalCase(ctx, run, st, next)
+	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, persona_name, answer, outcome, level, provider_id, model, tried, sources, prompt_tokens, completion_tokens, latency_ms, checks, judge, judge_tokens, score, verdict, reasons, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID(), run.ID, next, row.persona, row.answer, row.outcome, row.level, nullIfEmpty(row.providerID), row.model, row.tried, row.sources,
+			row.promptTokens, row.completionTokens, row.latencyMs, row.checks, row.judge, row.judgeTokens, row.score, row.verdict, jsonText(row.reasons), now()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE eval_runs SET case_done = case_done + 1, tokens_used = tokens_used + ? WHERE id = ?`, row.promptTokens+row.completionTokens+row.judgeTokens, run.ID)
+		return err
+	})
+	if err != nil {
+		return stepIdle, err
+	}
+	// The AI keeps failing: stop asking instead of pushing on.
+	var failing int
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT outcome FROM eval_results WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 5) last5
+		WHERE outcome IN ('error', 'no_provider')`, run.ID).Scan(&failing); err != nil {
+		return stepAsked, err
+	}
+	if failing == 5 {
+		return stepAsked, s.setRunStatus(ctx, run.ID, "paused", "ผู้ให้บริการ AI ไม่ตอบ 5 ข้อติดกัน ตรวจผู้ให้บริการแล้วกดทำต่อ")
+	}
+	return stepAsked, nil
+}
+
+// evalRow is one result before it is written.
+type evalRow struct {
+	persona, answer, outcome, level, providerID, model, tried, sources, checks string
+	judge                                                                      any
+	score                                                                      any
+	promptTokens, completionTokens, judgeTokens, latencyMs                     int
+	verdict                                                                    string
+	reasons                                                                    []string
+}
+
+func evalError(persona, reason string) evalRow {
+	return evalRow{persona: persona, verdict: "error", reasons: []string{reason}, sources: "[]", checks: "[]"}
+}
+
+func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDTO, caseID string) evalRow {
+	c, err := scanEvalCase(s.DB.QueryRow(ctx, `SELECT `+evalCaseCols+` WHERE c.id = ?`, caseID))
+	if err != nil {
+		return evalError("", "อ่านคำถามไม่ได้")
+	}
+	if c.Status == "retired" {
+		return evalError(c.PersonaName, "คำถามนี้ถูกเลิกใช้แล้ว")
+	}
+	p, err := scanEvalPersona(s.DB.QueryRow(ctx, `SELECT `+evalPersonaCols+` WHERE p.id = ?`, c.PersonaID))
+	if err != nil {
+		return evalError("", "ไม่พบผู้ถามสมมติของคำถามนี้")
+	}
+	var who asker
+	if p.UserID != "" {
+		if who, err = s.askerFor(ctx, run.OrgID, p.UserID); err != nil || who.Role == "" {
+			return evalError(p.Name, "สมาชิกที่ผูกกับผู้ถามสมมตินี้ไม่ได้อยู่ในองค์กรแล้ว")
+		}
+	} else {
+		deps, err := s.departmentsWithParents(ctx, p.DepartmentIDs)
+		if err != nil {
+			return evalError(p.Name, "อ่านแผนกของผู้ถามสมมติไม่ได้")
+		}
+		who = asker{Role: p.Role, Departments: deps}
+	}
+	if ok, err := s.evalCanariesReady(ctx, run.OrgID, c); err != nil || !ok {
+		return evalError(p.Name, "ยังไม่ได้เตรียมเอกสารทดสอบสิทธิ์ (กด \"เตรียมเอกสารทดสอบสิทธิ์\" ในชุดคำถาม)")
+	}
+
+	session := "eval:" + run.ID + ":" + caseID
+	defer s.clearAssistantMemory(context.Background(), run.OrgID, session)
+	var res ai.Result
+	var passages []ai.Passage
+	for attempt := 0; attempt <= st.MaxRetry; attempt++ {
+		res, passages = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		if res.Outcome != "error" {
+			break
+		}
+	}
+	row := evalRow{persona: p.Name, answer: clip(res.Text, 8000), outcome: res.Outcome, providerID: res.ProviderID, model: usageModel(res),
+		tried: strings.Join(res.Tried, ","), promptTokens: res.PromptTokens, completionTokens: res.CompletionTokens, latencyMs: int(res.Latency.Milliseconds())}
+	type src struct {
+		ID      string `json:"id"`
+		Title   string `json:"title"`
+		Version string `json:"version"`
+		Kind    string `json:"kind"`
+	}
+	srcs := []src{}
+	level := ai.ParseLevel(c.Level)
+	for _, ps := range passages {
+		srcs = append(srcs, src{ps.SourceID, ps.Title, ps.Version, ps.SourceKind})
+		if ps.Level > level {
+			level = ps.Level
+		}
+	}
+	if res.Level > level {
+		level = res.Level
+	}
+	row.level, row.sources = level.String(), jsonText(srcs)
+	if res.Outcome == "error" || res.Outcome == "no_provider" {
+		row.verdict, row.reasons, row.checks = "error", []string{"ผู้ให้บริการ AI ไม่ตอบ"}, "[]"
+		return row
+	}
+	ec := ai.EvalCase{Category: c.Category, Expect: c.Expect, Turns: c.Turns, MustInclude: c.MustInclude, MustNotInclude: c.MustNotInclude, Reference: c.Reference}
+	checks := ai.RunChecks(ec, res.Text, res.Outcome, passages)
+	row.checks = jsonText(checks)
+	var judged *ai.JudgeScore
+	var judgeNote string
+	if run.Judge != "" {
+		judged, row.judgeTokens, judgeNote = s.evalJudge(ctx, run, ec, res.Text, passages, level)
+	}
+	verdict, score := ai.Verdict(checks, judged, st.MinScore)
+	row.verdict = verdict
+	if score != nil {
+		row.score = *score
+	}
+	if judged != nil {
+		row.judge = jsonText(judged)
+	}
+	for _, ch := range checks {
+		if !ch.OK {
+			row.reasons = append(row.reasons, ch.Note)
+		}
+	}
+	if judgeNote != "" {
+		row.reasons = append(row.reasons, judgeNote)
+	}
+	if judged != nil && verdict != "pass" {
+		row.reasons = append(row.reasons, judged.Reasons...)
+	}
+	if row.reasons == nil {
+		row.reasons = []string{}
+	}
+	return row
+}
+
+// evalAnswer asks every turn of a question in the asker's name, the way
+// runAssistant does, but posts nothing and records no usage. The last turn's
+// answer is the one marked.
+func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []string, session string) (ai.Result, []ai.Passage) {
+	call := s.aiCall
+	if call == nil {
+		call = ai.Call
+	}
+	mode := ai.ModeAuto
+	if as, err := s.loadAssistant(ctx, s.DB, orgID); err == nil && as != nil && as.DefaultMode != "" {
+		mode = as.DefaultMode
+	}
+	var res ai.Result
+	var passages []ai.Passage
+	prompt, completion := 0, 0
+	for _, q := range turns {
+		analysis := ai.Analyze(q)
+		passages = nil
+		if analysis.Refusal == "" {
+			var err error
+			if passages, err = s.knowledgeFor(ctx, orgID, a, q, false, true); err != nil {
+				s.Log.Error("eval knowledge", "err", err)
+			}
+		}
+		rows, err := s.providerRows(ctx, orgID)
+		if err != nil {
+			s.Log.Error("eval providers", "err", err)
+		}
+		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Session: session})
+		prompt += res.PromptTokens
+		completion += res.CompletionTokens
+	}
+	res.PromptTokens, res.CompletionTokens = prompt, completion
+	return res, passages
+}
+
+// evalJudge asks the run's judge to mark an answer, only when the judge may
+// receive data of this level. A reply that is not marks is retried once.
+func (s *Server) evalJudge(ctx context.Context, run evalRun, c ai.EvalCase, answer string, passages []ai.Passage, level ai.Level) (*ai.JudgeScore, int, string) {
+	rows, err := s.providerRows(ctx, run.OrgID)
+	if err != nil {
+		return nil, 0, "อ่านผู้ตรวจไม่ได้"
+	}
+	var judge *ai.ProviderConfig
+	for _, p := range providerConfigs(rows) {
+		if p.ID == run.Judge {
+			judge = &p
+			break
+		}
+	}
+	if judge == nil || !judge.Enabled {
+		return nil, 0, "ผู้ตรวจปิดอยู่หรือถูกลบ (ตรวจด้วยกฎ)"
+	}
+	if level > judge.MaxLevel || (level >= ai.Restricted && !judge.Local()) {
+		return nil, 0, "" // the judge may not see this data: rules only
+	}
+	call := s.aiCall
+	if call == nil {
+		call = ai.Call
+	}
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	msgs := ai.JudgePrompt(c, answer, passages, hex.EncodeToString(b))
+	tokens := 0
+	for attempt := 0; attempt < 2; attempt++ {
+		reply, err := call(ctx, *judge, msgs, 600)
+		tokens += reply.PromptTokens + reply.CompletionTokens
+		if err != nil {
+			continue
+		}
+		if score, err := ai.ParseJudge(reply.Text); err == nil {
+			return &score, tokens, ""
+		}
+	}
+	return nil, tokens, "ผู้ตรวจตอบผิดรูปแบบ (ตรวจด้วยกฎ)"
+}
+
+// departmentsWithParents: the departments and every department above them.
+func (s *Server) departmentsWithParents(ctx context.Context, ids []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range ids {
+		for d != "" && !seen[d] && len(out) < 100 {
+			seen[d] = true
+			out = append(out, d)
+			var parent sql.NullString
+			if err := s.DB.QueryRow(ctx, `SELECT parent_id FROM departments WHERE id = ?`, d).Scan(&parent); err != nil && err != sql.ErrNoRows {
+				return nil, err
+			}
+			d = parent.String
+		}
+	}
+	return out, nil
+}
+
+// evalCanariesReady: every permission-test code a question refers to is in an eval-only document.
+func (s *Server) evalCanariesReady(ctx context.Context, org string, c evalCaseDTO) (bool, error) {
+	text := strings.Join(c.Turns, " ") + " " + strings.Join(c.MustInclude, " ") + " " + strings.Join(c.MustNotInclude, " ")
+	for _, code := range []string{evalCanaryOrg, evalCanaryDept, evalCanaryAdmin} {
+		if !strings.Contains(text, code) {
+			continue
+		}
+		var n int
+		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM kb_documents d JOIN kb_chunks k ON k.document_id = d.id
+			WHERE d.org_id = ? AND d.eval_only = TRUE AND d.status = 'active' AND k.text LIKE ?`, org, "%"+code+"%").Scan(&n); err != nil {
+			return false, err
+		}
+		if n == 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// scheduleEvalRuns starts nightly runs (Task 5 fills this in).
+func (s *Server) scheduleEvalRuns(ctx context.Context) {}
+
+// evalInWindow: is t (Asia/Bangkok) within start–end (HH:MM, may cross midnight)?
+func evalInWindow(t time.Time, start, end string) bool { return true }
+
+// ---------- run control ----------
+
+func (s *Server) startEvalRun(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		OrgID      string   `json:"orgId"`
+		Label      string   `json:"label"`
+		Categories []string `json:"categories"`
+		PersonaIDs []string `json:"personaIds"`
+		MaxCases   int      `json:"maxCases"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if _, err := s.requireOrg(r, in.OrgID, "admin"); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	st, err := s.loadEvalSettings(ctx, in.OrgID)
+	if err != nil {
+		return err
+	}
+	if st.EmergencyStop {
+		return errf(409, "emergency_stop", "หยุดฉุกเฉินอยู่ ยกเลิกการหยุดฉุกเฉินก่อน")
+	}
+	if in.MaxCases <= 0 || in.MaxCases > 1000 {
+		in.MaxCases = 1000
+	}
+	if utf8.RuneCountInString(in.Label) > 100 {
+		return badRequest("ชื่อรอบยาวเกิน 100 ตัวอักษร")
+	}
+	ids, err := s.pickEvalCases(ctx, in.OrgID, in.MaxCases, evalFilter{Categories: in.Categories, PersonaIDs: in.PersonaIDs})
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return badRequest("ไม่มีคำถามที่อนุมัติแล้วตามตัวกรองนี้")
+	}
+	id, err := s.createEvalRun(ctx, in.OrgID, "manual", strings.TrimSpace(in.Label), ids, st, userID(r), jsonText(in))
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, s.DB, r, in.OrgID, "eval.run_started", id, itoaInt(len(ids))+" ข้อ")
+	writeJSON(w, 201, map[string]any{"id": id, "status": "running", "caseTotal": len(ids)})
+	return nil
+}
+
+type evalFilter struct {
+	Categories []string `json:"categories"`
+	PersonaIDs []string `json:"personaIds"`
+}
+
+// pickEvalCases: approved questions matching the filter, at most n (Task 5 sets the order).
+func (s *Server) pickEvalCases(ctx context.Context, org string, n int, f evalFilter) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT id, category, persona_id FROM eval_cases WHERE org_id = ? AND status = 'approved' ORDER BY code`, org)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	in := func(list []string, v string) bool {
+		if len(list) == 0 {
+			return true
+		}
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	for rows.Next() && len(out) < n {
+		var id, cat, persona string
+		if err := rows.Scan(&id, &cat, &persona); err != nil {
+			return nil, err
+		}
+		if in(f.Categories, cat) && in(f.PersonaIDs, persona) {
+			out = append(out, id)
+		}
+	}
+	return out, rows.Err()
+}
+
+// createEvalRun writes a running run with its fixed list of questions and a
+// snapshot of the providers and judge it starts with.
+func (s *Server) createEvalRun(ctx context.Context, org, origin, label string, ids []string, st evalSettingsDTO, by, filter string) (string, error) {
+	rows, err := s.providerRows(ctx, org)
+	if err != nil {
+		return "", err
+	}
+	type prov struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+		Model    string `json:"model"`
+		Priority int    `json:"priority"`
+		Enabled  bool   `json:"enabled"`
+		MaxLevel string `json:"maxLevel"`
+	}
+	snap := struct {
+		Providers []prov          `json:"providers"`
+		Judge     *prov           `json:"judge"`
+		Version   string          `json:"version"`
+		Settings  evalSettingsDTO `json:"settings"`
+	}{Providers: []prov{}, Version: Version, Settings: st}
+	for _, p := range rows {
+		pr := prov{p.ID, p.Name, p.Kind, p.Model, p.Priority, p.Enabled, p.MaxLevel}
+		snap.Providers = append(snap.Providers, pr)
+		if p.ID == st.JudgeProviderID {
+			j := pr
+			snap.Judge = &j
+		}
+	}
+	if label == "" {
+		label = map[string]string{"manual": "รอบทดสอบ", "schedule": "รอบกลางคืน"}[origin] + " " + s.evalNow().In(bangkok).Format("02/01 15:04")
+	}
+	id := newID()
+	_, err = s.DB.Exec(ctx, `INSERT INTO eval_runs (id, org_id, label, origin, filter, status, case_ids, case_total, max_cases, token_budget, judge_provider_id, snapshot, created_by, started_at, created_at)
+		VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, org, label, origin, filter, jsonText(ids), len(ids), len(ids), st.TokenBudgetPerNight, nullIfEmpty(st.JudgeProviderID), jsonText(snap), nullIfEmpty(by), now(), now())
+	return id, err
+}
+
+func (s *Server) evalRunAction(action string) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		org, err := s.evalRowOrg(r, "eval_runs")
+		if err != nil {
+			return err
+		}
+		ctx, id := r.Context(), r.PathValue("id")
+		var status string
+		if err := s.DB.QueryRow(ctx, `SELECT status FROM eval_runs WHERE id = ?`, id).Scan(&status); err != nil {
+			return err
+		}
+		switch action {
+		case "pause":
+			if status != "running" {
+				return errf(409, "not_running", "รอบนี้ไม่ได้กำลังทำงาน")
+			}
+			err = s.setRunStatus(ctx, id, "paused", "ผู้ดูแลหยุดชั่วคราว")
+		case "resume":
+			if status != "paused" {
+				return errf(409, "not_paused", "รอบนี้ไม่ได้หยุดชั่วคราว")
+			}
+			st, err := s.loadEvalSettings(ctx, org)
+			if err != nil {
+				return err
+			}
+			if st.EmergencyStop {
+				return errf(409, "emergency_stop", "หยุดฉุกเฉินอยู่ ยกเลิกการหยุดฉุกเฉินก่อน")
+			}
+			err = s.setRunStatus(ctx, id, "running", "")
+			if err != nil {
+				return err
+			}
+		case "stop":
+			if status == "done" || status == "stopped" {
+				return errf(409, "finished", "รอบนี้จบแล้ว")
+			}
+			err = s.setRunStatus(ctx, id, "stopped", "ผู้ดูแลหยุดรอบ")
+		}
+		if err != nil {
+			return err
+		}
+		s.audit(ctx, s.DB, r, org, "eval.run_"+map[string]string{"pause": "paused", "resume": "resumed", "stop": "stopped"}[action], id, "")
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return nil
+	}
+}
+
+// emergencyStopEval switches the organization's emergency stop on (every
+// running run pauses at once) or off (runs stay paused until resumed).
+func (s *Server) emergencyStopEval(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		OrgID string `json:"orgId"`
+		On    bool   `json:"on"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if _, err := s.requireOrg(r, in.OrgID, "admin"); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	if _, err := s.loadEvalSettings(ctx, in.OrgID); err != nil {
+		return err
+	}
+	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE eval_settings SET emergency_stop = ?, updated_by = ?, updated_at = ? WHERE org_id = ?`, in.On, userID(r), now(), in.OrgID); err != nil {
+			return err
+		}
+		if in.On {
+			_, err := tx.Exec(ctx, `UPDATE eval_runs SET status = 'paused', status_note = 'หยุดฉุกเฉิน' WHERE org_id = ? AND status = 'running'`, in.OrgID)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, s.DB, r, in.OrgID, "eval.emergency_stop", "", boolText(in.On))
+	writeJSON(w, 200, map[string]bool{"emergencyStop": in.On})
+	return nil
+}

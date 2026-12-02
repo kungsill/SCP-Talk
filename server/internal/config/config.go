@@ -32,12 +32,15 @@ type Config struct {
 	TLSKey           string
 	RecallWindow     time.Duration
 	ReminderLead     time.Duration
-	CallRing         time.Duration // how long a call rings before it counts as missed
-	SMSURL           string
-	SMSToken         string
-	FCMProject       string
-	FCMCredentials   string
-	VideoURL         string
+	// EvalTick (SCP_EVAL_TICK, default 30s): how often the evaluation room's
+	// worker looks for work; 0 (as in tests) leaves the worker off.
+	EvalTick       time.Duration
+	CallRing       time.Duration // how long a call rings before it counts as missed
+	SMSURL         string
+	SMSToken       string
+	FCMProject     string
+	FCMCredentials string
+	VideoURL       string
 	// Web-first meetings.
 	PublicURL     string // e.g. https://talk.example.org; used for links handed to apps
 	MeetingURL    string // e.g. https://meeting.example.org: the meetings-only site (same server); its /mcp lets people's own AI read their meetings
@@ -174,6 +177,9 @@ func Load() (*Config, error) {
 	}
 	if c.CallRing, err = time.ParseDuration(env("SCP_CALL_RING", "30s")); err != nil {
 		return nil, fmt.Errorf("SCP_CALL_RING: %w", err)
+	}
+	if c.EvalTick, err = time.ParseDuration(env("SCP_EVAL_TICK", "30s")); err != nil {
+		return nil, fmt.Errorf("SCP_EVAL_TICK: %w", err)
 	}
 	mb, err := strconv.ParseInt(env("SCP_MAX_UPLOAD_MB", "100"), 10, 64)
 	if err != nil || mb <= 0 {

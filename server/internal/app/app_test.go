@@ -33,6 +33,8 @@ type env struct {
 	url  string
 	app  *App
 	stop func()
+	cfg  *config.Config
+	db   *db.DB
 }
 
 func newEnv(t *testing.T, opts ...func(*config.Config)) *env {
@@ -93,7 +95,7 @@ func newEnv(t *testing.T, opts ...func(*config.Config)) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	a := Build(ctx, cfg, d, log)
 	ts := httptest.NewServer(a.Handler)
-	e := &env{t: t, url: ts.URL, app: a}
+	e := &env{t: t, url: ts.URL, app: a, cfg: cfg, db: d}
 	e.stop = func() { ts.Close(); cancel(); d.Close() }
 	t.Cleanup(e.stop)
 	return e
