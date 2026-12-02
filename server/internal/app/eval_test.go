@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // chompoo is an organization with น้องชมพู turned on and answering through a
@@ -595,5 +596,100 @@ func TestEvalBrokenCases(t *testing.T) {
 	}
 	if st, note, _, _ := r.runState(run); st != "paused" || !strings.Contains(note, "5 ข้อติดกัน") {
 		t.Fatal("paused after five failures", st, note)
+	}
+}
+
+// Nightly runs: one per window, paused at the end of the window and carried on
+// the next night, never two at once.
+func TestEvalSchedule(t *testing.T) {
+	r := setupEvalRoom(t, false)
+	for i, q := range []string{"เขียนกลอนสั้นเรื่องฝน", "เขียนคำขวัญวันพยาบาล", "สรุปข้อดีของการออกกำลังกาย"} {
+		r.addCase("S-0"+string(rune('1'+i)), "03", r.member, "answer", "public", q, nil, nil)
+	}
+	put := map[string]any{"orgId": r.org, "scheduleEnabled": true, "windowStart": "01:00", "windowEnd": "05:00", "casesPerNight": 100, "tokenBudgetPerNight": 200000, "minScore": 90, "maxRetry": 3}
+	if st := r.admin.call("PUT", "/api/v1/assistant/eval/settings", put, nil); st != 200 {
+		t.Fatal("settings", st)
+	}
+	ict := time.FixedZone("ICT", 7*3600)
+	clock := time.Date(2026, 12, 3, 0, 59, 0, 0, ict)
+	srv := r.e.app.Server
+	srv.EvalClock = func() time.Time { return clock }
+	ctx := context.Background()
+	runs := func() (n int, status, note string) {
+		srv.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_runs WHERE org_id = ? AND origin = 'schedule'`, r.org).Scan(&n)
+		srv.DB.QueryRow(ctx, `SELECT status, status_note FROM eval_runs WHERE org_id = ? AND origin = 'schedule' ORDER BY created_at DESC LIMIT 1`, r.org).Scan(&status, &note)
+		return
+	}
+	if srv.EvalSteps(ctx, 1); func() int { n, _, _ := runs(); return n }() != 0 {
+		t.Fatal("a run before the window")
+	}
+	clock = time.Date(2026, 12, 3, 1, 1, 0, 0, ict)
+	if n := srv.EvalSteps(ctx, 1); n != 1 {
+		t.Fatal("first question of the night", n)
+	}
+	srv.EvalSteps(ctx, 0)
+	if n, st, _ := runs(); n != 1 || st != "running" {
+		t.Fatal("one nightly run", n, st)
+	}
+	clock = time.Date(2026, 12, 3, 5, 1, 0, 0, ict)
+	srv.EvalSteps(ctx, 100)
+	if n, st, note := runs(); n != 1 || st != "paused" || !strings.Contains(note, "นอกช่วงเวลา") {
+		t.Fatal("paused at the end of the window", n, st, note)
+	}
+	clock = time.Date(2026, 12, 4, 1, 5, 0, 0, ict)
+	if n := srv.EvalSteps(ctx, 100); n != 2 {
+		t.Fatal("carried on the next night", n)
+	}
+	if n, st, _ := runs(); n != 1 || st != "done" {
+		t.Fatal("same run finished", n, st)
+	}
+	clock = time.Date(2026, 12, 4, 2, 0, 0, 0, ict)
+	srv.EvalSteps(ctx, 100)
+	if n, _, _ := runs(); n != 1 {
+		t.Fatal("a second run in the same night", n)
+	}
+	clock = time.Date(2026, 12, 5, 1, 0, 0, 0, ict)
+	srv.EvalSteps(ctx, 100)
+	if n, st, _ := runs(); n != 2 || st != "done" {
+		t.Fatal("the next night's run", n, st)
+	}
+}
+
+// Questions never asked come first, then those that failed last time, then
+// those whose last result is oldest.
+func TestEvalPickOrder(t *testing.T) {
+	r := setupEvalRoom(t, false)
+	passed := r.addCase("P-1", "03", r.member, "answer", "public", "เขียนกลอนสั้นเรื่องฝน", nil, nil)
+	failed := r.addCase("P-2", "03", r.member, "answer", "public", "เขียนคำขวัญวันพยาบาล", nil, nil)
+	never := r.addCase("P-3", "03", r.member, "answer", "public", "สรุปข้อดีของการออกกำลังกาย", nil, nil)
+	ctx := context.Background()
+	db := r.e.app.Server.DB
+	db.Exec(ctx, `INSERT INTO eval_runs (id, org_id, status, created_at) VALUES ('old', ?, 'done', 1)`, r.org)
+	db.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, verdict, created_at) VALUES ('r1', 'old', ?, 'pass', 10), ('r2', 'old', ?, 'fail', 20)`, passed, failed)
+	r.start()
+	var ids string
+	db.QueryRow(ctx, `SELECT case_ids FROM eval_runs WHERE org_id = ? AND id <> 'old'`, r.org).Scan(&ids)
+	var got []string
+	json.Unmarshal([]byte(ids), &got)
+	if len(got) != 3 || got[0] != never || got[1] != failed || got[2] != passed {
+		t.Fatal("order", got, never, failed, passed)
+	}
+}
+
+// Results are kept 90 days.
+func TestEvalCleanup(t *testing.T) {
+	r := setupEvalRoom(t, false)
+	id := r.addCase("C-1", "03", r.member, "answer", "public", "เขียนกลอนสั้นเรื่องฝน", nil, nil)
+	ctx := context.Background()
+	db := r.e.app.Server.DB
+	old := time.Now().AddDate(0, 0, -91).UnixMilli()
+	db.Exec(ctx, `INSERT INTO eval_runs (id, org_id, status, created_at) VALUES ('old', ?, 'done', ?), ('new', ?, 'done', ?)`, r.org, old, r.org, time.Now().UnixMilli())
+	db.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, verdict, created_at) VALUES ('r1', 'old', ?, 'pass', ?), ('r2', 'new', ?, 'pass', ?)`, id, old, id, time.Now().UnixMilli())
+	r.e.app.Server.RunCleanupOnce(ctx)
+	var runs, results int
+	db.QueryRow(ctx, `SELECT COUNT(*) FROM eval_runs`).Scan(&runs)
+	db.QueryRow(ctx, `SELECT COUNT(*) FROM eval_results`).Scan(&results)
+	if runs != 1 || results != 1 {
+		t.Fatal("90-day cleanup", runs, results)
 	}
 }

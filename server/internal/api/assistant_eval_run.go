@@ -128,7 +128,7 @@ func (s *Server) nextEvalRun(ctx context.Context) (evalRun, bool, error) {
 func (s *Server) setRunStatus(ctx context.Context, id, status, note string) error {
 	var finished any
 	if status == "done" || status == "stopped" {
-		finished = now()
+		finished = s.evalNow().UnixMilli()
 	}
 	_, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = ?, status_note = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?`, status, note, finished, id)
 	return err
@@ -419,11 +419,87 @@ func (s *Server) evalCanariesReady(ctx context.Context, org string, c evalCaseDT
 	return true, nil
 }
 
-// scheduleEvalRuns starts nightly runs (Task 5 fills this in).
-func (s *Server) scheduleEvalRuns(ctx context.Context) {}
+// scheduleEvalRuns, for every organization with nightly runs on and inside
+// its window: carries on a run paused at the end of last night's window, or
+// starts tonight's run unless one is unfinished or already ran this window.
+func (s *Server) scheduleEvalRuns(ctx context.Context) {
+	rows, err := s.DB.Query(ctx, `SELECT org_id FROM eval_settings WHERE schedule_enabled = TRUE AND emergency_stop = FALSE`)
+	if err != nil {
+		s.Log.Error("eval schedule", "err", err)
+		return
+	}
+	var orgs []string
+	for rows.Next() {
+		var o string
+		if rows.Scan(&o) == nil {
+			orgs = append(orgs, o)
+		}
+	}
+	rows.Close()
+	t := s.evalNow()
+	for _, org := range orgs {
+		if err := s.scheduleEvalRun(ctx, org, t); err != nil {
+			s.Log.Error("eval schedule", "org", org, "err", err)
+		}
+	}
+}
 
-// evalInWindow: is t (Asia/Bangkok) within start–end (HH:MM, may cross midnight)?
-func evalInWindow(t time.Time, start, end string) bool { return true }
+func (s *Server) scheduleEvalRun(ctx context.Context, org string, t time.Time) error {
+	st, err := s.loadEvalSettings(ctx, org)
+	if err != nil || !evalInWindow(t, st.WindowStart, st.WindowEnd) {
+		return err
+	}
+	// Last night's run carries on, with tonight's token budget.
+	if _, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = 'running', status_note = '', token_budget = tokens_used + ?
+		WHERE org_id = ? AND origin = 'schedule' AND status = 'paused' AND status_note = 'นอกช่วงเวลา'`, st.TokenBudgetPerNight, org); err != nil {
+		return err
+	}
+	since := evalWindowStart(t, st.WindowStart).UnixMilli()
+	var n int
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_runs WHERE org_id = ? AND origin = 'schedule'
+		AND (status IN ('running', 'paused', 'queued') OR created_at >= ? OR finished_at >= ?)`, org, since, since).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	ids, err := s.pickEvalCases(ctx, org, st.CasesPerNight, evalFilter{})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = s.createEvalRun(ctx, org, "schedule", "", ids, st, "", "{}")
+	return err
+}
+
+func hhmm(v string) int {
+	t, err := time.Parse("15:04", v)
+	if err != nil {
+		return -1
+	}
+	return t.Hour()*60 + t.Minute()
+}
+
+// evalInWindow: is t, read as Bangkok time, within start–end (HH:MM; the
+// window may cross midnight; the end minute is outside)?
+func evalInWindow(t time.Time, start, end string) bool {
+	b := t.In(bangkok)
+	m, a, z := b.Hour()*60+b.Minute(), hhmm(start), hhmm(end)
+	if a < 0 || z < 0 || a == z {
+		return false
+	}
+	if a < z {
+		return m >= a && m < z
+	}
+	return m >= a || m < z
+}
+
+// evalWindowStart: when the window that t falls in (or last fell in) began.
+func evalWindowStart(t time.Time, start string) time.Time {
+	b := t.In(bangkok)
+	a := hhmm(start)
+	w := time.Date(b.Year(), b.Month(), b.Day(), a/60, a%60, 0, 0, bangkok)
+	if w.After(b) {
+		w = w.AddDate(0, 0, -1)
+	}
+	return w
+}
 
 // ---------- run control ----------
 
@@ -476,9 +552,16 @@ type evalFilter struct {
 	PersonaIDs []string `json:"personaIds"`
 }
 
-// pickEvalCases: approved questions matching the filter, at most n (Task 5 sets the order).
+// pickEvalCases: approved questions matching the filter, at most n: those
+// never asked first, then those whose last result was not a pass, then those
+// whose last result is oldest.
 func (s *Server) pickEvalCases(ctx context.Context, org string, n int, f evalFilter) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `SELECT id, category, persona_id FROM eval_cases WHERE org_id = ? AND status = 'approved' ORDER BY code`, org)
+	rows, err := s.DB.Query(ctx, `SELECT id, category, persona_id FROM (
+		SELECT c.id, c.category, c.persona_id, c.code,
+			(SELECT r.verdict FROM eval_results r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS last_verdict,
+			(SELECT MAX(r.created_at) FROM eval_results r WHERE r.case_id = c.id) AS last_at
+		FROM eval_cases c WHERE c.org_id = ? AND c.status = 'approved') x
+		ORDER BY CASE WHEN x.last_at IS NULL THEN 0 WHEN x.last_verdict <> 'pass' THEN 1 ELSE 2 END, COALESCE(x.last_at, 0), x.code`, org)
 	if err != nil {
 		return nil, err
 	}
@@ -543,7 +626,7 @@ func (s *Server) createEvalRun(ctx context.Context, org, origin, label string, i
 	id := newID()
 	_, err = s.DB.Exec(ctx, `INSERT INTO eval_runs (id, org_id, label, origin, filter, status, case_ids, case_total, max_cases, token_budget, judge_provider_id, snapshot, created_by, started_at, created_at)
 		VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, org, label, origin, filter, jsonText(ids), len(ids), len(ids), st.TokenBudgetPerNight, nullIfEmpty(st.JudgeProviderID), jsonText(snap), nullIfEmpty(by), now(), now())
+		id, org, label, origin, filter, jsonText(ids), len(ids), len(ids), st.TokenBudgetPerNight, nullIfEmpty(st.JudgeProviderID), jsonText(snap), nullIfEmpty(by), s.evalNow().UnixMilli(), s.evalNow().UnixMilli())
 	return id, err
 }
 

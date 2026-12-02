@@ -496,6 +496,10 @@ func (s *Server) cleanup(ctx context.Context) {
 	cut := time.Now().Add(-7 * 24 * time.Hour).UnixMilli()
 	_, _ = s.DB.Exec(ctx, `DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)`, now(), cut)
 	_, _ = s.DB.Exec(ctx, `DELETE FROM rt_events WHERE created_at < ?`, time.Now().Add(-10*time.Minute).UnixMilli())
+	// Evaluation room: results and finished runs are kept 90 days.
+	evalCut := time.Now().AddDate(0, 0, -90).UnixMilli()
+	_, _ = s.DB.Exec(ctx, `DELETE FROM eval_results WHERE created_at < ?`, evalCut)
+	_, _ = s.DB.Exec(ctx, `DELETE FROM eval_runs WHERE created_at < ? AND status IN ('done', 'stopped', 'failed')`, evalCut)
 	// Orphan uploads never attached to a message after 24h.
 	orphanCut := time.Now().Add(-24 * time.Hour).UnixMilli()
 	rows, err := s.DB.Query(ctx, `SELECT f.id FROM files f WHERE f.deleted_at IS NULL AND f.org_id IS NULL AND f.created_at < ?
