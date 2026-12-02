@@ -1,7 +1,9 @@
 ﻿# สำรองข้อมูล SCP Talk (Task Scheduler รันทุกคืน 02:30 หรือรันเองได้ทุกเมื่อ)
 #   ฐานข้อมูล: backups\db\scptalk-ปปปป-ดด-วว-ชชนน.db  (สำเนาที่สมบูรณ์ ทำได้ขณะระบบทำงาน, เก็บ 14 วัน)
 #   ไฟล์แนบ/ไฟล์องค์กร: backups\files  (สำเนาล่าสุดแบบตรงกัน)
-# ควรคัดลอกโฟลเดอร์ backups ไปเก็บอีกเครื่องหรือ NAS เป็นประจำ ถ้าเครื่องนี้เสีย ข้อมูลยังอยู่
+# สำเนานอกเครื่อง: ใส่ SCP_BACKUP_COPY_TO=<โฟลเดอร์> ใน config\scptalk.env (เช่น \nas\scptalk-backup หรือไดรฟ์ USB)
+#   แล้วทุกครั้งที่สำรอง จะคัดลอกฐานข้อมูลและไฟล์แนบไปที่นั่นด้วย ถ้าดิสก์เครื่องนี้เสีย ข้อมูลยังอยู่
+#   งานตามเวลารันเป็น SYSTEM: โฟลเดอร์แชร์ต้องให้สิทธิ์บัญชีเครื่องนี้ (ชื่อเครื่อง$) เขียนได้
 param([int]$KeepDays = 14)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -23,3 +25,22 @@ if (Test-Path (Join-Path $root 'data\files')) {
 }
 
 Get-ChildItem (Join-Path $root 'backups\db') -Filter 'scptalk-*.db' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } | Remove-Item -Force
+
+$copyLine = Get-Content (Join-Path $root 'config\scptalk.env') -ErrorAction SilentlyContinue | Where-Object { $_ -match '^SCP_BACKUP_COPY_TO=' } | Select-Object -First 1
+if ($copyLine) {
+    $copyTo = ($copyLine -replace '^SCP_BACKUP_COPY_TO=', '').Trim().Trim('"')
+    if ($copyTo) {
+        try {
+            if (-not (Test-Path $copyTo)) { throw "เข้าไม่ถึง $copyTo" }
+            $copyDb = Join-Path $copyTo 'db'
+            New-Item -ItemType Directory -Force $copyDb | Out-Null
+            Copy-Item $dest $copyDb -Force
+            Get-ChildItem $copyDb -Filter 'scptalk-*.db' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) } | Remove-Item -Force
+            if (Test-Path (Join-Path $root 'backups\files')) {
+                robocopy (Join-Path $root 'backups\files') (Join-Path $copyTo 'files') /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                if ($LASTEXITCODE -ge 8) { throw "คัดลอกไฟล์แนบไม่สำเร็จ (robocopy $LASTEXITCODE)" }
+            }
+            Note "สำเนานอกเครื่อง: $copyTo"
+        } catch { Note "ส่งสำเนานอกเครื่องไม่สำเร็จ: $_"; exit 2 }
+    }
+}

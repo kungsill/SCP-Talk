@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, HardDrive, Table2 } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Clock, Copy, HardDrive, Table2, Video } from 'lucide-react';
 import { errorMessage, request } from '../lib/api';
 import { formatTime } from '../lib/time';
 import { useOrg } from './Layout';
@@ -23,6 +23,53 @@ interface OrgStats {
   messagesToday: number;
   days: DayCount[];
   topGroups: { id: string; name: string; messages: number; members: number }[];
+  attendance?: AttendanceQuality;
+  meetings?: MeetingUse;
+}
+interface AttendanceQuality {
+  records: number;
+  self: number;
+  hrdFixes: number;
+  corrections: number;
+  facePassed: number;
+  faceReview: number;
+  scanFailures: number;
+  missedOut: number;
+}
+interface MeetingUse {
+  held: number;
+  people: number;
+  minutes: number;
+  transcribed: number;
+  summaries: number;
+}
+
+const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0);
+const hours = (min: number) => (min < 60 ? `${min} นาที` : `${(min / 60).toFixed(min < 600 ? 1 : 0)} ชั่วโมง`);
+
+/** The same figures as plain text, to paste into a report or a chat to management. */
+function reportText(orgName: string, st: OrgStats): string {
+  const a = st.attendance;
+  const m = st.meetings;
+  const from = st.days[0]?.day ?? '';
+  const to = st.days[st.days.length - 1]?.day ?? '';
+  const lines = [
+    `สรุปการใช้ SCP Talk · ${orgName}`,
+    `ช่วง ${dayLabel(from)} ถึง ${dayLabel(to)} (14 วัน)`,
+    '',
+    `ผู้ใช้: สมาชิก ${st.members} คน · เข้าใช้ใน 7 วัน ${st.active7d} คน (${pct(st.active7d, st.members)}%) · ยังไม่เคยเข้า ${st.neverSignedIn} คน`,
+    `ข้อความ: ${st.days.reduce((n, d) => n + d.messages, 0).toLocaleString()} ข้อความ`,
+  ];
+  if (a) {
+    lines.push(
+      `ลงเวลา: ${a.records.toLocaleString()} ครั้ง · พนักงานทำเองสำเร็จ ${a.self.toLocaleString()} ครั้ง (${pct(a.self, a.records)}%)`,
+      `  HRD เพิ่ม/แก้ให้ ${a.hrdFixes} ครั้ง · แก้ผ่านคำขอ ${a.corrections} ครั้ง · สแกนหน้าไม่ผ่าน ${a.scanFailures} ครั้ง · ไม่ได้สแกนออก (ยังไม่ได้แก้) ${a.missedOut} ครั้ง`,
+    );
+  }
+  if (m) {
+    lines.push(`ประชุมออนไลน์: ${m.held} ครั้ง · ผู้เข้าห้อง ${m.people} คน${m.minutes ? ` · รวม ${hours(m.minutes)}` : ''} · มีข้อความจากการประชุม ${m.transcribed} ครั้ง · มีสรุป ${m.summaries} ครั้ง`);
+  }
+  return lines.join('\n');
 }
 interface Health {
   uptimeSeconds: number;
@@ -127,6 +174,8 @@ export function StatsPage() {
         )}
       </section>
 
+      {stats.attendance && stats.meetings && <Results orgName={org?.name ?? ''} stats={stats} a={stats.attendance} m={stats.meetings} />}
+
       <div className="stats-two">
         <section className="card stats-card">
           <h2>กลุ่มที่คุยกันมากที่สุด (7 วัน)</h2>
@@ -190,6 +239,86 @@ export function StatsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+/** How well clocking works and how much online meetings are used, over the same 14 days. */
+function Results({ orgName, stats, a, m }: { orgName: string; stats: OrgStats; a: AttendanceQuality; m: MeetingUse }) {
+  const [copied, setCopied] = useState(false);
+  const selfPct = pct(a.self, a.records);
+  return (
+    <section className="card stats-card stats-results" aria-label="ผลการใช้งาน 14 วัน">
+      <div className="stats-card-head">
+        <h2>ผลการใช้งาน 14 วัน (สำหรับรายงานผู้บริหาร)</h2>
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(reportText(orgName, stats))
+              .then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2500);
+              })
+              .catch(() => undefined)
+          }
+        >
+          <Copy size={15} aria-hidden /> {copied ? 'คัดลอกแล้ว' : 'คัดลอกเป็นข้อความ'}
+        </button>
+      </div>
+      <div className="stats-two">
+        <div className="stats-result">
+          <h3>
+            <Clock size={16} aria-hidden /> ลงเวลา
+          </h3>
+          <p className="stats-big">
+            <strong>{selfPct}%</strong> <span className="muted small">พนักงานลงเวลาเองสำเร็จ ({a.self.toLocaleString()} จาก {a.records.toLocaleString()} ครั้ง)</span>
+          </p>
+          <ul className="stats-list">
+            <li>
+              <span>HRD เพิ่มหรือแก้เวลาให้</span> <strong>{a.hrdFixes}</strong>
+            </li>
+            <li>
+              <span>แก้ผ่านคำขอแก้เวลา</span> <strong>{a.corrections}</strong>
+            </li>
+            <li>
+              <span>สแกนใบหน้าไม่ผ่าน</span> <strong>{a.scanFailures}</strong>
+            </li>
+            <li className={a.missedOut ? 'warn' : ''}>
+              <span>ไม่ได้สแกนออก (ยังไม่ได้แก้)</span> <strong>{a.missedOut}</strong>
+            </li>
+            {a.faceReview > 0 && (
+              <li>
+                <span>รูปสแกนรอ HRD ตรวจ</span> <strong>{a.faceReview}</strong>
+              </li>
+            )}
+          </ul>
+        </div>
+        <div className="stats-result">
+          <h3>
+            <Video size={16} aria-hidden /> ประชุมออนไลน์
+          </h3>
+          <p className="stats-big">
+            <strong>{m.held}</strong> <span className="muted small">ครั้งที่จัดประชุม</span>
+          </p>
+          <ul className="stats-list">
+            <li>
+              <span>คนที่เข้าห้องประชุม</span> <strong>{m.people}</strong>
+            </li>
+            <li>
+              <span>เวลาในห้องรวมทุกคน</span> <strong>{m.minutes ? hours(m.minutes) : '—'}</strong>
+            </li>
+            <li>
+              <span>มีข้อความจากการประชุม</span> <strong>{m.transcribed}</strong>
+            </li>
+            <li>
+              <span>มีสรุปการประชุม</span> <strong>{m.summaries}</strong>
+            </li>
+          </ul>
+          {m.held > 0 && m.people === 0 && <p className="muted small">ยังไม่มีข้อมูลการเข้าห้อง (เซิร์ฟเวอร์ประชุมต้องส่งเหตุการณ์ webhook มาที่ SCP Talk)</p>}
+        </div>
+      </div>
+    </section>
   );
 }
 

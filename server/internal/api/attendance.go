@@ -1169,8 +1169,9 @@ func (s *Server) onApprovalApproved(ctx context.Context, id string) {
 	if kind == "in" { // the corrected entry replaces any earlier clock-in that day
 		_, _ = s.DB.Exec(ctx, `DELETE FROM attendance_records WHERE org_id = ? AND user_id = ? AND work_date = ? AND kind = 'in'`, orgID, uid, f["date"])
 	}
-	if _, err := s.DB.Exec(ctx, `INSERT INTO attendance_records (id, org_id, user_id, work_date, kind, at, source, approval_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, 'correction', ?, ?, ?)`,
-		newID(), orgID, uid, f["date"], kind, at.UnixMilli(), id, clip(f["reason"], 200), now()); err != nil {
+	// Sent to BACKoffice like a time HRD adds, so both systems agree.
+	if _, err := s.DB.Exec(ctx, `INSERT INTO attendance_records (id, org_id, user_id, work_date, kind, at, source, approval_id, note, backoffice_status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'correction', ?, ?, ?, ?)`,
+		newID(), orgID, uid, f["date"], kind, at.UnixMilli(), id, clip(f["reason"], 200), s.backofficeStatusFor(""), now()); err != nil {
 		s.Log.Error("apply attendance correction", "err", err)
 	}
 }

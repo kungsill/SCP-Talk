@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lateText, monthStats, outOpensAt, shownDays } from './attview';
+import { followUps, lateText, monthStats, outOpensAt, shownDays } from './attview';
 import type { AttendanceSettings, DayStatus } from './api';
 
 const d = (date: string, status: DayStatus['status'], extra: Partial<DayStatus> = {}): DayStatus => ({ date, in: null, out: null, status, lateMinutes: 0, corrected: false, ...extra });
@@ -48,5 +48,26 @@ describe('outOpensAt', () => {
     expect(outOpensAt(st, bkk('2026-11-28T10:00:00'))).toBeNull(); // Saturday
     expect(outOpensAt({ ...st, holidays: [{ date: '2026-11-27', name: 'หยุด' }] }, bkk('2026-11-27T10:00:00'))).toBeNull();
     expect(outOpensAt({ ...st, earlyOutLock: false }, bkk('2026-11-27T10:00:00'))).toBeNull();
+  });
+});
+
+describe('followUps', () => {
+  const rec = (userId: string, kind: 'in' | 'out', at: number, faceStatus: '' | 'rejected' = '') => ({ userId, displayName: userId, department: '', kind, at, faceStatus });
+  const fail = (userId: string, kind: 'in' | 'out', at: number) => ({ userId, displayName: userId, department: '', kind, at });
+
+  it('lists a clock-in with no clock-out only once the day is over', () => {
+    const records = [rec('ก', 'in', 1), rec('ข', 'in', 2), rec('ข', 'out', 3)];
+    expect(followUps(records, [], false)).toEqual([]);
+    expect(followUps(records, [], true)).toEqual([{ userId: 'ก', displayName: 'ก', department: '', issue: 'no_out', at: 1 }]);
+  });
+
+  it('lists failed scans that were never made good, once per person and kind', () => {
+    const r = followUps([rec('ข', 'in', 5)], [fail('ก', 'in', 1), fail('ก', 'in', 4), fail('ข', 'in', 2)], false);
+    expect(r).toEqual([{ userId: 'ก', displayName: 'ก', department: '', issue: 'failed_in', at: 4 }]);
+  });
+
+  it('a failed clock-out stands in for the missing clock-out; rejected records do not count', () => {
+    const r = followUps([rec('ก', 'in', 1), rec('ก', 'out', 9, 'rejected')], [fail('ก', 'out', 8)], true);
+    expect(r.map((x) => x.issue)).toEqual(['failed_out']);
   });
 });

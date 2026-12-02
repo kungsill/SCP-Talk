@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -177,4 +178,38 @@ func TestApprovalsSwitchedOff(t *testing.T) {
 		t.Fatal("correction while approvals are off", st)
 	}
 	clockAt(t, bob, org, "in", nil, 200) // clocking itself still works
+}
+
+// A time fixed through an approved correction request goes to BACKoffice like
+// one HRD adds; otherwise the two systems would disagree.
+func TestBackofficeCorrection(t *testing.T) {
+	fail := false
+	bo, received := fakeBackoffice(t, &fail)
+	defer bo.Close()
+	e := newEnv(t, func(c *config.Config) {
+		c.BackofficeURL, c.BackofficeToken, c.BackofficeDeviceSN = bo.URL, "bo-token", "SCPTALK01"
+	})
+	bob := e.register("Bob", "web")
+	admin, org := setupOrg(e, bob)
+	base := "/api/v1/orgs/" + org
+	if _, err := e.app.Server.DB.Exec(context.Background(), `UPDATE org_members SET joined_at = ? WHERE org_id = ?`, time.Now().AddDate(0, 0, -10).UnixMilli(), org); err != nil {
+		t.Fatal(err)
+	}
+	if st := admin.call("PATCH", base+"/members/"+bob.user["id"].(string), map[string]any{"backofficeId": "90417"}, nil); st != 204 {
+		t.Fatal("set backoffice id", st)
+	}
+	yesterday := time.Now().In(bkk).AddDate(0, 0, -1).Format("2006-01-02")
+	var corr map[string]any
+	if st := bob.call("POST", base+"/attendance/corrections", map[string]any{"date": yesterday, "kind": "out", "time": "16:35", "reason": "ลืมสแกนออก"}, &corr); st != 201 {
+		t.Fatal(st, corr)
+	}
+	decide(t, admin, corr["id"].(string), "approve", "", 200)
+	for i := 0; i < 100 && len(received()) == 0; i++ {
+		e.app.Server.ExpireOnce(t.Context())
+		time.Sleep(50 * time.Millisecond)
+	}
+	got := received()
+	if len(got) != 1 || len(got[0].rows) != 1 || got[0].rows[0]["user_id"] != 90417.0 || got[0].rows[0]["time_attendance"] != yesterday+" 16:35:00" {
+		t.Fatal("correction sent to BACKoffice", got)
+	}
 }

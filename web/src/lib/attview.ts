@@ -1,5 +1,5 @@
 // Display helpers for the attendance (ลงเวลา) page.
-import type { AttendanceSettings, DayStatus } from './api';
+import type { AttendanceLogEntry, AttendanceSettings, DayStatus, ScanFailure } from './api';
 import { formatTime } from './time';
 
 /** "สแกนออกไม่ผ่าน 19:28 น." for a day whose clock-out (or in) scan did not pass, else null. */
@@ -74,3 +74,50 @@ export function outOpensAt(st: AttendanceSettings, ms: number): { at: string; mi
   if (!st.workdays.includes(wd) || (st.holidays ?? []).some((h) => h.date === date)) return null;
   return { at: st.workEnd, minutesLeft: end - nowMin };
 }
+
+export interface FollowUp {
+  userId: string;
+  displayName: string;
+  department: string;
+  issue: 'no_out' | 'failed_in' | 'failed_out';
+  /** When the problem showed: the failed scan, or the clock-in that has no clock-out. */
+  at: number;
+}
+
+type LogLike = Pick<AttendanceLogEntry, 'userId' | 'displayName' | 'department' | 'kind' | 'at' | 'faceStatus'>;
+type FailLike = Pick<ScanFailure, 'userId' | 'displayName' | 'department' | 'kind' | 'at'>;
+
+/**
+ * People HRD has to follow up for one day: a face scan that failed and was never
+ * made good, or (once the day is over) a clock-in with no clock-out.
+ * Clock-out is only allowed on the day of the clock-in, so a missing one is a real miss.
+ */
+export function followUps(records: LogLike[], failures: FailLike[], dayOver: boolean): FollowUp[] {
+  const has = new Set<string>();
+  const inAt = new Map<string, LogLike>();
+  for (const r of records) {
+    if (r.faceStatus === 'rejected') continue;
+    has.add(r.userId + ':' + r.kind);
+    if (r.kind === 'in' && !inAt.has(r.userId)) inAt.set(r.userId, r);
+  }
+  const out = new Map<string, FollowUp>();
+  for (const f of failures) {
+    if (has.has(f.userId + ':' + f.kind)) continue;
+    const key = f.userId + ':' + f.kind;
+    const prev = out.get(key);
+    if (!prev || f.at > prev.at) out.set(key, { userId: f.userId, displayName: f.displayName, department: f.department, issue: f.kind === 'in' ? 'failed_in' : 'failed_out', at: f.at });
+  }
+  if (dayOver) {
+    for (const [uid, r] of inAt) {
+      if (has.has(uid + ':out') || out.has(uid + ':out')) continue;
+      out.set(uid + ':out', { userId: uid, displayName: r.displayName, department: r.department, issue: 'no_out', at: r.at });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'th') || a.at - b.at);
+}
+
+export const followUpLabel: Record<FollowUp['issue'], string> = {
+  no_out: 'ไม่ได้สแกนออก',
+  failed_in: 'สแกนเข้าไม่ผ่าน ยังไม่มีเวลาเข้า',
+  failed_out: 'สแกนออกไม่ผ่าน ยังไม่มีเวลาออก',
+};

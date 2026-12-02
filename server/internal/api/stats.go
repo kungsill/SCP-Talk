@@ -34,6 +34,28 @@ type orgStatsDTO struct {
 	MessagesToday int          `json:"messagesToday"`
 	Days          []dayCount   `json:"days"`
 	TopGroups     []groupCount `json:"topGroups"`
+	// Over the same 14 days: how well clocking works, and online meetings.
+	Attendance attendanceQuality `json:"attendance"`
+	Meetings   meetingUse        `json:"meetings"`
+}
+
+type attendanceQuality struct {
+	Records      int `json:"records"`      // clock-ins and clock-outs kept
+	Self         int `json:"self"`         // made by the staff themselves (not added by HRD or a correction)
+	HrdFixes     int `json:"hrdFixes"`     // added or changed by HRD
+	Corrections  int `json:"corrections"`  // from approved correction requests
+	FacePassed   int `json:"facePassed"`   // face scan passed (or confirmed by HRD)
+	FaceReview   int `json:"faceReview"`   // face scan waiting for HRD
+	ScanFailures int `json:"scanFailures"` // face scans that clocked nothing
+	MissedOut    int `json:"missedOut"`    // past days with a clock-in and no clock-out (still missing now)
+}
+
+type meetingUse struct {
+	Held        int `json:"held"`        // meetings that have started (not cancelled)
+	People      int `json:"people"`      // different people who entered a room
+	Minutes     int `json:"minutes"`     // time spent in rooms, all people together
+	Transcribed int `json:"transcribed"` // meetings with captions saved
+	Summaries   int `json:"summaries"`   // meetings with a summary
 }
 
 const statDays = 14
@@ -138,6 +160,13 @@ func (s *Server) orgStats(w http.ResponseWriter, r *http.Request) error {
 	last := out.Days[len(out.Days)-1]
 	out.MessagesToday, out.ClockedToday = last.Messages, last.ClockIns
 
+	if err := s.attendanceQualityOf(r, orgID, from.Format("2006-01-02"), today.Format("2006-01-02"), &out.Attendance); err != nil {
+		return err
+	}
+	if err := s.meetingUseOf(r, orgID, from.UnixMilli(), &out.Meetings); err != nil {
+		return err
+	}
+
 	on, _ := s.dutyOf(ctx, members)
 	for _, d := range on {
 		if d {
@@ -163,5 +192,50 @@ func (s *Server) orgStats(w http.ResponseWriter, r *http.Request) error {
 		out.TopGroups = append(out.TopGroups, g)
 	}
 	writeJSON(w, 200, out)
+	return nil
+}
+
+func (s *Server) attendanceQualityOf(r *http.Request, orgID, from, today string, q *attendanceQuality) error {
+	ctx := r.Context()
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN source NOT IN ('hrd', 'correction') THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN source = 'hrd' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN source = 'correction' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN face_status IN ('pass', 'approved') THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN face_status = 'review' THEN 1 ELSE 0 END), 0)
+		FROM attendance_records WHERE org_id = ? AND work_date >= ? AND face_status <> 'rejected'`, orgID, from).
+		Scan(&q.Records, &q.Self, &q.HrdFixes, &q.Corrections, &q.FacePassed, &q.FaceReview); err != nil {
+		return err
+	}
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM attendance_scan_failures WHERE org_id = ? AND work_date >= ?`, orgID, from).Scan(&q.ScanFailures); err != nil {
+		return err
+	}
+	// Clock-out is only allowed on the day of the clock-in, so a past day without one is a miss.
+	return s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT user_id, work_date FROM attendance_records
+		WHERE org_id = ? AND work_date >= ? AND work_date < ? AND face_status <> 'rejected'
+		GROUP BY user_id, work_date
+		HAVING SUM(CASE WHEN kind = 'in' THEN 1 ELSE 0 END) > 0 AND SUM(CASE WHEN kind = 'out' THEN 1 ELSE 0 END) = 0) missed`,
+		orgID, from, today).Scan(&q.MissedOut)
+}
+
+func (s *Server) meetingUseOf(r *http.Request, orgID string, from int64, m *meetingUse) error {
+	ctx := r.Context()
+	nowMs := time.Now().UnixMilli()
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM meeting_transcripts t WHERE t.meeting_id = m.id) THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM meeting_summaries x WHERE x.meeting_id = m.id) THEN 1 ELSE 0 END), 0)
+		FROM meetings m WHERE m.org_id = ? AND m.status <> 'cancelled' AND m.start_at >= ? AND m.start_at <= ?`, orgID, from, nowMs).
+		Scan(&m.Held, &m.Transcribed, &m.Summaries); err != nil {
+		return err
+	}
+	var ms int64
+	// Someone still shown in a room counts until now, but no later than the meeting's end.
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT a.user_id),
+		COALESCE(SUM(COALESCE(a.left_at, CASE WHEN m.end_at < ? THEN m.end_at ELSE ? END) - a.joined_at), 0)
+		FROM meeting_attendance a JOIN meetings m ON m.id = a.meeting_id
+		WHERE m.org_id = ? AND a.joined_at >= ?`, nowMs, nowMs, orgID, from).Scan(&m.People, &ms); err != nil {
+		return err
+	}
+	m.Minutes = int(ms / 60000)
 	return nil
 }

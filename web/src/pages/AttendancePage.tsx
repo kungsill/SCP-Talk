@@ -18,7 +18,7 @@ import {
   Umbrella,
   UserX,
 } from 'lucide-react';
-import { dayTone, lateText, monthStats, outOpensAt, scanFailNote, shownDays } from '../lib/attview';
+import { dayTone, followUpLabel, followUps, lateText, monthStats, outOpensAt, scanFailNote, shownDays } from '../lib/attview';
 import { Avatar } from './Avatar';
 import { ClockCamera } from './ClockCamera';
 import { FaceScan } from './FaceScan';
@@ -1101,11 +1101,21 @@ function PhotoThumb({ orgId, entry, onOpen }: { orgId: string; entry: Attendance
 }
 
 /** HRD's view of one day: every clock-in/out with its picture and flags. */
+type LogFilter = 'all' | 'review' | 'failed' | 'follow';
+
 function DailyLog({ orgId }: { orgId: string }) {
-  const [date, setDate] = useState(todayDate());
+  // ?date=YYYY-MM-DD&filter=follow opens a given day's follow-up list (linked from the admin overview).
+  const [params] = useSearchParams();
+  const [date, setDate] = useState(() => {
+    const d = params.get('date') ?? '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= todayDate() ? d : todayDate();
+  });
   const [records, setRecords] = useState<AttendanceLogEntry[] | null>(null);
   const [failures, setFailures] = useState<ScanFailure[]>([]);
-  const [filter, setFilter] = useState<'all' | 'review' | 'failed'>('all');
+  const [filter, setFilter] = useState<LogFilter>(() => {
+    const f = params.get('filter');
+    return f === 'review' || f === 'failed' || f === 'follow' ? f : 'all';
+  });
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<{ url: string; entry: AttendanceLogEntry } | null>(null);
   const [reviewing, setReviewing] = useState<AttendanceLogEntry | null>(null);
@@ -1142,6 +1152,8 @@ function DailyLog({ orgId }: { orgId: string }) {
   );
   const nReview = (records ?? []).filter(toReview).length;
   const failedShown = failures.filter((f) => !q.trim() || (f.displayName + ' ' + f.department).toLowerCase().includes(q.trim().toLowerCase()));
+  const follow = records ? followUps(records, failures, date < todayDate()) : [];
+  const followShown = follow.filter((f) => !q.trim() || (f.displayName + ' ' + f.department).toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
     <>
@@ -1161,10 +1173,61 @@ function DailyLog({ orgId }: { orgId: string }) {
           <button role="tab" aria-selected={filter === 'failed'} className={filter === 'failed' ? 'active' : ''} onClick={() => setFilter('failed')}>
             สแกนไม่ผ่าน {failures.length || ''}
           </button>
+          <button role="tab" aria-selected={filter === 'follow'} className={(filter === 'follow' ? 'active' : '') + (follow.length ? ' doing' : '')} onClick={() => setFilter('follow')}>
+            ต้องตาม {follow.length || ''}
+          </button>
         </div>
       </div>
       {error && <p className="error">{error}</p>}
-      {filter === 'failed' ? (
+      {filter === 'follow' ? (
+        !records ? (
+          <p className="muted">กำลังโหลด…</p>
+        ) : followShown.length === 0 ? (
+          <div className="empty-state card">
+            <CalendarX size={34} aria-hidden />
+            <p>{date < todayDate() ? 'วันนี้ไม่มีใครต้องตามแก้เวลา' : 'ตอนนี้ยังไม่มีใครต้องตาม (คนที่ไม่ได้สแกนออกจะขึ้นเมื่อพ้นวัน)'}</p>
+          </div>
+        ) : (
+          <div className="table-wrap card">
+            <p className="muted small scan-fail-intro">
+              คนที่เวลาของวันนี้ยังไม่ครบ: สแกนไม่ผ่านแล้วยังไม่มีเวลา หรือเข้างานแล้วไม่ได้สแกนออก กดชื่อเพื่อดูประวัติและเพิ่มเวลาให้ (ถามเวลาจริงจากพนักงานก่อน)
+            </p>
+            <table className="att-table att-log att-follow">
+              <thead>
+                <tr>
+                  <th>เวลา</th>
+                  <th>ชื่อ</th>
+                  <th>ต้องตาม</th>
+                </tr>
+              </thead>
+              <tbody>
+                {followShown.map((f) => (
+                  <tr key={f.userId + f.issue}>
+                    <td className="att-time">{formatTime(f.at)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="att-person link-like"
+                        onClick={() => setHrdView({ userId: f.userId, tab: 'attendance' })}
+                        title={`กดเพื่อดูประวัติและเพิ่มเวลาให้ ${f.displayName}`}
+                      >
+                        <Avatar name={f.displayName} userId={f.userId} size="sm" />
+                        <span>
+                          <strong>{f.displayName}</strong>
+                          {f.department && <span className="muted small"> · {f.department}</span>}
+                        </span>
+                      </button>
+                    </td>
+                    <td>
+                      <span className={'sbadge ' + (f.issue === 'no_out' ? 'wait' : 'off')}>{followUpLabel[f.issue]}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : filter === 'failed' ? (
         failedShown.length === 0 ? (
           <div className="empty-state card">
             <CalendarX size={34} aria-hidden />

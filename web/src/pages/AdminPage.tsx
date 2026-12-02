@@ -23,11 +23,12 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api, attendance, errorMessage, request, type AdminSummary, type AdminUser, type AuditEntry } from '../lib/api';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { isAdmin } from '../lib/workbench';
+import { followUps } from '../lib/attview';
 import { AssistantAdminPage } from './AssistantAdminPage';
 import { AttendancePage } from './AttendancePage';
 import { BotsPage } from './BotsPage';
@@ -401,6 +402,8 @@ interface QuickExecStats {
   pendingFaces: number;
   reviewClocks: number;
   boSent: number;
+  /** People to follow up from yesterday (no clock-out, failed scan never made good). */
+  followYesterday: number;
 }
 
 /** ศูนย์ผู้ดูแลระบบ (Admin & HRD Control Center): รวมการจัดการและการตั้งค่าทุกอย่างไว้ในหน้าเดียว */
@@ -420,12 +423,14 @@ export function AdminPage({ defaultSection }: { defaultSection?: AdminSection })
     if (!admin || !org) return;
     let live = true;
     const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+    const yesterdayStr = new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
     Promise.all([
       request<{ members: number; onlineNow: number; activeToday: number; onDutyNow: number; clockedInToday: number }>('GET', `/api/v1/orgs/${encodeURIComponent(org.id)}/stats`).catch(() => null),
       attendance.faceEnrollments(org.id).catch(() => []),
       attendance.log(org.id, todayStr).catch(() => ({ records: [] })),
       attendance.backoffice(org.id).catch(() => null),
-    ]).then(([st, enrolls, logRes, bo]) => {
+      attendance.log(org.id, yesterdayStr).catch(() => null),
+    ]).then(([st, enrolls, logRes, bo, yLog]) => {
       if (!live) return;
       setExec({
         members: st?.members ?? org.memberCount,
@@ -436,6 +441,7 @@ export function AdminPage({ defaultSection }: { defaultSection?: AdminSection })
         pendingFaces: enrolls.filter((e) => e.status === 'pending').length,
         reviewClocks: logRes.records.filter((r) => r.faceStatus === 'review').length,
         boSent: bo?.counts.sent ?? 0,
+        followYesterday: yLog ? followUps(yLog.records, yLog.failures ?? [], true).length : 0,
       });
     });
     return () => {
@@ -513,6 +519,13 @@ export function AdminPage({ defaultSection }: { defaultSection?: AdminSection })
               <strong>{exec.pendingFaces + exec.reviewClocks}</strong>
               <span>ใบหน้ารอ HRD อนุมัติ ({exec.pendingFaces}) · รอตรวจรูป ({exec.reviewClocks})</span>
             </button>
+            <Link
+              className={'admin-exec-kpi' + (exec.followYesterday > 0 ? ' warn' : ' ok')}
+              to={`/attendance?tab=log&filter=follow&date=${new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' })}`}
+            >
+              <strong>{exec.followYesterday}</strong>
+              <span>{exec.followYesterday > 0 ? 'คนที่เวลาเมื่อวานไม่ครบ ต้องตามแก้' : 'เวลาเมื่อวานครบทุกคน'}</span>
+            </Link>
             <button type="button" className="admin-exec-kpi ok" onClick={() => pickSection('attendance')}>
               <strong>{exec.boSent}</strong>
               <span>ส่งเวลาเข้า BACKoffice สำเร็จ (31 วัน)</span>

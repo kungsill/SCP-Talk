@@ -291,7 +291,8 @@ test('sign up on the website, create an organization, colleague joins by invite 
   await page.getByRole('link', { name: 'การประชุม', exact: true }).click();
 
   await expect(page.getByText('องค์กรยังมีคุณคนเดียว')).toBeVisible();
-  await page.getByRole('link', { name: 'องค์กร', exact: true }).click();
+  // The organization's owner reaches members and the invite code through the admin centre.
+  await page.getByRole('link', { name: 'ผู้ดูแลระบบ (Admin)' }).click();
   const invite = (await page.getByLabel('รหัสเชิญ').textContent())!.trim();
   expect(invite).toMatch(/^[A-Z0-9]{6,}$/);
   await page.getByRole('tab', { name: 'สมาชิก' }).click();
