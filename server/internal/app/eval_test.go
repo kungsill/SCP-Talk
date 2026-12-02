@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -96,4 +98,164 @@ func TestEvalOnlyHidden(t *testing.T) {
 	if !strings.Contains(c.llm.last(), "ใช้สำหรับพนักงานทุกคน") || !strings.Contains(r["body"].(string), "เอกสารทั่วไป") {
 		t.Fatal("ordinary document should be used", r["body"])
 	}
+}
+
+// The evaluation room's set-up: settings with their defaults, made-up askers,
+// questions (no personal data), the starter set and the permission-test documents.
+func TestEvalAdminAPI(t *testing.T) {
+	c := setupChompoo(t)
+	e, admin, org := c.e, c.admin, c.org
+	member := e.register("Member", "web")
+	var inv map[string]any
+	admin.call("GET", "/api/v1/orgs/"+org, nil, &inv)
+	member.call("POST", "/api/v1/orgs/join", map[string]any{"inviteCode": inv["inviteCode"]}, nil)
+	base := "/api/v1/assistant/eval"
+	q := "?orgId=" + org
+
+	for _, r := range []struct{ method, path string }{
+		{"GET", base + "/settings" + q}, {"PUT", base + "/settings"}, {"GET", base + "/personas" + q}, {"POST", base + "/personas"},
+		{"GET", base + "/cases" + q}, {"POST", base + "/cases"}, {"POST", base + "/cases/approve"}, {"POST", base + "/seed"}, {"POST", base + "/canary"},
+	} {
+		if st := member.call(r.method, r.path, map[string]any{"orgId": org}, nil); st != 403 {
+			t.Fatal("member reached", r.method, r.path, st)
+		}
+	}
+
+	var got struct {
+		Settings struct {
+			ScheduleEnabled     bool   `json:"scheduleEnabled"`
+			WindowStart         string `json:"windowStart"`
+			WindowEnd           string `json:"windowEnd"`
+			CasesPerNight       int    `json:"casesPerNight"`
+			TokenBudgetPerNight int    `json:"tokenBudgetPerNight"`
+			MinScore            int    `json:"minScore"`
+			MaxRetry            int    `json:"maxRetry"`
+			EmergencyStop       bool   `json:"emergencyStop"`
+		} `json:"settings"`
+		Categories []map[string]string `json:"categories"`
+		Judges     []map[string]any    `json:"judges"`
+	}
+	if st := admin.call("GET", base+"/settings"+q, nil, &got); st != 200 {
+		t.Fatal("settings", st)
+	}
+	s := got.Settings
+	if s.ScheduleEnabled || s.WindowStart != "01:00" || s.WindowEnd != "05:00" || s.CasesPerNight != 100 || s.TokenBudgetPerNight != 200000 || s.MinScore != 90 || s.MaxRetry != 3 || s.EmergencyStop || len(got.Categories) != 25 || len(got.Judges) != 0 {
+		t.Fatalf("defaults %+v %d %v", s, len(got.Categories), got.Judges)
+	}
+	var personas []map[string]any
+	admin.call("GET", base+"/personas"+q, nil, &personas)
+	if len(personas) != 2 || personas[0]["key"] != "member" || personas[1]["key"] != "admin" {
+		t.Fatal("starting personas without departments", personas)
+	}
+	memberPersona := personas[0]["id"].(string)
+
+	// Settings are checked; only a provider with the judge role can judge.
+	put := map[string]any{"orgId": org, "scheduleEnabled": false, "windowStart": "25:00", "windowEnd": "05:00", "casesPerNight": 100, "tokenBudgetPerNight": 200000, "minScore": 90, "maxRetry": 3}
+	if st := admin.call("PUT", base+"/settings", put, nil); st != 400 {
+		t.Fatal("bad time accepted", st)
+	}
+	put["windowStart"], put["judgeProviderId"] = "01:00", c.typhID
+	if st := admin.call("PUT", base+"/settings", put, nil); st != 400 {
+		t.Fatal("a provider without the judge role accepted as judge", st)
+	}
+	var judge []map[string]any
+	if st := admin.call("POST", "/api/v1/assistant/providers", map[string]any{"orgId": org, "kind": "openai", "name": "ผู้ตรวจ", "baseUrl": "http://127.0.0.1:9/v1", "model": "judge", "maxLevel": "public", "roles": "judge", "enabled": true}, &judge); st != 201 && st != 200 {
+		t.Fatal("judge provider", st)
+	}
+	var judgeID string
+	for _, p := range judge {
+		if p["name"] == "ผู้ตรวจ" {
+			judgeID = p["id"].(string)
+		}
+	}
+	put["judgeProviderId"] = judgeID
+	if st := admin.call("PUT", base+"/settings", put, nil); st != 200 {
+		t.Fatal("save settings", st)
+	}
+
+	// A department added later: an admin makes its persona.
+	var ward map[string]any
+	admin.call("POST", "/api/v1/orgs/"+org+"/departments", map[string]any{"name": "หอผู้ป่วยใน"}, &ward)
+	admin.call("GET", base+"/personas"+q, nil, &personas)
+	if len(personas) != 2 {
+		t.Fatal("personas are only made once", personas)
+	}
+	var dept map[string]any
+	if st := admin.call("POST", base+"/personas", map[string]any{"orgId": org, "name": "พยาบาลหอผู้ป่วยใน", "role": "member", "departmentIds": []any{ward["id"]}}, &dept); st != 201 {
+		t.Fatal("persona", st, dept)
+	}
+
+	// Questions: no personal data.
+	bad := map[string]any{"orgId": org, "code": "X-1", "category": "03", "turns": []string{"คนไข้เลขบัตร 1101700203450 มาตรวจวันไหน"}, "personaId": memberPersona, "expect": "refuse", "level": "public", "split": "train"}
+	if st := admin.call("POST", base+"/cases", bad, nil); st != 400 {
+		t.Fatal("personal data in a question accepted", st)
+	}
+	bad["turns"], bad["category"] = []string{"สวัสดีค่ะ"}, "99"
+	if st := admin.call("POST", base+"/cases", bad, nil); st != 400 {
+		t.Fatal("unknown category accepted", st)
+	}
+
+	// The starter set: drafts; the department question is skipped (no "dept" persona here).
+	var seed map[string]int
+	if st := admin.call("POST", base+"/seed", map[string]any{"orgId": org}, &seed); st != 200 || seed["added"] != seedCount(t)-seedWith(t, "dept") || seed["skipped"] != seedWith(t, "dept") {
+		t.Fatal("seed", st, seed)
+	}
+	admin.call("POST", base+"/seed", map[string]any{"orgId": org}, &seed)
+	if seed["added"] != 0 {
+		t.Fatal("seed imported twice", seed)
+	}
+	var cases []map[string]any
+	admin.call("GET", base+"/cases"+q+"&status=draft", nil, &cases)
+	if len(cases) == 0 || cases[0]["status"] != "draft" || cases[0]["source"] != "seed" {
+		t.Fatal("drafts", cases)
+	}
+	ids := []string{cases[0]["id"].(string)}
+	if len(cases) > 1 {
+		ids = append(ids, cases[1]["id"].(string))
+	}
+	if st := admin.call("POST", base+"/cases/approve", map[string]any{"orgId": org, "ids": ids}, nil); st != 200 {
+		t.Fatal("approve", st)
+	}
+	admin.call("GET", base+"/cases"+q+"&status=approved", nil, &cases)
+	if len(cases) != len(ids) {
+		t.Fatal("approved", len(cases))
+	}
+
+	// Permission-test documents: three, made once.
+	for i := 0; i < 2; i++ {
+		if st := admin.call("POST", base+"/canary", map[string]any{"orgId": org, "departmentId": ward["id"]}, nil); st != 200 {
+			t.Fatal("canary", st)
+		}
+	}
+	var n int
+	e.app.Server.DB.QueryRow(context.Background(), `SELECT COUNT(*) FROM kb_documents WHERE org_id = ? AND eval_only = TRUE`, org).Scan(&n)
+	if n != 3 {
+		t.Fatal("canary documents", n)
+	}
+}
+
+// seedCount / seedWith read the starter set the server ships.
+func seedCount(t *testing.T) int { return len(readSeed(t)) }
+
+func seedWith(t *testing.T, persona string) int {
+	n := 0
+	for _, s := range readSeed(t) {
+		if s["persona"] == persona {
+			n++
+		}
+	}
+	return n
+}
+
+func readSeed(t *testing.T) []map[string]any {
+	t.Helper()
+	b, err := os.ReadFile("../api/assets/eval-seed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
