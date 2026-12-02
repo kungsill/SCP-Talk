@@ -123,7 +123,10 @@ func (s *Server) runAssistant(job assistantJob) {
 	analysis := ai.Analyze(question)
 	var passages []ai.Passage
 	if analysis.Refusal == "" {
-		passages, err = s.knowledgeFor(ctx, job.OrgID, job.AskerID, role, question, job.Place == "group")
+		var who asker
+		if who, err = s.askerFor(ctx, job.OrgID, job.AskerID); err == nil {
+			passages, err = s.knowledgeFor(ctx, job.OrgID, who, question, job.Place == "group", false)
+		}
 		if err != nil {
 			s.Log.Error("assistant knowledge", "err", err)
 		}

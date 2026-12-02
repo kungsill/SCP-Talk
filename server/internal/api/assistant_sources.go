@@ -19,8 +19,12 @@ import (
 // apply that system's own permission check for the asker.
 
 type knowledgeQuery struct {
-	OrgID, UserID, Role, Question string
-	GroupSafe                     bool
+	OrgID, Question string
+	Asker           asker
+	GroupSafe       bool
+	// IncludeEvalOnly: the evaluation room may use its permission-test
+	// documents; real questions never do.
+	IncludeEvalOnly bool
 }
 
 type knowledgeSource struct {
@@ -35,8 +39,8 @@ var knowledgeSources = []knowledgeSource{
 }
 
 // knowledgeFor gathers from every source and returns the best passages.
-func (s *Server) knowledgeFor(ctx context.Context, orgID, uid, role, question string, groupSafe bool) ([]ai.Passage, error) {
-	q := knowledgeQuery{OrgID: orgID, UserID: uid, Role: role, Question: question, GroupSafe: groupSafe}
+func (s *Server) knowledgeFor(ctx context.Context, orgID string, a asker, question string, groupSafe, includeEvalOnly bool) ([]ai.Passage, error) {
+	q := knowledgeQuery{OrgID: orgID, Asker: a, Question: question, GroupSafe: groupSafe, IncludeEvalOnly: includeEvalOnly}
 	var all []ai.Passage
 	for _, src := range knowledgeSources {
 		ps, err := src.Gather(s, ctx, q)
@@ -58,6 +62,9 @@ func (s *Server) gatherKB(ctx context.Context, q knowledgeQuery) ([]ai.Passage, 
 	if q.GroupSafe {
 		where += ` AND audience='org'`
 	}
+	if !q.IncludeEvalOnly {
+		where += ` AND eval_only = FALSE`
+	}
 	rows, err := s.DB.Query(ctx, `SELECT id,title,category,classification,version,updated_at FROM kb_documents WHERE `+where, q.OrgID, t, t)
 	if err != nil {
 		return nil, err
@@ -78,7 +85,7 @@ func (s *Server) gatherKB(ctx context.Context, q knowledgeQuery) ([]ai.Passage, 
 	rows.Close()
 	var out []ai.Passage
 	for _, d := range docs {
-		if ok, err := s.kbReadable(ctx, d.id, q.OrgID, q.UserID, q.Role); err != nil {
+		if ok, err := s.kbReadable(ctx, d.id, q.OrgID, q.Asker); err != nil {
 			return nil, err
 		} else if !ok {
 			continue
@@ -127,11 +134,15 @@ func (s *Server) gatherWiki(ctx context.Context, q knowledgeQuery) ([]ai.Passage
 		}
 		ok, seen := allowed[p.space]
 		if !seen {
-			role, err := s.spaceRole(ctx, s.DB, p.space, q.UserID)
-			if err != nil {
-				return nil, err
+			if q.Asker.UserID == "" { // a made-up asker: what the whole organization reads
+				ok = p.vis == "org_view" || p.vis == "org_edit"
+			} else {
+				role, err := s.spaceRole(ctx, s.DB, p.space, q.Asker.UserID)
+				if err != nil {
+					return nil, err
+				}
+				ok = role != ""
 			}
-			ok = role != ""
 			allowed[p.space] = ok
 		}
 		if !ok {
@@ -147,12 +158,15 @@ func (s *Server) gatherWiki(ctx context.Context, q knowledgeQuery) ([]ai.Passage
 // gatherAnnouncements: announcements of the last year sent to the asker.
 func (s *Server) gatherAnnouncements(ctx context.Context, q knowledgeQuery) ([]ai.Passage, error) {
 	where := `a.org_id=? AND a.deleted_at IS NULL AND a.created_at>=?`
-	if q.GroupSafe {
+	if q.GroupSafe || q.Asker.UserID == "" { // a made-up asker reads only organization-wide announcements
 		where += ` AND NOT EXISTS (SELECT 1 FROM announcement_departments ad WHERE ad.announcement_id=a.id)`
 	}
-	rows, err := s.DB.Query(ctx, `SELECT a.id, a.title, a.body, a.created_at FROM announcements a
-		JOIN announcement_receipts r ON r.announcement_id=a.id AND r.user_id=? WHERE `+where+` ORDER BY a.created_at DESC LIMIT 300`,
-		q.UserID, q.OrgID, time.Now().AddDate(-1, 0, 0).UnixMilli())
+	from := `announcements a JOIN announcement_receipts r ON r.announcement_id=a.id AND r.user_id=?`
+	args := []any{q.Asker.UserID, q.OrgID, time.Now().AddDate(-1, 0, 0).UnixMilli()}
+	if q.Asker.UserID == "" {
+		from, args = `announcements a`, args[1:]
+	}
+	rows, err := s.DB.Query(ctx, `SELECT a.id, a.title, a.body, a.created_at FROM `+from+` WHERE `+where+` ORDER BY a.created_at DESC LIMIT 300`, args...)
 	if err != nil {
 		return nil, err
 	}

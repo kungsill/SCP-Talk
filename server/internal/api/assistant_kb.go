@@ -363,12 +363,15 @@ func (s *Server) searchKBTest(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	role, err := s.requireOrg(r, in.OrgID, "admin")
+	if _, err := s.requireOrg(r, in.OrgID, "admin"); err != nil {
+		return err
+	}
+	who, err := s.askerFor(r.Context(), in.OrgID, userID(r))
 	if err != nil {
 		return err
 	}
 	a := ai.Analyze(in.Q)
-	passages, err := s.knowledgeFor(r.Context(), in.OrgID, userID(r), role, in.Q, false)
+	passages, err := s.knowledgeFor(r.Context(), in.OrgID, who, in.Q, false, false)
 	if err != nil {
 		return err
 	}
@@ -390,17 +393,41 @@ func (s *Server) canSeeKBFile(ctx context.Context, fileID, uid string) bool {
 	if s.DB.QueryRow(ctx, `SELECT id, org_id FROM kb_documents WHERE file_id=?`, fileID).Scan(&id, &org) != nil {
 		return false
 	}
-	role, err := orgRole(ctx, s.DB, org, uid)
-	if err != nil || role == "" {
+	a, err := s.askerFor(ctx, org, uid)
+	if err != nil {
 		return false
 	}
-	ok, err := s.kbReadable(ctx, id, org, uid, role)
+	ok, err := s.kbReadable(ctx, id, org, a)
 	return err == nil && ok
 }
 
-// kbReadable: may this member read the document?
-func (s *Server) kbReadable(ctx context.Context, docID, orgID, uid, role string) (bool, error) {
-	if roleRank[role] >= roleRank["admin"] {
+// asker: whose rights a question is answered with. For a member, built by
+// askerFor; the evaluation room also makes them up (no UserID, chosen
+// departments). Departments already include the departments above them.
+type asker struct {
+	UserID, Role string
+	Departments  []string
+}
+
+// askerFor: a member's rights; Role is "" when uid is not an active member.
+func (s *Server) askerFor(ctx context.Context, orgID, uid string) (asker, error) {
+	role, err := orgRole(ctx, s.DB, orgID, uid)
+	if err != nil || role == "" {
+		return asker{}, err
+	}
+	chain, err := s.departmentChain(ctx, orgID, uid)
+	if err != nil {
+		return asker{}, err
+	}
+	return asker{UserID: uid, Role: role, Departments: chain}, nil
+}
+
+// kbReadable: may this asker read the document?
+func (s *Server) kbReadable(ctx context.Context, docID, orgID string, a asker) (bool, error) {
+	if a.Role == "" {
+		return false, nil
+	}
+	if roleRank[a.Role] >= roleRank["admin"] {
 		return true, nil
 	}
 	var audience string
@@ -411,15 +438,14 @@ func (s *Server) kbReadable(ctx context.Context, docID, orgID, uid, role string)
 	case "org":
 		return true, nil
 	case "users":
+		if a.UserID == "" {
+			return false, nil
+		}
 		var n int
-		err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM kb_document_users WHERE document_id=? AND user_id=?`, docID, uid).Scan(&n)
+		err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM kb_document_users WHERE document_id=? AND user_id=?`, docID, a.UserID).Scan(&n)
 		return n > 0, err
 	case "departments":
-		chain, err := s.departmentChain(ctx, orgID, uid)
-		if err != nil {
-			return false, err
-		}
-		for _, d := range chain {
+		for _, d := range a.Departments {
 			var n int
 			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM kb_document_departments WHERE document_id=? AND department_id=?`, docID, d).Scan(&n); err != nil {
 				return false, err

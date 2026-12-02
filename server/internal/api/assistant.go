@@ -470,7 +470,7 @@ func (s *Server) listProviders(w http.ResponseWriter, r *http.Request) error {
 var (
 	keyEnvRe   = regexp.MustCompile(`^SCP_AI_KEY_[A-Z0-9_]{1,40}$`) // never another server secret
 	validKinds = map[string]bool{ai.KindOllama: true, ai.KindOpenAI: true, ai.KindCopilot: true, ai.KindRouter: true}
-	validRoles = map[string]bool{"general": true, "it": true, "analysis": true, "medical": true}
+	validRoles = map[string]bool{"general": true, "it": true, "analysis": true, "medical": true, "judge": true}
 )
 
 type providerInput struct {
