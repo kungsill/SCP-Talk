@@ -3,7 +3,8 @@ import { Download, File, FileArchive, FileImage, FileSpreadsheet, FileText, File
 import { saveBlob } from '../lib/download';
 
 // A file the way LINE shows it: a coloured icon by type, the name, the size,
-// and what tapping does (PDFs and pictures open to read; others download).
+// and what tapping does (opens to read where the page can show it; others
+// download). Every card has the download button, so they all look alike.
 
 export interface FileKind {
   label: string;
@@ -66,7 +67,7 @@ export function FileCard({ name, size, mime, load, className, onOpen }: { name: 
 
   return (
     <span className={'file-card' + (className ? ' ' + className : '')}>
-      <button type="button" className="file-card-main" onClick={() => void open()} disabled={busy} title={kind.viewable ? 'เปิดดู' : 'ดาวน์โหลด'}>
+      <button type="button" className="file-card-main" onClick={() => void open()} disabled={busy} title={onOpen || kind.viewable ? 'เปิดอ่าน' : 'ดาวน์โหลด'}>
         <span className="file-card-icon" style={{ color: kind.color, background: `color-mix(in srgb, ${kind.color} 12%, transparent)` }} aria-hidden>
           <Icon size={24} />
         </span>
@@ -77,11 +78,9 @@ export function FileCard({ name, size, mime, load, className, onOpen }: { name: 
           </span>
         </span>
       </button>
-      {kind.viewable && (
-        <button type="button" className="file-card-save" onClick={(e) => void download(e)} disabled={busy} aria-label={'ดาวน์โหลด ' + name} title="ดาวน์โหลด">
-          <Download size={17} aria-hidden />
-        </button>
-      )}
+      <button type="button" className="file-card-save" onClick={(e) => void download(e)} disabled={busy} aria-label={'ดาวน์โหลด ' + name} title="ดาวน์โหลด">
+        <Download size={17} aria-hidden />
+      </button>
     </span>
   );
 }

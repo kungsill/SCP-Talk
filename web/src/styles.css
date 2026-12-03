@@ -2201,7 +2201,10 @@ div.terms-points { padding-left: 1rem; max-height: 46dvh; overflow-y: auto; }
 .terms-card.open .terms-chevron { transform: rotate(180deg); }
 .terms-card .terms-full { padding: 0.9rem 1.1rem 1.1rem; font-size: 0.92rem; line-height: 1.6; }
 /* Files, LINE style: a light card with a coloured type icon */
-.conversation .bubble:has(> .file-card) { background: transparent !important; box-shadow: none; border: 0; padding: 0; }
+/* A file card is the whole bubble: no border or padding around it (also on others' messages, whose rule is stronger). */
+.conversation .msg .bubble:has(> .file-card) { background: transparent !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+/* Sized by the screen, not the bubble: a % of a bubble sized by its own content let a long name stretch the bubble past the card. */
+.conversation .msg .bubble > .file-card { max-width: min(340px, 72vw); }
 .file-card { display: inline-flex; align-items: stretch; max-width: min(340px, 100%); min-width: min(240px, 100%); border-radius: 16px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; color: var(--text); }
 .conversation.chat-light .msg .file-card { background: #f1f0f4; }
 .file-card-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.8rem; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -2517,6 +2520,10 @@ div.terms-points { padding-left: 1rem; max-height: 46dvh; overflow-y: auto; }
 .pdfv-btn:focus-visible, .pdfv-nav:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 @media (max-width: 520px) { .pdfv-modes .pdfv-btn span { display: none; } }
 .pdfv-msg { text-align: center; color: #cfcbd6; margin: 2rem 1rem; }
+/* Word / Excel / PowerPoint from a chat, read full screen: a white page, not wider than a sheet of paper. */
+.fread-body { flex: 1; min-height: 0; overflow: auto; padding: 1rem; }
+.fread-page { max-width: 900px; margin: 0 auto; min-height: 100%; background: var(--surface); color: var(--text); border-radius: 6px; box-shadow: 0 4px 24px rgb(0 0 0 / 0.45); overflow: hidden; }
+@media (max-width: 760px) { .fread-body { padding: 0; } .fread-page { border-radius: 0; box-shadow: none; } }
 .pdfv-track { flex: 1; min-height: 0; outline: none; }
 .pdfv-page { display: block; background: #fff; box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45); border-radius: 2px; max-width: 100%; }
 .pdfv-slide .pdfv-page { image-rendering: auto; }

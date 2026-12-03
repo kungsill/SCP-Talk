@@ -73,13 +73,18 @@ test('direct and group chat in real time, files, and a meeting from chat', async
   await expect(b.locator('.msg').last()).toContainText('<img src=x onerror=alert(1)>', { timeout: 10_000 });
   await expect(b.locator('.messages img[src="x"]')).toHaveCount(0);
 
-  // A file goes through upload and arrives as a download link.
+  // A file goes through upload, opens to read in the app, and downloads from there.
   await a.getByLabel('แนบไฟล์', { exact: true }).setInputFiles({ name: 'รายงาน.txt', mimeType: 'text/plain', buffer: Buffer.from('ข้อมูลทดสอบ') });
   await a.getByRole('button', { name: 'ส่ง 1 รายการ' }).click(); // check before sending
   await expect(b.locator('.file-card', { hasText: 'รายงาน.txt' })).toBeVisible({ timeout: 10_000 });
-  const download = b.waitForEvent('download');
   await b.locator('.file-card', { hasText: 'รายงาน.txt' }).locator('.file-card-main').click();
+  const reader = b.getByRole('dialog', { name: 'อ่านไฟล์ รายงาน.txt' });
+  await expect(reader).toContainText('ข้อมูลทดสอบ');
+  const download = b.waitForEvent('download');
+  await reader.getByRole('button', { name: 'ดาวน์โหลด' }).click();
   expect((await download).suggestedFilename()).toBe('รายงาน.txt');
+  await reader.getByRole('button', { name: 'ปิด' }).click();
+  await expect(reader).toHaveCount(0);
   await shot(b, '17-chat-direct');
 
   // Group chat with three people, then a meeting started from the chat.

@@ -7,6 +7,8 @@ import { subscribe } from '../lib/realtime';
 import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { FileCard } from './FileCard';
+import { FileReaderView } from './FileReaderView';
+import { readKind } from '../lib/fileread';
 import { firstLink, LinkPreview } from './LinkPreview';
 import { isMedia, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoViewer';
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
@@ -1581,8 +1583,16 @@ function ImageThumb({ id, name, onOpen }: { id: string; name: string; onOpen: ()
 }
 
 
+/** A file in the chat: Word, Excel, PowerPoint, PDF and text open to read in the app; others download. */
 function FileLink({ id, name, size, mime }: { id: string; name: string; size: number; mime?: string }) {
-  return <FileCard name={name} size={size} mime={mime} load={() => chat.fileBlob(id)} />;
+  const [reading, setReading] = useState(false);
+  const load = useCallback(() => chat.fileBlob(id), [id]);
+  return (
+    <>
+      <FileCard name={name} size={size} mime={mime} load={load} onOpen={readKind(name, mime) ? () => setReading(true) : undefined} />
+      {reading && <FileReaderView name={name} mime={mime} load={load} onClose={() => setReading(false)} />}
+    </>
+  );
 }
 
 /** A person's card: big picture, name, chat / call / video call. */
