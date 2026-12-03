@@ -4051,3 +4051,4 @@ a.admin-exec-kpi { text-decoration: none; }
 .pe-tool:disabled { opacity: 0.4; cursor: default; }
 .pe-tool.small { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; padding: 0.35rem 0.6rem; font-size: 0.8rem; }
 .pe-tool.small.icon { padding: 0.35rem; }
+.pe-line-icon { transform: rotate(-45deg); }

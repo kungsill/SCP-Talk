@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Brush, Check, Circle, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Shapes, Square, SquareDashed, Triangle, Type, Undo2, X } from 'lucide-react';
-import { COLORS, dragCrop, editedName, isShape, push, squareUp, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Shape, type Op, type Pt, type Rect } from '../lib/photoedit';
+import { Brush, Check, Circle, Minus, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Shapes, Square, SquareDashed, Triangle, Type, Undo2, X } from 'lucide-react';
+import { COLORS, dragCrop, editedName, isShape, push, snapLine, squareUp, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Shape, type Op, type Pt, type Rect } from '../lib/photoedit';
 import { apply, drawOp, loadSource, measureText, mosaicOf, render, toJpeg } from '../lib/photoedit-render';
 
 type Tool = 'pen' | 'shape' | 'arrow' | 'text' | 'blur' | 'crop';
@@ -10,6 +10,7 @@ const SHAPES: { id: Shape; label: string; icon: ReactNode }[] = [
   { id: 'rect', label: 'สี่เหลี่ยม', icon: <Square size={18} aria-hidden /> },
   { id: 'ellipse', label: 'วงกลม', icon: <Circle size={18} aria-hidden /> },
   { id: 'triangle', label: 'สามเหลี่ยม', icon: <Triangle size={18} aria-hidden /> },
+  { id: 'line', label: 'เส้นตรง', icon: <Minus size={18} aria-hidden className="pe-line-icon" /> },
 ];
 
 /** A way to finish: "เสร็จ", "บันทึก", "ส่ง". Gets the edited picture as a JPEG. */
@@ -198,8 +199,9 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     const op = draft.current;
     if (!op) return;
     if (op.k === 'pen' || op.k === 'blur') op.pts.push(p);
+    else if (op.k === 'line' || op.k === 'arrow') op.b = e.shiftKey ? snapLine(op.a, p) : p; // Shift: level, upright or 45°
     else if (isShape(op.k) && 'a' in op) op.b = e.shiftKey ? squareUp(op.a, p) : p; // Shift: a circle, a square
-    else if (op.k === 'arrow' || op.k === 'blurRect') op.b = p;
+    else if (op.k === 'blurRect') op.b = p;
     paint();
   };
 

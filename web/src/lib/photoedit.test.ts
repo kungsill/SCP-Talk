@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowHead, clampCrop, squareUp, trianglePts, dragCrop, editedName, mosaicBlock, push, redo, replaceAt, sizeAfter, strokeWidth, undo, workSize, type History, type Op } from './photoedit';
+import { arrowHead, clampCrop, snapLine, squareUp, trianglePts, dragCrop, editedName, mosaicBlock, push, redo, replaceAt, sizeAfter, strokeWidth, undo, workSize, type History, type Op } from './photoedit';
 
 describe('photo edit', () => {
   it('replay size: a turn swaps the sides, a crop sets them', () => {
@@ -65,5 +65,16 @@ describe('photo edit', () => {
     expect(trianglePts({ x: 0, y: 80 }, { x: 100, y: 0 })[0]).toEqual({ x: 50, y: 80 });
     expect(squareUp({ x: 10, y: 10 }, { x: 110, y: 40 })).toEqual({ x: 110, y: 110 });
     expect(squareUp({ x: 10, y: 10 }, { x: -20, y: 70 })).toEqual({ x: -50, y: 70 });
+  });
+
+  it('Shift keeps a straight line level, upright or at 45°', () => {
+    // The line keeps its length and only turns.
+    expect(snapLine({ x: 0, y: 0 }, { x: 100, y: 8 })).toEqual({ x: Math.round(Math.hypot(100, 8) * 1e6) / 1e6, y: 0 });
+    const up = snapLine({ x: 0, y: 0 }, { x: -6, y: 90 });
+    expect(up.x).toBeCloseTo(0);
+    expect(up.y).toBeCloseTo(Math.hypot(6, 90));
+    const d = snapLine({ x: 0, y: 0 }, { x: 70, y: -64 });
+    expect(d.x).toBeCloseTo(-d.y);
+    expect(Math.hypot(d.x, d.y)).toBeCloseTo(Math.hypot(70, 64));
   });
 });

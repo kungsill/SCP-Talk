@@ -94,6 +94,12 @@ export function drawOp(c: HTMLCanvasElement, op: Op, mosaic?: HTMLCanvasElement)
       g.ellipse((op.a.x + op.b.x) / 2, (op.a.y + op.b.y) / 2, Math.abs(op.a.x - op.b.x) / 2, Math.abs(op.a.y - op.b.y) / 2, 0, 0, Math.PI * 2);
       g.stroke();
       break;
+    case 'line':
+      g.strokeStyle = op.color;
+      g.lineWidth = op.width;
+      path(g, [op.a, op.b]);
+      g.stroke();
+      break;
     case 'triangle':
       g.strokeStyle = op.color;
       g.lineWidth = op.width;

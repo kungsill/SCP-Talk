@@ -14,8 +14,8 @@ export type Op =
   | { k: 'crop'; rect: Rect };
 
 /** Outlines drawn from corner a to corner b. */
-export type Shape = 'rect' | 'ellipse' | 'triangle';
-export const isShape = (k: string): k is Shape => k === 'rect' || k === 'ellipse' || k === 'triangle';
+export type Shape = 'rect' | 'ellipse' | 'triangle' | 'line';
+export const isShape = (k: string): k is Shape => k === 'rect' || k === 'ellipse' || k === 'triangle' || k === 'line';
 
 export const COLORS = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ffffff', '#111827'];
 export const MAX_SIDE = 2560;
@@ -81,6 +81,14 @@ export function trianglePts(a: Pt, b: Pt): [Pt, Pt, Pt] {
 export function squareUp(a: Pt, b: Pt): Pt {
   const d = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
   return { x: a.x + (b.x < a.x ? -d : d), y: a.y + (b.y < a.y ? -d : d) };
+}
+
+/** End b of a line from a turned to the nearest 45° (Shift: level, upright or slanted evenly). */
+export function snapLine(a: Pt, b: Pt): Pt {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const ang = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4);
+  const r = (v: number) => Math.round(v * 1e6) / 1e6;
+  return { x: r(a.x + len * Math.cos(ang)), y: r(a.y + len * Math.sin(ang)) };
 }
 
 /** The size to edit at: the long side at most `max`. */
