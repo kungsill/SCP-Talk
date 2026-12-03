@@ -42,7 +42,8 @@ describe('photo edit', () => {
   it('sizes follow the picture', () => {
     expect(workSize(5120, 2560)).toEqual({ w: 2560, h: 1280 });
     expect(workSize(800, 600)).toEqual({ w: 800, h: 600 });
-    expect(mosaicBlock(600, 400)).toBe(10);
+    expect(mosaicBlock(600, 400)).toBe(13);
+    expect(mosaicBlock(1200, 800)).toBe(27);
     expect(mosaicBlock(100, 100)).toBe(8);
     expect(strokeWidth(3, 800, 400)).toBe(6);
     expect(strokeWidth(1, 100, 50)).toBeGreaterThanOrEqual(1);

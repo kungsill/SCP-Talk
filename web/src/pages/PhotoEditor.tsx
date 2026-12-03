@@ -1,0 +1,409 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Brush, Check, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Square, SquareDashed, Type, Undo2, X } from 'lucide-react';
+import { COLORS, dragCrop, editedName, push, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Op, type Pt, type Rect } from '../lib/photoedit';
+import { apply, drawOp, loadSource, measureText, mosaicOf, render, toJpeg } from '../lib/photoedit-render';
+
+type Tool = 'pen' | 'rect' | 'arrow' | 'text' | 'blur' | 'crop';
+
+/** A way to finish: "เสร็จ", "บันทึก", "ส่ง". Gets the edited picture as a JPEG. */
+export interface EditAction {
+  label: string;
+  icon: ReactNode;
+  primary?: boolean;
+  run: (file: File) => void | Promise<void>;
+}
+
+const TOOLS: { id: Tool; label: string; icon: ReactNode }[] = [
+  { id: 'pen', label: 'ปากกา', icon: <Pencil size={20} aria-hidden /> },
+  { id: 'rect', label: 'กรอบ', icon: <Square size={20} aria-hidden /> },
+  { id: 'arrow', label: 'ลูกศร', icon: <MoveUpRight size={20} aria-hidden /> },
+  { id: 'text', label: 'ข้อความ', icon: <Type size={20} aria-hidden /> },
+  { id: 'blur', label: 'เบลอ', icon: <Grid3x3 size={20} aria-hidden /> },
+];
+
+type Drag =
+  | { kind: 'text'; index: number; start: Pt; at: Pt; moved: boolean }
+  | { kind: 'newText'; at: Pt }
+  | { kind: 'crop'; handle: Handle; x: number; y: number; from: Rect };
+
+/**
+ * Editing a picture, full screen (like LINE): pen, box, arrow, text, mosaic,
+ * turn and crop, with undo. Nothing leaves the device; the result is a JPEG
+ * with everything drawn in, so a mosaic cannot be taken off again.
+ */
+export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob; name: string; actions: EditAction[]; onCancel: () => void }) {
+  const [src, setSrc] = useState<HTMLCanvasElement | null>(null);
+  const [error, setError] = useState('');
+  const [hist, setHist] = useState<History>({ ops: [], redo: [] });
+  const [tool, setTool] = useState<Tool>('pen');
+  const [blurBox, setBlurBox] = useState(false);
+  const [color, setColor] = useState(COLORS[0]);
+  const [size, setSize] = useState(3);
+  const [crop, setCrop] = useState<Rect | null>(null);
+  const [typing, setTypingState] = useState<{ at: Pt; value: string; index: number | null } | null>(null);
+  const typingRef = useRef(typing);
+  const setTyping = (t: typeof typing) => {
+    typingRef.current = t;
+    setTypingState(t);
+  };
+  const [busy, setBusy] = useState(false);
+  const [box, setBox] = useState({ left: 0, top: 0, scale: 1 }); // the canvas on screen: where in the stage, screen px per picture px
+  const view = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const done = useRef<{ ops: Op[]; canvas: HTMLCanvasElement } | null>(null); // the steps drawn so far
+  const draft = useRef<Op | null>(null); // the step being drawn now
+  const draftMosaic = useRef<HTMLCanvasElement | null>(null);
+  const drag = useRef<Drag | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    loadSource(source)
+      .then((c) => live && setSrc(c))
+      .catch(() => live && setError('เปิดรูปนี้แก้ไม่ได้ (เบราว์เซอร์อ่านรูปแบบนี้ไม่ได้)'));
+    return () => {
+      live = false;
+    };
+  }, [source]);
+
+  const measure = useCallback(() => {
+    const v = view.current;
+    const s = stage.current;
+    if (!v || !s) return;
+    const vr = v.getBoundingClientRect();
+    const sr = s.getBoundingClientRect();
+    const next = { left: vr.left - sr.left, top: vr.top - sr.top, scale: vr.width / v.width || 1 };
+    setBox((b) => (Math.abs(b.left - next.left) < 0.5 && Math.abs(b.top - next.top) < 0.5 && Math.abs(b.scale - next.scale) < 1e-4 ? b : next));
+  }, []);
+
+  const paint = useCallback(() => {
+    const d = done.current;
+    const v = view.current;
+    if (!d || !v) return;
+    if (v.width !== d.canvas.width || v.height !== d.canvas.height) {
+      v.width = d.canvas.width;
+      v.height = d.canvas.height;
+    }
+    v.getContext('2d')!.drawImage(d.canvas, 0, 0);
+    if (draft.current) drawOp(v, draft.current, draftMosaic.current ?? undefined);
+    requestAnimationFrame(measure);
+  }, [measure]);
+
+  // A text being changed is left out of the picture while its box is open.
+  const hidden = typing?.index ?? null;
+  const ops = useMemo(() => (hidden === null ? hist.ops : hist.ops.filter((_, j) => j !== hidden)), [hist.ops, hidden]);
+  useLayoutEffect(() => {
+    if (!src) return;
+    const prev = done.current;
+    // One step more than last time: draw just that one.
+    const more = prev && ops.length === prev.ops.length + 1 && prev.ops.every((o, i) => o === ops[i]);
+    done.current = { ops, canvas: more ? apply(prev.canvas, ops[ops.length - 1]) : render(src, ops) };
+    paint();
+  }, [src, ops, paint]);
+
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(s);
+    return () => ro.disconnect();
+  }, [measure, src]);
+
+  const picSize = () => ({ w: done.current?.canvas.width ?? 1, h: done.current?.canvas.height ?? 1 });
+  const toPic = (e: { clientX: number; clientY: number }): Pt => {
+    const v = view.current!;
+    const r = v.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * v.width) / r.width, y: ((e.clientY - r.top) * v.height) / r.height };
+  };
+
+  const commitText = () => {
+    const t = typingRef.current;
+    if (!t) return;
+    setTyping(null);
+    const text = t.value.trim();
+    const { w, h } = picSize();
+    if (t.index !== null) {
+      const i = t.index;
+      setHist((hs) => {
+        const old = hs.ops[i];
+        if (old?.k !== 'text') return hs;
+        return text ? replaceAt(hs, i, { ...old, text, color }) : { ops: hs.ops.filter((_, j) => j !== i), redo: [] };
+      });
+    } else if (text) setHist((hs) => push(hs, { k: 'text', at: t.at, text, color, size: textPx(size, w, h) }));
+  };
+
+  const textAt = (p: Pt): number => {
+    for (let i = hist.ops.length - 1; i >= segmentStart(hist.ops); i--) {
+      const op = hist.ops[i];
+      if (op.k !== 'text') continue;
+      const r = textBox(op, measureText);
+      const pad = op.size * 0.3;
+      if (p.x >= r.x - pad && p.x <= r.x + r.w + pad && p.y >= r.y - pad && p.y <= r.y + r.h + pad) return i;
+    }
+    return -1;
+  };
+
+  const down = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!e.isPrimary || e.button > 0 || busy || !done.current) return;
+    if (typingRef.current) return commitText(); // a tap off the text box keeps what was typed
+    if (tool === 'crop') return;
+    const p = toPic(e);
+    const { w, h } = picSize();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (tool === 'text') {
+      const i = textAt(p);
+      const op = hist.ops[i];
+      if (op?.k === 'text') drag.current = { kind: 'text', index: i, start: p, at: op.at, moved: false };
+      // The box opens when the finger lifts: opened now, the press would take its focus away.
+      else drag.current = { kind: 'newText', at: p };
+      return;
+    }
+    const width = strokeWidth(size, w, h);
+    if (tool === 'pen') draft.current = { k: 'pen', pts: [p], color, width };
+    else if (tool === 'rect' || tool === 'arrow') draft.current = { k: tool, a: p, b: p, color, width };
+    else if (tool === 'blur') {
+      draftMosaic.current = mosaicOf(done.current.canvas);
+      draft.current = blurBox ? { k: 'blurRect', a: p, b: p } : { k: 'blur', pts: [p], width: Math.round((size * Math.max(w, h)) / 40) };
+    }
+    paint();
+  };
+
+  const move = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    if (d?.kind === 'crop') {
+      const { w, h } = picSize();
+      setCrop(dragCrop(d.from, d.handle, (e.clientX - d.x) / box.scale, (e.clientY - d.y) / box.scale, w, h));
+      return;
+    }
+    if (!view.current) return;
+    const p = toPic(e);
+    if (d?.kind === 'text') {
+      const dx = p.x - d.start.x;
+      const dy = p.y - d.start.y;
+      if (!d.moved && Math.hypot(dx, dy) * box.scale < 4) return;
+      d.moved = true;
+      setHist((hs) => {
+        const op = hs.ops[d.index];
+        return op?.k === 'text' ? replaceAt(hs, d.index, { ...op, at: { x: d.at.x + dx, y: d.at.y + dy } }) : hs;
+      });
+      return;
+    }
+    const op = draft.current;
+    if (!op) return;
+    if (op.k === 'pen' || op.k === 'blur') op.pts.push(p);
+    else if (op.k === 'rect' || op.k === 'arrow' || op.k === 'blurRect') op.b = p;
+    paint();
+  };
+
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.kind === 'newText') return setTyping({ at: d.at, value: '', index: null });
+    if (d?.kind === 'text' && !d.moved) {
+      const op = hist.ops[d.index];
+      if (op?.k === 'text') {
+        setColor(op.color);
+        setTyping({ at: op.at, value: op.text, index: d.index });
+      }
+      return;
+    }
+    const op = draft.current;
+    draft.current = null;
+    draftMosaic.current = null;
+    if (!op) return;
+    // A box or an arrow too small to see is a slip.
+    const tiny = (op.k === 'rect' || op.k === 'arrow' || op.k === 'blurRect') && Math.hypot(op.a.x - op.b.x, op.a.y - op.b.y) * box.scale < 6;
+    if (tiny) paint();
+    else setHist((hs) => push(hs, op));
+  };
+
+  const startCrop = (e: ReactPointerEvent, handle: Handle) => {
+    if (!crop) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { kind: 'crop', handle, x: e.clientX, y: e.clientY, from: crop };
+  };
+
+  const pickTool = (t: Tool) => {
+    commitText();
+    setCrop(null);
+    setTool(t);
+    if (t === 'crop') {
+      const { w, h } = picSize();
+      setCrop({ x: 0, y: 0, w, h });
+    }
+  };
+  const doCrop = () => {
+    const { w, h } = picSize();
+    if (crop && (crop.x || crop.y || crop.w !== w || crop.h !== h)) setHist((hs) => push(hs, { k: 'crop', rect: crop }));
+    setCrop(null);
+    setTool('pen');
+  };
+  const turn = () => {
+    commitText();
+    setCrop(null);
+    if (tool === 'crop') setTool('pen');
+    setHist((hs) => push(hs, { k: 'rotate' }));
+  };
+  const back = () => {
+    setTyping(null);
+    setCrop(null);
+    if (tool === 'crop') setTool('pen');
+    setHist(undo);
+  };
+  const again = () => {
+    setTyping(null);
+    setHist(redo);
+  };
+  const cancel = () => {
+    if (hist.ops.length && !window.confirm('ทิ้งการแก้ไขรูปนี้?')) return;
+    onCancel();
+  };
+  const finish = async (a: EditAction) => {
+    commitText();
+    setBusy(true);
+    try {
+      // Wait a frame so a text just typed is in the picture.
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const c = done.current?.canvas;
+      if (c) await a.run(await toJpeg(c, editedName(name)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const keysRef = useRef({ back, again, cancel });
+  keysRef.current = { back, again, cancel };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return; // the text box has its own keys
+      const k = e.key.toLowerCase();
+      if (e.key === 'Escape') keysRef.current.cancel();
+      else if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) keysRef.current.back();
+      else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) keysRef.current.again();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  const colorable = tool === 'pen' || tool === 'rect' || tool === 'arrow' || tool === 'text';
+  return createPortal(
+    <div className="pe" role="dialog" aria-modal="true" aria-label="แก้ไขรูป">
+      <header className="pe-top">
+        <button type="button" className="photo-btn" aria-label="ยกเลิกการแก้ไข" title="ยกเลิก (Esc)" onClick={cancel}>
+          <X size={22} aria-hidden />
+        </button>
+        <span className="grow" />
+        <button type="button" className="photo-btn" aria-label="ย้อนกลับ" title="ย้อนกลับ (Ctrl+Z)" disabled={!hist.ops.length || busy} onClick={back}>
+          <Undo2 size={20} aria-hidden />
+        </button>
+        <button type="button" className="photo-btn" aria-label="ทำซ้ำ" title="ทำซ้ำ (Ctrl+Y)" disabled={!hist.redo.length || busy} onClick={again}>
+          <Redo2 size={20} aria-hidden />
+        </button>
+        <span className="grow" />
+        {actions.map((a) => (
+          <button key={a.label} type="button" className={'pe-act' + (a.primary ? ' primary' : '')} disabled={!src || busy || !!crop} onClick={() => void finish(a)}>
+            {busy && a.primary ? <Loader2 size={18} className="spin" aria-hidden /> : a.icon} {a.label}
+          </button>
+        ))}
+      </header>
+
+      <div className="pe-stage" ref={stage} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        {error ? (
+          <p className="pe-msg">{error}</p>
+        ) : !src ? (
+          <p className="pe-msg">
+            <Loader2 size={20} className="spin" aria-hidden /> กำลังเปิดรูป…
+          </p>
+        ) : null}
+        <div className="pe-fit">
+          <canvas ref={view} className={'pe-canvas t-' + tool} hidden={!src} onPointerDown={down} aria-label={'รูป ' + name} />
+        </div>
+        {typing && (
+          <input
+            className="pe-text"
+            autoFocus
+            aria-label="ข้อความบนรูป"
+            enterKeyHint="done"
+            value={typing.value}
+            placeholder="พิมพ์ข้อความ"
+            style={{ left: box.left + typing.at.x * box.scale, top: box.top + typing.at.y * box.scale, color, fontSize: textPx(size, picSize().w, picSize().h) * box.scale }}
+            onChange={(e) => setTyping({ ...typing, value: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitText();
+              else if (e.key === 'Escape') setTyping(null);
+            }}
+            onBlur={commitText}
+          />
+        )}
+        {crop && (
+          <div
+            className="pe-crop"
+            style={{ left: box.left + crop.x * box.scale, top: box.top + crop.y * box.scale, width: crop.w * box.scale, height: crop.h * box.scale }}
+            onPointerDown={(e) => startCrop(e, 'move')}
+          >
+            {(['nw', 'ne', 'sw', 'se'] as const).map((hd) => (
+              <span key={hd} className={'pe-handle ' + hd} onPointerDown={(e) => startCrop(e, hd)} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <footer className="pe-bottom">
+        {crop ? (
+          <div className="pe-opts">
+            <span className="muted-on-dark">ลากมุมกรอบเพื่อเลือกส่วนที่เก็บไว้</span>
+            <button type="button" className="pe-act" onClick={() => pickTool('pen')}>
+              ยกเลิก
+            </button>
+            <button type="button" className="pe-act primary" onClick={doCrop}>
+              <Check size={18} aria-hidden /> ตัด
+            </button>
+          </div>
+        ) : (
+          <div className="pe-opts">
+            {colorable &&
+              COLORS.map((c) => (
+                <button key={c} type="button" className={'pe-color' + (c === color ? ' on' : '')} style={{ background: c }} aria-label={'สี ' + c} aria-pressed={c === color} onClick={() => setColor(c)} />
+              ))}
+            {tool === 'blur' && (
+              <>
+                <button type="button" className={'pe-tool small' + (!blurBox ? ' on' : '')} aria-pressed={!blurBox} onClick={() => setBlurBox(false)}>
+                  <Brush size={18} aria-hidden /> ระบาย
+                </button>
+                <button type="button" className={'pe-tool small' + (blurBox ? ' on' : '')} aria-pressed={blurBox} onClick={() => setBlurBox(true)}>
+                  <SquareDashed size={18} aria-hidden /> ตีกรอบ
+                </button>
+              </>
+            )}
+            {!(tool === 'blur' && blurBox) && (
+              <label className="pe-size">
+                ขนาด
+                <input type="range" min={1} max={5} step={1} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+              </label>
+            )}
+          </div>
+        )}
+        <nav className="pe-tools" aria-label="เครื่องมือแก้รูป">
+          {TOOLS.map((t) => (
+            <button key={t.id} type="button" className={'pe-tool' + (tool === t.id ? ' on' : '')} aria-pressed={tool === t.id} disabled={!src} onClick={() => pickTool(t.id)}>
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+          <button type="button" className="pe-tool" disabled={!src} onClick={turn}>
+            <RotateCw size={20} aria-hidden />
+            หมุน
+          </button>
+          <button type="button" className={'pe-tool' + (tool === 'crop' ? ' on' : '')} aria-pressed={tool === 'crop'} disabled={!src} onClick={() => pickTool('crop')}>
+            <Crop size={20} aria-hidden />
+            ครอป
+          </button>
+        </nav>
+      </footer>
+    </div>,
+    document.body,
+  );
+}

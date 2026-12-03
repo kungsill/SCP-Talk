@@ -14,7 +14,7 @@
 
 - No new dependencies. Nothing leaves the device while editing.
 - Work at most 2560 px on the long side. Output is `image/jpeg` at quality 0.9, named `<base>-แก้ไข.jpg`.
-- Mosaic block = max(8, round(longSide / 60)) px of the current canvas.
+- Mosaic block = max(8, round(longSide / 45)) px of the current canvas.
 - Six colours: `#ef4444 #facc15 #22c55e #3b82f6 #ffffff #111827`. Stroke width = size(1..5) × longSide / 400.
 - Thai labels. Keys: Ctrl+Z undo, Ctrl+Y and Ctrl+Shift+Z redo, Esc cancel (confirm if edited).
 - Rendered with createPortal on document.body, like PhotoViewer.

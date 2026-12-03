@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Film, Send, X } from 'lucide-react';
+import { FileText, Film, Pencil, Send, X } from 'lucide-react';
 
 // "Check before sending": pictures, videos and files chosen for the chat are
 // shown first, so a wrong pick can be taken out before anyone sees it.
@@ -83,6 +83,7 @@ export function UploadPreview({
   maxBytes,
   progress,
   onRemove,
+  onEdit,
   onCancel,
   onSend,
 }: {
@@ -91,6 +92,8 @@ export function UploadPreview({
   /** While sending: which item (0-based) and how far along it is (0..1). */
   progress: { index: number; part: number } | null;
   onRemove: (key: string) => void;
+  /** Open a picture in the editor (pen, mosaic, turn, crop…). */
+  onEdit?: (key: string) => void;
   onCancel: () => void;
   onSend: () => void;
 }) {
@@ -125,6 +128,11 @@ export function UploadPreview({
                 {!sending && (
                   <button type="button" className="upload-remove" aria-label={'เอาออก ' + s.file.name} onClick={() => onRemove(s.key)}>
                     <X size={15} aria-hidden />
+                  </button>
+                )}
+                {!sending && s.kind === 'image' && onEdit && (
+                  <button type="button" className="upload-edit" aria-label={'แก้ไขรูป ' + s.file.name} title="แก้ไขรูป" onClick={() => onEdit(s.key)}>
+                    <Pencil size={14} aria-hidden />
                   </button>
                 )}
                 {state === 'now' && (

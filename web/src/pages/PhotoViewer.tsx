@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Download, Forward, Play, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Forward, Pencil, Play, SendHorizontal, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { chat, type Message } from '../lib/api';
 import { formatTime } from '../lib/time';
 import { saveBlob } from '../lib/download';
 import { contentSize, FIT, MAX_ZOOM, panBy, zoomAt, type View } from '../lib/photozoom';
 import { isPhoto, isVideo, stripRange } from '../lib/mediaview';
+import { PhotoEditor, type EditAction } from './PhotoEditor';
 
 // Chat pictures: one shared cache, a grid for pictures sent together, and a
 // full-screen viewer that swipes through every picture in the chat (like LINE).
@@ -128,8 +129,22 @@ function GridTile({ m, more, onOpen }: { m: Message; more: number; onOpen: () =>
 }
 
 /** Full-screen pictures and videos of a chat (like LINE): swipe, arrows or the strip to move;
- *  pictures zoom (wheel, pinch, double-click, buttons); save, forward. */
-export function PhotoViewer({ items, start, onClose, onForward }: { items: Message[]; start: string; onClose: () => void; onForward?: (m: Message) => void }) {
+ *  pictures zoom (wheel, pinch, double-click, buttons); save, forward, edit (then save or send
+ *  the edited copy; the picture in the chat stays as it was). */
+export function PhotoViewer({
+  items,
+  start,
+  onClose,
+  onForward,
+  onSendEdited,
+}: {
+  items: Message[];
+  start: string;
+  onClose: () => void;
+  onForward?: (m: Message) => void;
+  /** Send an edited copy in this chat (not offered where the chat has no ordinary composer). */
+  onSendEdited?: (f: File) => void;
+}) {
   const [index, setIndex] = useState(() => Math.max(0, items.findIndex((m) => m.id === start)));
   const m = items[Math.min(index, items.length - 1)];
   const video = !!m && isVideo(m);
@@ -137,6 +152,7 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
   const videoUrl = useFileUrl(video ? m.file!.id : undefined, m?.file?.mime ?? '');
   const backdrop = useThumb(m);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Blob | null>(null);
   const [view, setViewState] = useState<View>(FIT);
   const viewRef = useRef<View>(FIT);
   const stage = useRef<HTMLDivElement>(null);
@@ -180,6 +196,7 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
   }, [index, items]);
 
   useEffect(() => {
+    if (editing) return; // the editor has its own keys
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       else if ((e.target as HTMLElement | null)?.tagName === 'VIDEO') return; // its own keys: seek, play
@@ -192,7 +209,7 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [go, onClose, zoomBy, setView, video]);
+  }, [go, onClose, zoomBy, setView, video, editing]);
 
   useEffect(() => {
     // The wheel zooms around the cursor (a passive listener could not stop the page scrolling).
@@ -242,6 +259,25 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
               <ZoomIn size={20} aria-hidden />
             </button>
           </>
+        )}
+        {!video && (
+          <button
+            type="button"
+            className="photo-btn"
+            aria-label="แก้ไขรูป"
+            title="แก้ไขรูป"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              chat
+                .fileBlob(m.file!.id)
+                .then(setEditing)
+                .catch(() => undefined)
+                .finally(() => setBusy(false));
+            }}
+          >
+            <Pencil size={20} aria-hidden />
+          </button>
         )}
         {onForward && (
           <button type="button" className="photo-btn" aria-label={video ? 'ส่งต่อวิดีโอนี้' : 'ส่งต่อรูปนี้'} onClick={() => onForward(m)}>
@@ -349,6 +385,14 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
           <ChevronRight size={28} aria-hidden />
         </button>
       )}
+      {editing && (
+        <PhotoEditor
+          source={editing}
+          name={m.file?.name ?? 'รูป.jpg'}
+          actions={editActions((f) => (setEditing(null), saveBlob(f, f.name)), onSendEdited && ((f) => (setEditing(null), onSendEdited(f))))}
+          onCancel={() => setEditing(null)}
+        />
+      )}
     </div>,
     document.body,
   );
@@ -384,4 +428,11 @@ function StripTile({ m, on, tileRef, onClick }: { m: Message; on: boolean; tileR
       )}
     </button>
   );
+}
+
+/** Finishing an edit from the viewer: save the copy, or send it in this chat. */
+function editActions(save: (f: File) => void, send?: (f: File) => void): EditAction[] {
+  const out: EditAction[] = [{ label: 'บันทึก', icon: <Download size={18} aria-hidden />, primary: !send, run: save }];
+  if (send) out.push({ label: 'ส่ง', icon: <SendHorizontal size={18} aria-hidden />, primary: true, run: send });
+  return out;
 }

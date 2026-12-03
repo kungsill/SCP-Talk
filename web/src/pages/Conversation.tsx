@@ -25,6 +25,7 @@ import { AudioMessage, isVoice, PollCard, PollCreate, TypingLine, VideoMessage, 
 import { ChatLookDialog } from './ChatLook';
 import { presenceLabel, useChatLook, usePresence } from '../lib/chatlook';
 import type { Presence, ServerInfo } from '../lib/api';
+import { PhotoEditor } from './PhotoEditor';
 import { MAX_STAGED, releaseStaged, stageFiles, UploadPreview, videoThumbnail, type Staged } from './UploadPreview';
 import { EmojiPicker, ReactionBar, ReactionChips, StickerPicker, StickerView, useStickers } from './ChatPickers';
 import { BotChatFooter, BotFlexCard, BotMessageActions } from './BotChat';
@@ -70,6 +71,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const [announcing, setAnnouncing] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [incoming, setIncoming] = useState<File[] | null>(null);
   const typingNames = useTyping(id);
   const look = useChatLook(id);
   const [profile, setProfile] = useState<{ userId: string; name: string; fileId?: string | null } | null>(null);
@@ -385,6 +387,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           start={viewing}
           onClose={() => setViewing(null)}
           onForward={conv?.secret ? undefined : (msg) => (setViewing(null), setOverlay({ kind: 'forward', msg }))}
+          onSendEdited={conv && !conv.secret && !conv.bot ? (f) => (setViewing(null), setIncoming([f])) : undefined}
         />
       )}
       {announcing && conv && (
@@ -593,6 +596,8 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           stickers={stickers}
           onPoll={() => setMakingPoll(true)}
           onAnnounce={() => setAnnouncing(true)}
+          incoming={incoming}
+          onIncomingTaken={() => setIncoming(null)}
         />
       ) : null}
 
@@ -981,6 +986,9 @@ interface ComposerProps {
   stickers: StickerCatalog | null;
   onPoll?: () => void;
   onAnnounce?: () => void;
+  /** Files from elsewhere in the chat (an edited picture from the viewer) to check and send. */
+  incoming?: File[] | null;
+  onIncomingTaken?: () => void;
 }
 
 let serverInfoOnce: Promise<ServerInfo | null> | null = null;
@@ -1017,7 +1025,7 @@ function useGifSearch(): boolean {
   return on;
 }
 
-function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers, onPoll, onAnnounce }: ComposerProps) {
+function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stickers, onPoll, onAnnounce, incoming, onIncomingTaken }: ComposerProps) {
   const [text, setText] = useState('');
   const [picker, setPicker] = useState<'none' | 'emoji' | 'sticker'>('none');
   const gifSearch = useGifSearch();
@@ -1031,6 +1039,7 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
   const [plus, setPlus] = useState(false);
   const [recording, setRecording] = useState(false);
   const [staged, setStaged] = useState<Staged[]>([]);
+  const [editKey, setEditKey] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ index: number; part: number } | null>(null);
   const maxBytes = useMaxUpload();
   const stagedRef = useRef<Staged[]>([]);
@@ -1155,6 +1164,25 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
     for (const el of [fileInput.current, imageInput.current, cameraInput.current]) if (el) el.value = '';
   }
 
+  useEffect(() => {
+    if (!incoming?.length) return;
+    stage(incoming);
+    onIncomingTaken?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stage reads the latest staged list
+  }, [incoming]);
+
+  /** The edited picture takes the place of the one picked. */
+  function restage(key: string, file: File) {
+    setStaged((cur) =>
+      cur.map((x) => {
+        if (x.key !== key) return x;
+        releaseStaged([x]);
+        return { ...x, file, url: URL.createObjectURL(file) };
+      }),
+    );
+    setEditKey(null);
+  }
+
   function unstage(key: string) {
     setStaged((cur) => {
       releaseStaged(cur.filter((x) => x.key === key));
@@ -1263,8 +1291,17 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
           maxBytes={maxBytes}
           progress={progress}
           onRemove={unstage}
+          onEdit={setEditKey}
           onCancel={() => (releaseStaged(staged), setStaged([]))}
           onSend={() => void sendStaged()}
+        />
+      )}
+      {editKey && staged.find((x) => x.key === editKey) && (
+        <PhotoEditor
+          source={staged.find((x) => x.key === editKey)!.file}
+          name={staged.find((x) => x.key === editKey)!.file.name}
+          actions={[{ label: 'เสร็จ', icon: <Check size={18} aria-hidden />, primary: true, run: (f) => restage(editKey, f) }]}
+          onCancel={() => setEditKey(null)}
         />
       )}
       {plus && !editing && staged.length === 0 && (

@@ -78,7 +78,7 @@ export function workSize(w: number, h: number, max = MAX_SIDE): { w: number; h: 
 export const strokeWidth = (size: number, w: number, h: number) => Math.max(1, Math.round((size * Math.max(w, h)) / 400));
 
 /** Mosaic squares: big enough that faces and numbers cannot be read. */
-export const mosaicBlock = (w: number, h: number) => Math.max(8, Math.round(Math.max(w, h) / 60));
+export const mosaicBlock = (w: number, h: number) => Math.max(8, Math.round(Math.max(w, h) / 45));
 
 /** Font size in pixels for text size 1..5. */
 export const textPx = (size: number, w: number, h: number) => Math.max(12, Math.round((size * Math.max(w, h)) / 60));
