@@ -6,12 +6,16 @@ export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Op =
   | { k: 'pen'; pts: Pt[]; color: string; width: number }
-  | { k: 'rect' | 'arrow'; a: Pt; b: Pt; color: string; width: number }
+  | { k: Shape | 'arrow'; a: Pt; b: Pt; color: string; width: number }
   | { k: 'text'; at: Pt; text: string; color: string; size: number }
   | { k: 'blur'; pts: Pt[]; width: number }
   | { k: 'blurRect'; a: Pt; b: Pt }
   | { k: 'rotate' }
   | { k: 'crop'; rect: Rect };
+
+/** Outlines drawn from corner a to corner b. */
+export type Shape = 'rect' | 'ellipse' | 'triangle';
+export const isShape = (k: string): k is Shape => k === 'rect' || k === 'ellipse' || k === 'triangle';
 
 export const COLORS = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ffffff', '#111827'];
 export const MAX_SIDE = 2560;
@@ -66,6 +70,17 @@ export function arrowHead(a: Pt, b: Pt, width: number): [Pt, Pt, Pt] {
   const len = Math.max(12, width * 4);
   const side = (d: number) => ({ x: b.x - len * Math.cos(ang + d), y: b.y - len * Math.sin(ang + d) });
   return [b, side(Math.PI / 7), side(-Math.PI / 7)];
+}
+
+/** A triangle in the box from a to b, its point on a's side (drag down: point up). */
+export function trianglePts(a: Pt, b: Pt): [Pt, Pt, Pt] {
+  return [{ x: (a.x + b.x) / 2, y: a.y }, { x: Math.max(a.x, b.x), y: b.y }, { x: Math.min(a.x, b.x), y: b.y }];
+}
+
+/** Corner b moved so the box from a is square (Shift: a circle, a square, an even triangle). */
+export function squareUp(a: Pt, b: Pt): Pt {
+  const d = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  return { x: a.x + (b.x < a.x ? -d : d), y: a.y + (b.y < a.y ? -d : d) };
 }
 
 /** The size to edit at: the long side at most `max`. */

@@ -1,5 +1,5 @@
 // Drawing the edit steps of lib/photoedit onto canvases (browser only).
-import { arrowHead, mosaicBlock, workSize, type Op, type Pt } from './photoedit';
+import { arrowHead, mosaicBlock, trianglePts, workSize, type Op, type Pt } from './photoedit';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -86,6 +86,20 @@ export function drawOp(c: HTMLCanvasElement, op: Op, mosaic?: HTMLCanvasElement)
       g.strokeStyle = op.color;
       g.lineWidth = op.width;
       g.strokeRect(Math.min(op.a.x, op.b.x), Math.min(op.a.y, op.b.y), Math.abs(op.a.x - op.b.x), Math.abs(op.a.y - op.b.y));
+      break;
+    case 'ellipse':
+      g.strokeStyle = op.color;
+      g.lineWidth = op.width;
+      g.beginPath();
+      g.ellipse((op.a.x + op.b.x) / 2, (op.a.y + op.b.y) / 2, Math.abs(op.a.x - op.b.x) / 2, Math.abs(op.a.y - op.b.y) / 2, 0, 0, Math.PI * 2);
+      g.stroke();
+      break;
+    case 'triangle':
+      g.strokeStyle = op.color;
+      g.lineWidth = op.width;
+      path(g, trianglePts(op.a, op.b));
+      g.closePath();
+      g.stroke();
       break;
     case 'arrow': {
       const [tip, l, r] = arrowHead(op.a, op.b, op.width);

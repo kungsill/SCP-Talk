@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Brush, Check, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Square, SquareDashed, Type, Undo2, X } from 'lucide-react';
-import { COLORS, dragCrop, editedName, push, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Op, type Pt, type Rect } from '../lib/photoedit';
+import { Brush, Check, Circle, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Shapes, Square, SquareDashed, Triangle, Type, Undo2, X } from 'lucide-react';
+import { COLORS, dragCrop, editedName, isShape, push, squareUp, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Shape, type Op, type Pt, type Rect } from '../lib/photoedit';
 import { apply, drawOp, loadSource, measureText, mosaicOf, render, toJpeg } from '../lib/photoedit-render';
 
-type Tool = 'pen' | 'rect' | 'arrow' | 'text' | 'blur' | 'crop';
+type Tool = 'pen' | 'shape' | 'arrow' | 'text' | 'blur' | 'crop';
+
+const SHAPES: { id: Shape; label: string; icon: ReactNode }[] = [
+  { id: 'rect', label: 'สี่เหลี่ยม', icon: <Square size={18} aria-hidden /> },
+  { id: 'ellipse', label: 'วงกลม', icon: <Circle size={18} aria-hidden /> },
+  { id: 'triangle', label: 'สามเหลี่ยม', icon: <Triangle size={18} aria-hidden /> },
+];
 
 /** A way to finish: "เสร็จ", "บันทึก", "ส่ง". Gets the edited picture as a JPEG. */
 export interface EditAction {
@@ -16,7 +22,7 @@ export interface EditAction {
 
 const TOOLS: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: 'pen', label: 'ปากกา', icon: <Pencil size={20} aria-hidden /> },
-  { id: 'rect', label: 'กรอบ', icon: <Square size={20} aria-hidden /> },
+  { id: 'shape', label: 'รูปทรง', icon: <Shapes size={20} aria-hidden /> },
   { id: 'arrow', label: 'ลูกศร', icon: <MoveUpRight size={20} aria-hidden /> },
   { id: 'text', label: 'ข้อความ', icon: <Type size={20} aria-hidden /> },
   { id: 'blur', label: 'เบลอ', icon: <Grid3x3 size={20} aria-hidden /> },
@@ -38,6 +44,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
   const [hist, setHist] = useState<History>({ ops: [], redo: [] });
   const [tool, setTool] = useState<Tool>('pen');
   const [blurBox, setBlurBox] = useState(false);
+  const [shape, setShape] = useState<Shape>('rect');
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(3);
   const [crop, setCrop] = useState<Rect | null>(null);
@@ -160,7 +167,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     }
     const width = strokeWidth(size, w, h);
     if (tool === 'pen') draft.current = { k: 'pen', pts: [p], color, width };
-    else if (tool === 'rect' || tool === 'arrow') draft.current = { k: tool, a: p, b: p, color, width };
+    else if (tool === 'shape' || tool === 'arrow') draft.current = { k: tool === 'shape' ? shape : 'arrow', a: p, b: p, color, width };
     else if (tool === 'blur') {
       draftMosaic.current = mosaicOf(done.current.canvas);
       draft.current = blurBox ? { k: 'blurRect', a: p, b: p } : { k: 'blur', pts: [p], width: Math.round((size * Math.max(w, h)) / 40) };
@@ -191,7 +198,8 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     const op = draft.current;
     if (!op) return;
     if (op.k === 'pen' || op.k === 'blur') op.pts.push(p);
-    else if (op.k === 'rect' || op.k === 'arrow' || op.k === 'blurRect') op.b = p;
+    else if (isShape(op.k) && 'a' in op) op.b = e.shiftKey ? squareUp(op.a, p) : p; // Shift: a circle, a square
+    else if (op.k === 'arrow' || op.k === 'blurRect') op.b = p;
     paint();
   };
 
@@ -212,7 +220,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     draftMosaic.current = null;
     if (!op) return;
     // A box or an arrow too small to see is a slip.
-    const tiny = (op.k === 'rect' || op.k === 'arrow' || op.k === 'blurRect') && Math.hypot(op.a.x - op.b.x, op.a.y - op.b.y) * box.scale < 6;
+    const tiny = (isShape(op.k) || op.k === 'arrow' || op.k === 'blurRect') && 'a' in op && Math.hypot(op.a.x - op.b.x, op.a.y - op.b.y) * box.scale < 6;
     if (tiny) paint();
     else setHist((hs) => push(hs, op));
   };
@@ -288,7 +296,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     return () => window.removeEventListener('keydown', key);
   }, []);
 
-  const colorable = tool === 'pen' || tool === 'rect' || tool === 'arrow' || tool === 'text';
+  const colorable = tool === 'pen' || tool === 'shape' || tool === 'arrow' || tool === 'text';
   return createPortal(
     <div className="pe" role="dialog" aria-modal="true" aria-label="แก้ไขรูป">
       <header className="pe-top">
@@ -364,6 +372,12 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
           </div>
         ) : (
           <div className="pe-opts">
+            {tool === 'shape' &&
+              SHAPES.map((s) => (
+                <button key={s.id} type="button" className={'pe-tool small icon' + (shape === s.id ? ' on' : '')} aria-label={s.label} title={s.label} aria-pressed={shape === s.id} onClick={() => setShape(s.id)}>
+                  {s.icon}
+                </button>
+              ))}
             {colorable &&
               COLORS.map((c) => (
                 <button key={c} type="button" className={'pe-color' + (c === color ? ' on' : '')} style={{ background: c }} aria-label={'สี ' + c} aria-pressed={c === color} onClick={() => setColor(c)} />

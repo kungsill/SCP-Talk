@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowHead, clampCrop, dragCrop, editedName, mosaicBlock, push, redo, replaceAt, sizeAfter, strokeWidth, undo, workSize, type History, type Op } from './photoedit';
+import { arrowHead, clampCrop, squareUp, trianglePts, dragCrop, editedName, mosaicBlock, push, redo, replaceAt, sizeAfter, strokeWidth, undo, workSize, type History, type Op } from './photoedit';
 
 describe('photo edit', () => {
   it('replay size: a turn swaps the sides, a crop sets them', () => {
@@ -56,5 +56,14 @@ describe('photo edit', () => {
     expect(tip).toEqual({ x: 100, y: 0 });
     expect(l.x).toBeLessThan(100);
     expect(l.y).toBeCloseTo(-r.y);
+  });
+
+  it('shapes: a triangle points the way it was dragged, Shift makes it even', () => {
+    // Dragged down: the point at the top middle, the base along the bottom.
+    expect(trianglePts({ x: 0, y: 0 }, { x: 100, y: 80 })).toEqual([{ x: 50, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }]);
+    // Dragged up: upside down.
+    expect(trianglePts({ x: 0, y: 80 }, { x: 100, y: 0 })[0]).toEqual({ x: 50, y: 80 });
+    expect(squareUp({ x: 10, y: 10 }, { x: 110, y: 40 })).toEqual({ x: 110, y: 110 });
+    expect(squareUp({ x: 10, y: 10 }, { x: -20, y: 70 })).toEqual({ x: -50, y: 70 });
   });
 });
