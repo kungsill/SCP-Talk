@@ -176,9 +176,22 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		res.Text, res.Outcome = aiDown, "error"
 		return res
 	}
+	text := dropTitleEcho(first.Text, req.Passages)
+	if text == "" && strings.TrimSpace(first.Text) != "" {
+		// It only echoed a source title: ask the next allowed AI.
+		next, j, err := ask(ctx, call, eligible, idx+1, msgs, &res)
+		if err == nil {
+			text = dropTitleEcho(next.Text, req.Passages)
+			first, idx = next, j
+			res.ProviderID, res.Model = eligible[j].ID, eligible[j].Model
+		}
+		if text == "" {
+			res.Text, res.Outcome = notFound, "no_source"
+			return res
+		}
+	}
 	res.Engine = first.Source
 	res.Web = strings.HasPrefix(first.Source, "SearXNG")
-	text := first.Text
 	if mode == ModeDual {
 		// A second, different allowed AI; then one of them merges both into a single answer.
 		if second, _, err := ask(ctx, call, eligible, idx+1, msgs, &res); err == nil {
@@ -187,7 +200,7 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 			if merger.Router.Route == RouteSearch {
 				merger.Router.Route = RouteExternal
 			}
-			merged, err := call(ctx, merger, MergePrompt(req.Question, first.Text, second.Text), 900)
+			merged, err := call(ctx, merger, MergePrompt(req.Question, text, second.Text), 900)
 			if err == nil {
 				text = merged.Text
 				res.PromptTokens += merged.PromptTokens
@@ -255,6 +268,38 @@ func saysNotFound(text string) bool {
 		}
 	}
 	return notFoundRe.MatchString(text)
+}
+
+// titleEchoRe: a line that is only a source number and title ("[2] คู่มือ…").
+var titleEchoRe = regexp.MustCompile(`^[-•*\s]*(?:\[\d{1,2}\]\s*)?(.*?)[\s:：.]*$`)
+
+// dropTitleEcho removes lines that only repeat a source's title, as a small
+// model sometimes answers. The source stays cited when the rest of the
+// answer cites none. "" means nothing but titles was left.
+func dropTitleEcho(text string, ps []Passage) string {
+	if len(ps) == 0 {
+		return text
+	}
+	var kept, cited []string
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		m := titleEchoRe.FindStringSubmatch(line)
+		echo := ""
+		for i, p := range ps {
+			if m != nil && m[1] != "" && m[1] == strings.TrimSpace(p.Title) {
+				echo = "[" + strconv.Itoa(i+1) + "]"
+			}
+		}
+		if echo == "" {
+			kept = append(kept, line)
+		} else {
+			cited = append(cited, echo) // the title's own number, whatever number the AI wrote
+		}
+	}
+	out := strings.TrimSpace(strings.Join(kept, "\n"))
+	if out != "" && len(cited) > 0 && !citeNumRe.MatchString(out) {
+		out += " " + strings.Join(cited, " ")
+	}
+	return out
 }
 
 // tidy drops a lone polite particle left on the last line.

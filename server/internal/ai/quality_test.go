@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -289,5 +290,43 @@ func TestPromptLooseSourcesForGeneralWork(t *testing.T) {
 	sys = Prompt(Request{Question: rule, Analysis: Analyze(rule), Passages: ps})[0].Content
 	if strings.Contains(sys, "อาจไม่เกี่ยวกับคำถาม") || !strings.Contains(sys, "ห้ามแต่งระเบียบ") {
 		t.Error("rule question: strict rule lost\n", sys)
+	}
+}
+
+// An answer that only echoes a source title ("[2] คู่มือ SCP Talk: …") says
+// nothing: the next allowed AI is asked. A title line in front of a real
+// answer is dropped and the source stays cited (full round, 3 Dec 2026).
+func TestAnswerSkipsTitleEcho(t *testing.T) {
+	ps := []Passage{
+		{Title: "คู่มือ SCP Talk: ประชุมออนไลน์", Text: "ถ้าเปิดห้องรอ ผู้จัดต้องกดรับแขกเข้าห้องก่อน", Level: Internal},
+		{Title: "คู่มือ SCP Talk: แชตและกลุ่ม", Text: "ส่งข้อความเสียงได้", Level: Internal},
+	}
+	router := local()
+	router.ID, router.Priority = "router", 0
+	providers := []ProviderConfig{router, local()}
+	q := "ถอดเสียงการประชุมเป็นข้อความได้ไหม"
+	replies := map[string]string{"router": "[2] คู่มือ SCP Talk: แชตและกลุ่ม", "typhoon": "ถอดเสียงได้เมื่อผู้จัดเปิดใช้ค่ะ [1]"}
+	var asked []string
+	call := func(ctx context.Context, p ProviderConfig, msgs []Message, max int) (Reply, error) {
+		asked = append(asked, p.ID)
+		return Reply{Text: replies[p.ID]}, nil
+	}
+	res := Answer(context.Background(), call, Request{Question: q, Analysis: Analyze(q), Passages: ps, Providers: providers})
+	if res.Outcome != "answered" || !strings.HasPrefix(res.Text, "ถอดเสียงได้") || len(asked) != 2 {
+		t.Fatalf("echo not skipped: %v %q", asked, res.Text)
+	}
+
+	replies["router"] = "[1] คู่มือ SCP Talk: ประชุมออนไลน์\n- ถ้าเปิดห้องรอ ผู้จัดต้องกดรับแขกเข้าห้องก่อน"
+	asked = nil
+	res = Answer(context.Background(), call, Request{Question: q, Analysis: Analyze(q), Passages: ps, Providers: providers})
+	if len(asked) != 1 || !strings.HasPrefix(res.Text, "- ถ้าเปิดห้องรอ") || !strings.Contains(res.Text, "📚 แหล่งข้อมูล\n1. คู่มือ SCP Talk: ประชุมออนไลน์") {
+		t.Fatalf("title line kept or source lost: %v %q", asked, res.Text)
+	}
+
+	replies["typhoon"] = "[2] คู่มือ SCP Talk: แชตและกลุ่ม"
+	replies["router"] = replies["typhoon"]
+	res = Answer(context.Background(), call, Request{Question: q, Analysis: Analyze(q), Passages: ps, Providers: providers})
+	if res.Outcome != "no_source" {
+		t.Fatalf("only echoes: %s %q", res.Outcome, res.Text)
 	}
 }
