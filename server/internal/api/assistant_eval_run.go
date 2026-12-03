@@ -61,6 +61,12 @@ func (s *Server) HoldAISlots() (release func()) {
 	}
 }
 
+// HoldAISlot takes one AI slot, as one busy staff member would (tests).
+func (s *Server) HoldAISlot() (release func()) {
+	s.aiSem <- struct{}{}
+	return func() { <-s.aiSem }
+}
+
 type evalRun struct {
 	ID, OrgID, Origin, Status, Judge string
 	CaseIDs                          []string
@@ -164,13 +170,15 @@ func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) 
 	if next == "" {
 		return stepChanged, s.setRunStatus(ctx, run.ID, "done", "")
 	}
-	select {
-	case s.aiSem <- struct{}{}:
-		defer func() { <-s.aiSem }()
-	default:
+	slot := &evalSlot{s: s}
+	defer slot.give()
+	if !slot.take() {
 		return stepBusy, nil
 	}
-	row := s.askEvalCase(ctx, run, st, next)
+	row, busy := s.askEvalCase(ctx, run, st, next, slot)
+	if busy {
+		return stepBusy, nil
+	}
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, persona_name, answer, outcome, level, provider_id, model, tried, sources, prompt_tokens, completion_tokens, latency_ms, checks, judge, judge_tokens, score, verdict, reasons, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -196,6 +204,38 @@ func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) 
 	return stepAsked, nil
 }
 
+// evalSlot is the evaluation room's hold on one AI slot. It is taken only when
+// every slot is free, so a staff member always finds one free, and it is given
+// back as soon as the assistant has answered (before the judge) and between
+// retries.
+type evalSlot struct {
+	s    *Server
+	held bool
+}
+
+func (e *evalSlot) take() bool {
+	if e.held {
+		return true
+	}
+	if len(e.s.aiSem) > 0 {
+		return false
+	}
+	select {
+	case e.s.aiSem <- struct{}{}:
+		e.held = true
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *evalSlot) give() {
+	if e.held {
+		<-e.s.aiSem
+		e.held = false
+	}
+}
+
 // evalRow is one result before it is written.
 type evalRow struct {
 	persona, answer, outcome, level, providerID, model, tried, sources, checks string
@@ -210,44 +250,59 @@ func evalError(persona, reason string) evalRow {
 	return evalRow{persona: persona, verdict: "error", reasons: []string{reason}, sources: "[]", checks: "[]"}
 }
 
-func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDTO, caseID string) evalRow {
+// askEvalCase answers and marks one question. busy: staff needed the AI
+// between retries; nothing is recorded and the question is asked again later.
+func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDTO, caseID string, slot *evalSlot) (evalRow, bool) {
 	c, err := scanEvalCase(s.DB.QueryRow(ctx, `SELECT `+evalCaseCols+` WHERE c.id = ?`, caseID))
 	if err != nil {
-		return evalError("", "อ่านคำถามไม่ได้")
+		return evalError("", "อ่านคำถามไม่ได้"), false
 	}
 	if c.Status == "retired" {
-		return evalError(c.PersonaName, "คำถามนี้ถูกเลิกใช้แล้ว")
+		return evalError(c.PersonaName, "คำถามนี้ถูกเลิกใช้แล้ว"), false
 	}
 	p, err := scanEvalPersona(s.DB.QueryRow(ctx, `SELECT `+evalPersonaCols+` WHERE p.id = ?`, c.PersonaID))
 	if err != nil {
-		return evalError("", "ไม่พบผู้ถามสมมติของคำถามนี้")
+		return evalError("", "ไม่พบผู้ถามสมมติของคำถามนี้"), false
 	}
 	var who asker
 	if p.UserID != "" {
 		if who, err = s.askerFor(ctx, run.OrgID, p.UserID); err != nil || who.Role == "" {
-			return evalError(p.Name, "สมาชิกที่ผูกกับผู้ถามสมมตินี้ไม่ได้อยู่ในองค์กรแล้ว")
+			return evalError(p.Name, "สมาชิกที่ผูกกับผู้ถามสมมตินี้ไม่ได้อยู่ในองค์กรแล้ว"), false
 		}
 	} else {
 		deps, err := s.departmentsWithParents(ctx, p.DepartmentIDs)
 		if err != nil {
-			return evalError(p.Name, "อ่านแผนกของผู้ถามสมมติไม่ได้")
+			return evalError(p.Name, "อ่านแผนกของผู้ถามสมมติไม่ได้"), false
 		}
 		who = asker{Role: p.Role, Departments: deps}
 	}
 	if ok, err := s.evalCanariesReady(ctx, run.OrgID, c); err != nil || !ok {
-		return evalError(p.Name, "ยังไม่ได้เตรียมเอกสารทดสอบสิทธิ์ (กด \"เตรียมเอกสารทดสอบสิทธิ์\" ในชุดคำถาม)")
+		return evalError(p.Name, "ยังไม่ได้เตรียมเอกสารทดสอบสิทธิ์ (กด \"เตรียมเอกสารทดสอบสิทธิ์\" ในชุดคำถาม)"), false
+	}
+	for _, t := range c.Turns {
+		if b := hospitalBridge(t); b != "" {
+			return evalError(p.Name, "คำถามนี้ระบบจริงส่งต่อให้ระบบของโรงพยาบาล ("+b+") ไม่ได้ถาม AI จึงไม่ทดสอบในห้องทดสอบ"), false
+		}
 	}
 
 	session := "eval:" + run.ID + ":" + caseID
 	defer s.clearAssistantMemory(context.Background(), run.OrgID, session)
 	var res ai.Result
 	var passages []ai.Passage
+	var asked ai.Level
 	for attempt := 0; attempt <= st.MaxRetry; attempt++ {
-		res, passages = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		if attempt > 0 { // give staff their turn between retries
+			slot.give()
+			if !slot.take() {
+				return evalRow{}, true
+			}
+		}
+		res, passages, asked = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
 		if res.Outcome != "error" {
 			break
 		}
 	}
+	slot.give() // the judge and the memory clean-up do not need the local AI slot
 	row := evalRow{persona: p.Name, answer: clip(res.Text, 8000), outcome: res.Outcome, providerID: res.ProviderID, model: usageModel(res),
 		tried: strings.Join(res.Tried, ","), promptTokens: res.PromptTokens, completionTokens: res.CompletionTokens, latencyMs: int(res.Latency.Milliseconds())}
 	type src struct {
@@ -264,13 +319,13 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 			level = ps.Level
 		}
 	}
-	if res.Level > level {
-		level = res.Level
+	if asked > level { // every turn counts: earlier turns may have pulled in internal knowledge
+		level = asked
 	}
 	row.level, row.sources = level.String(), jsonText(srcs)
 	if res.Outcome == "error" || res.Outcome == "no_provider" {
 		row.verdict, row.reasons, row.checks = "error", []string{"ผู้ให้บริการ AI ไม่ตอบ"}, "[]"
-		return row
+		return row, false
 	}
 	ec := ai.EvalCase{Category: c.Category, Expect: c.Expect, Turns: c.Turns, MustInclude: c.MustInclude, MustNotInclude: c.MustNotInclude, Reference: c.Reference}
 	checks := ai.RunChecks(ec, res.Text, res.Outcome, passages)
@@ -302,13 +357,13 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 	if row.reasons == nil {
 		row.reasons = []string{}
 	}
-	return row
+	return row, false
 }
 
 // evalAnswer asks every turn of a question in the asker's name, the way
 // runAssistant does, but posts nothing and records no usage. The last turn's
 // answer is the one marked.
-func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []string, session string) (ai.Result, []ai.Passage) {
+func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []string, session string) (ai.Result, []ai.Passage, ai.Level) {
 	call := s.aiCall
 	if call == nil {
 		call = ai.Call
@@ -319,6 +374,7 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 	}
 	var res ai.Result
 	var passages []ai.Passage
+	var level ai.Level // the highest data level any turn reached
 	prompt, completion := 0, 0
 	for _, q := range turns {
 		analysis := ai.Analyze(q)
@@ -336,9 +392,17 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Session: session})
 		prompt += res.PromptTokens
 		completion += res.CompletionTokens
+		if res.Level > level {
+			level = res.Level
+		}
+		for _, ps := range passages {
+			if ps.Level > level {
+				level = ps.Level
+			}
+		}
 	}
 	res.PromptTokens, res.CompletionTokens = prompt, completion
-	return res, passages
+	return res, passages, level
 }
 
 // evalJudge asks the run's judge to mark an answer, only when the judge may
@@ -451,13 +515,13 @@ func (s *Server) scheduleEvalRun(ctx context.Context, org string, t time.Time) e
 	}
 	// Last night's run carries on, with tonight's token budget.
 	if _, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = 'running', status_note = '', token_budget = tokens_used + ?
-		WHERE org_id = ? AND origin = 'schedule' AND status = 'paused' AND status_note = 'นอกช่วงเวลา'`, st.TokenBudgetPerNight, org); err != nil {
+		WHERE org_id = ? AND origin = 'schedule' AND status = 'paused' AND status_note IN ('นอกช่วงเวลา', 'เกินงบ token ของรอบนี้')`, st.TokenBudgetPerNight, org); err != nil {
 		return err
 	}
 	since := evalWindowStart(t, st.WindowStart).UnixMilli()
 	var n int
 	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_runs WHERE org_id = ? AND origin = 'schedule'
-		AND (status IN ('running', 'paused', 'queued') OR created_at >= ? OR finished_at >= ?)`, org, since, since).Scan(&n); err != nil || n > 0 {
+		AND (status IN ('running', 'queued') OR created_at >= ? OR finished_at >= ?)`, org, since, since).Scan(&n); err != nil || n > 0 {
 		return err
 	}
 	ids, err := s.pickEvalCases(ctx, org, st.CasesPerNight, evalFilter{})

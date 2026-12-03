@@ -51,6 +51,8 @@ export interface KBDoc {
   status: 'active' | 'archived';
   replacesId: string | null;
   chunks: number;
+  /** Permission-test document of the evaluation room: never used for real questions. */
+  evalOnly?: boolean;
   createdBy: string;
   updatedAt: number;
 }

@@ -803,6 +803,16 @@ func (s *Server) prepareEvalCanary(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	ctx := r.Context()
+	if in.DepartmentID == "" { // the "dept" persona's department, so its questions test the right one
+		var deps string
+		if err := s.DB.QueryRow(ctx, `SELECT department_ids FROM eval_personas WHERE org_id = ? AND persona_key = 'dept'`, in.OrgID).Scan(&deps); err == nil {
+			if ids := jsonStrings(deps); len(ids) > 0 {
+				in.DepartmentID = ids[0]
+			}
+		} else if err != sql.ErrNoRows {
+			return err
+		}
+	}
 	if in.DepartmentID != "" {
 		var n int
 		if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM departments WHERE id = ? AND org_id = ?`, in.DepartmentID, in.OrgID).Scan(&n); err != nil {

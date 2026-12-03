@@ -23,7 +23,7 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
   const [cases, setCases] = useState<EvalCase[] | null>(null);
   const [personas, setPersonas] = useState<EvalPersona[]>([]);
   const [depts, setDepts] = useState<Dept[]>([]);
-  const [dept, setDept] = useState('');
+  const [dept, setDept] = useState(''); // '': the "พนักงานแผนก" persona's department (the server picks it)
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<EvalCase | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,10 +42,7 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
     evaluation.personas(orgId).then(setPersonas).catch(fail);
     api
       .departments(orgId)
-      .then((d) => {
-        setDepts(d);
-        setDept((x) => x || d[0]?.id || '');
-      })
+      .then(setDepts)
       .catch(() => undefined);
   }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -87,7 +84,7 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
           <label>
             แผนกสำหรับทดสอบสิทธิ์
             <select aria-label="แผนกสำหรับทดสอบสิทธิ์" value={dept} onChange={(e) => setDept(e.target.value)}>
-              <option value="">(ไม่มีแผนก)</option>
+              <option value="">แผนกของผู้ถาม "พนักงานแผนก" (แนะนำ)</option>
               {depts.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}

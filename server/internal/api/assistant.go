@@ -710,7 +710,7 @@ func (s *Server) assistantStats(w http.ResponseWriter, r *http.Request) error {
 	}
 	out["total"], out["users"], out["avgLatencyMs"] = total, users, int(avg.Float64)
 	var docs, chunks int
-	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(chunk_count),0) FROM kb_documents WHERE org_id=? AND status='active'`, orgID).Scan(&docs, &chunks); err != nil {
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(chunk_count),0) FROM kb_documents WHERE org_id=? AND status='active' AND eval_only = FALSE`, orgID).Scan(&docs, &chunks); err != nil {
 		return err
 	}
 	out["documents"], out["chunks"] = docs, chunks

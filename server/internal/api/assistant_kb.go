@@ -44,18 +44,19 @@ type kbDocDTO struct {
 	Status         string   `json:"status"`
 	ReplacesID     *string  `json:"replacesId"`
 	Chunks         int      `json:"chunks"`
+	EvalOnly       bool     `json:"evalOnly"` // permission-test document of the evaluation room
 	CreatedBy      string   `json:"createdBy"`
 	UpdatedAt      int64    `json:"updatedAt"`
 }
 
-const kbCols = `d.id,d.title,d.category,d.department_id,COALESCE(dp.name,''),d.classification,d.audience,d.version,d.effective_at,d.expires_at,d.file_id,COALESCE(f.name,''),d.status,d.replaces_id,d.chunk_count,COALESCE(u.display_name,''),d.updated_at`
+const kbCols = `d.id,d.title,d.category,d.department_id,COALESCE(dp.name,''),d.classification,d.audience,d.version,d.effective_at,d.expires_at,d.file_id,COALESCE(f.name,''),d.status,d.replaces_id,d.chunk_count,d.eval_only,COALESCE(u.display_name,''),d.updated_at`
 const kbFrom = ` FROM kb_documents d LEFT JOIN departments dp ON dp.id=d.department_id LEFT JOIN files f ON f.id=d.file_id LEFT JOIN users u ON u.id=d.created_by `
 
 func scanKB(row scanner) (*kbDocDTO, error) {
 	var d kbDocDTO
 	var dep, file, replaces sql.NullString
 	var eff, exp sql.NullInt64
-	if err := row.Scan(&d.ID, &d.Title, &d.Category, &dep, &d.DepartmentName, &d.Classification, &d.Audience, &d.Version, &eff, &exp, &file, &d.FileName, &d.Status, &replaces, &d.Chunks, &d.CreatedBy, &d.UpdatedAt); err != nil {
+	if err := row.Scan(&d.ID, &d.Title, &d.Category, &dep, &d.DepartmentName, &d.Classification, &d.Audience, &d.Version, &eff, &exp, &file, &d.FileName, &d.Status, &replaces, &d.Chunks, &d.EvalOnly, &d.CreatedBy, &d.UpdatedAt); err != nil {
 		return nil, err
 	}
 	d.DepartmentID, d.FileID, d.ReplacesID = ptr(dep), ptr(file), ptr(replaces)
@@ -225,7 +226,7 @@ func (s *Server) createKB(w http.ResponseWriter, r *http.Request) error {
 	id := newID()
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		if in.ReplacesID != "" {
-			res, err := tx.Exec(ctx, `UPDATE kb_documents SET status='archived', updated_at=? WHERE id=? AND org_id=? AND status='active'`, now(), in.ReplacesID, in.OrgID)
+			res, err := tx.Exec(ctx, `UPDATE kb_documents SET status='archived', updated_at=? WHERE id=? AND org_id=? AND status='active' AND eval_only = FALSE`, now(), in.ReplacesID, in.OrgID)
 			if err != nil {
 				return err
 			}

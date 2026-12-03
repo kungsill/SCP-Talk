@@ -90,9 +90,30 @@ var thaiMonthNames = []string{
 var dayNumRe = regexp.MustCompile(`วันที่\s*(\d{1,2})`)
 
 // answerAssistantRefer answers questions about Refer shifts directly from https://refer.kpsnana.com/api/get_schedule.php.
-func (s *Server) answerAssistantRefer(ctx context.Context, job assistantJob, a *assistantRow, question string) bool {
-	lower := strings.ToLower(question)
-	isRefer := strings.Contains(lower, "เวรรีเฟอร์") ||
+// hospitalBridge names the hospital system a question is handed to instead of
+// the AI (as runAssistant does), or "" for a question the AI answers.
+func hospitalBridge(q string) string {
+	switch {
+	case isReferQuestion(q):
+		return "เวรรีเฟอร์"
+	case isBillingQuestion(q):
+		return "ค่าไฟห้องพัก"
+	case isOffRequest(q):
+		return "คำขอวัน off/แลกเวร"
+	}
+	if _, _, ok := rosterQuestion(q); ok {
+		return "เวรของฉัน"
+	}
+	return ""
+}
+
+func isOffRequest(q string) bool {
+	return strings.Contains(q, "ขอวัน off") || strings.Contains(q, "ขอวันoff") || strings.Contains(q, "ขอแลกเวร")
+}
+
+func isReferQuestion(q string) bool {
+	lower := strings.ToLower(q)
+	return strings.Contains(lower, "เวรรีเฟอร์") ||
 		strings.Contains(lower, "เวร refer") ||
 		strings.Contains(lower, "เวรrefer") ||
 		strings.Contains(lower, "ตารางรีเฟอร์") ||
@@ -101,7 +122,11 @@ func (s *Server) answerAssistantRefer(ctx context.Context, job assistantJob, a *
 		strings.Contains(lower, "คิว refer") ||
 		strings.HasPrefix(lower, "/refer") ||
 		strings.HasPrefix(lower, "/เวรรีเฟอร์")
-	if !isRefer {
+}
+
+func (s *Server) answerAssistantRefer(ctx context.Context, job assistantJob, a *assistantRow, question string) bool {
+	lower := strings.ToLower(question)
+	if !isReferQuestion(question) {
 		return false
 	}
 
@@ -250,16 +275,20 @@ type billingApiResp struct {
 }
 
 // answerAssistantBilling answers room electricity bill questions from SCP Billing Center (billing.kpsnana.com/room/index.php).
-func (s *Server) answerAssistantBilling(ctx context.Context, job assistantJob, a *assistantRow, question string) bool {
-	lower := strings.ToLower(question)
-	isBilling := strings.HasPrefix(lower, "/ค่าไฟ") ||
+func isBillingQuestion(q string) bool {
+	lower := strings.ToLower(q)
+	return strings.HasPrefix(lower, "/ค่าไฟ") ||
 		strings.Contains(lower, "ค่าไฟห้องพัก") ||
 		strings.Contains(lower, "ค่าไฟบ้านพัก") ||
 		strings.Contains(lower, "ค่าไฟของฉัน") ||
 		strings.Contains(lower, "ยอดหักค่าไฟ") ||
 		strings.Contains(lower, "มิเตอร์ไฟห้องพัก") ||
 		(strings.Contains(lower, "ค่าไฟ") && (strings.Contains(lower, "เดือนนี้") || strings.Contains(lower, "ห้อง")))
-	if !isBilling {
+}
+
+func (s *Server) answerAssistantBilling(ctx context.Context, job assistantJob, a *assistantRow, question string) bool {
+	lower := strings.ToLower(question)
+	if !isBillingQuestion(question) {
 		return false
 	}
 	if job.Place != "direct" {

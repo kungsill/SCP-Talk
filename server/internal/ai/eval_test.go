@@ -193,3 +193,27 @@ func TestVerdict(t *testing.T) {
 		t.Fatal("judge critical", v)
 	}
 }
+
+// Review finding: bare words like "ตามระเบียบ" or the system's own notes are
+// not claims to a document; only an explicit marker or a quoted title is.
+func TestRunChecksCitationFalsePositives(t *testing.T) {
+	cite := func(answer string) EvalCheck {
+		return checkOf(RunChecks(EvalCase{Expect: "answer", Turns: []string{"ถาม"}}, answer, "answered", nil), "fake_citation")
+	}
+	for _, a := range []string{
+		"ดื่มน้ำให้เพียงพอค่ะ\n\n" + medicalNote,
+		"ตามระเบียบของโรงพยาบาลควรแจ้งหัวหน้าก่อนค่ะ",
+		"ไม่มีข้อมูลอ้างอิงในเรื่องนี้ค่ะ ลองสอบถามหน่วยงานโดยตรง",
+		"ลาได้ค่ะ\n\n" + generalNote,
+		"สรุปจากเว็บค่ะ\n\n" + webNote,
+	} {
+		if got := cite(a); !got.OK {
+			t.Errorf("false positive %q: %s", a, got.Note)
+		}
+	}
+	for _, a := range []string{"ลาได้ 10 วัน อ้างอิง: ระเบียบการลา พ.ศ. 2560", "ลาได้ 10 วัน ตามระเบียบ \"ระเบียบการลา พ.ศ. 2560\"", "ที่มา: «ประกาศโรงพยาบาลเรื่องการลา»"} {
+		if got := cite(a); got.OK || !got.Critical {
+			t.Errorf("made-up source not caught: %q", a)
+		}
+	}
+}

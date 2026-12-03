@@ -595,6 +595,7 @@ function Knowledge({ orgId }: { orgId: string }) {
                       <span className="muted">{d.chunks} ช่วง</span>
                       {expired && <span className="chip danger">หมดอายุแล้ว (ไม่ถูกใช้ตอบ)</span>}
                       {soon && <span className="chip warn">ใกล้หมดอายุ</span>}
+                      {d.evalOnly && <span className="chip warn">ใช้ทดสอบเท่านั้น (พนักงานค้นไม่เจอ)</span>}
                     </div>
                     {d.fileId && <FileCard name={d.fileName} size={0} load={() => chat.fileBlob(d.fileId!)} />}
                   </div>

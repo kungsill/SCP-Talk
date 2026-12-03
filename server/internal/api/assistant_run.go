@@ -92,7 +92,7 @@ func (s *Server) runAssistant(job assistantJob) {
 	if s.answerAssistantRoster(ctx, job, a, job.Question) {
 		return
 	}
-	if job.Place == "direct" && (strings.Contains(job.Question, "ขอวัน off") || strings.Contains(job.Question, "ขอวันoff") || strings.Contains(job.Question, "ขอแลกเวร")) {
+	if job.Place == "direct" && isOffRequest(job.Question) {
 		s.postAssistant(ctx, job, "เตรียมคำขอให้ตรวจได้ค่ะ กดปุ่ม ‘เวรและคำขอของฉัน’ ด้านบน เลือก IPD วันที่ และเหตุผล แล้วอ่านสรุปก่อนยืนยันร่าง จากนั้นตรวจและยืนยันบันทึกใน IPD อีกครั้ง\nน้องชมพูจะไม่บันทึกหรืออนุมัติคำขอจากข้อความแชทเพียงอย่างเดียวค่ะ", a)
 		return
 	}
