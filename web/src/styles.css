@@ -2522,6 +2522,16 @@ div.terms-points { padding-left: 1rem; max-height: 46dvh; overflow-y: auto; }
 .pdfv-btn:focus-visible, .pdfv-nav:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 @media (max-width: 520px) { .pdfv-modes .pdfv-btn span { display: none; } }
 .pdfv-msg { text-align: center; color: #cfcbd6; margin: 2rem 1rem; }
+/* Zoom (ReaderZoom.tsx): the page's own pinch would zoom the bar too, so the readers take two-finger pinches themselves. */
+.pdfv-zoom { display: inline-flex; align-items: center; }
+.pdfv-zoom .pdfv-btn:disabled { opacity: 0.35; cursor: default; }
+.pdfv-zoom-size { min-width: 3.6rem; justify-content: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .pdfv-zoom-size { display: none !important; } .pdfv-bar { gap: 0.2rem; padding-left: 0.4rem; padding-right: 0.4rem; } }
+.pdfv-track, .fread-body { touch-action: pan-x pan-y; }
+.pdfv.zoomed .pdfv-page { max-width: none; }
+/* A zoomed slide scrolls inside itself; margin: auto centres it while smaller and keeps every edge reachable when larger. */
+.pdfv.zoomed.pdfv-slide .pdfv-slide { display: flex; overflow: auto; }
+.pdfv.zoomed .pdfv-slide .pdfv-page { margin: auto; flex: none; }
 /* Word / Excel / PowerPoint from a chat, read full screen: a white page, not wider than a sheet of paper. */
 .fread-body { flex: 1; min-height: 0; overflow: auto; padding: 1rem; }
 .fread-page { max-width: 900px; margin: 0 auto; min-height: 100%; background: var(--surface); color: var(--text); border-radius: 6px; box-shadow: 0 4px 24px rgb(0 0 0 / 0.45); overflow: hidden; }

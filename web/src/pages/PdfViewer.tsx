@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, GalleryHorizontal, Rows3, X } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { useReaderZoom, ZoomButtons } from './ReaderZoom';
 
 // Read a PDF inside SCP Talk: one page at a time like slides (swipe, arrow
 // keys, buttons) or all pages one under another. Pages are drawn only near the
@@ -23,10 +24,14 @@ async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
   return pdfjs.getDocument({ data, isEvalSupported: false }).promise;
 }
 
-/** One page, drawn to fit the box it is given (sharp on high-density screens). */
-function Page({ doc, n, near, boxW, boxH, mode }: { doc: PDFDocumentProxy; n: number; near: boolean; boxW: number; boxH: number; mode: Mode }) {
+/**
+ * One page, fitted to the box it is given, times the zoom. It takes the new
+ * size at once while zooming (stretched) and is drawn sharp again at `sharp`,
+ * the zoom once the reader stops (sharp on high-density screens too).
+ */
+function Page({ doc, n, near, boxW, boxH, mode, zoom, sharp }: { doc: PDFDocumentProxy; n: number; near: boolean; boxW: number; boxH: number; mode: Mode; zoom: number; sharp: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null); // at zoom 1
   useEffect(() => {
     if (!near || boxW <= 0) return;
     let task: RenderTask | null = null;
@@ -35,12 +40,13 @@ function Page({ doc, n, near, boxW, boxH, mode }: { doc: PDFDocumentProxy; n: nu
       if (!live || !canvas.current) return;
       const base = page.getViewport({ scale: 1 });
       const fit = mode === 'slide' ? Math.min(boxW / base.width, boxH / base.height) : boxW / base.width;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const vp = page.getViewport({ scale: fit * dpr });
+      // Pixels per CSS pixel: the screen's density, less if a big zoom would make the canvas too large.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2, 8192 / (base.width * fit * sharp));
+      const vp = page.getViewport({ scale: fit * sharp * dpr });
       const c = canvas.current;
       c.width = Math.floor(vp.width);
       c.height = Math.floor(vp.height);
-      setSize({ w: Math.floor(vp.width / dpr), h: Math.floor(vp.height / dpr) });
+      setSize({ w: Math.floor(base.width * fit), h: Math.floor(base.height * fit) });
       task = page.render({ canvasContext: c.getContext('2d')!, viewport: vp });
       task.promise.catch(() => undefined);
     });
@@ -48,13 +54,14 @@ function Page({ doc, n, near, boxW, boxH, mode }: { doc: PDFDocumentProxy; n: nu
       live = false;
       task?.cancel();
     };
-  }, [doc, n, near, boxW, boxH, mode]);
+  }, [doc, n, near, boxW, boxH, mode, sharp]);
+  const w = size ? size.w : mode === 'slide' ? Math.min(boxW, boxH / 1.414) : boxW;
   return (
     <canvas
       ref={canvas}
       className="pdfv-page"
       aria-label={'หน้า ' + n}
-      style={size ? { width: size.w, height: size.h } : { width: mode === 'slide' ? Math.min(boxW, boxH / 1.414) : boxW, aspectRatio: '1 / 1.414' }}
+      style={size ? { width: size.w * zoom, height: size.h * zoom } : { width: w * zoom, aspectRatio: '1 / 1.414' }}
     />
   );
 }
@@ -67,6 +74,15 @@ export function PdfViewer({ name, load, onClose, onDownload }: { name: string; l
   const track = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const count = doc?.numPages ?? 0;
+  // Zoom: in scroll mode the pages scroll together; in slide mode, the page shown scrolls inside its slide.
+  const pageRef = useRef(1);
+  pageRef.current = page;
+  const { zoom, setZoom } = useReaderZoom(track, () => (mode === 'scroll' ? track.current : (track.current?.children[pageRef.current - 1] as HTMLElement | undefined)));
+  const [sharp, setSharp] = useState(1);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSharp(zoom), 250); // redraw once the pinch stops
+    return () => window.clearTimeout(t);
+  }, [zoom]);
 
   useEffect(() => {
     let live = true;
@@ -183,7 +199,7 @@ export function PdfViewer({ name, load, onClose, onDownload }: { name: string; l
   }, [goTo, onClose, mode, count]);
 
   return (
-    <div className={'pdfv pdfv-' + mode} role="dialog" aria-modal="true" aria-label={'อ่านไฟล์ ' + name}>
+    <div className={'pdfv pdfv-' + mode + (zoom > 1 ? ' zoomed' : '')} role="dialog" aria-modal="true" aria-label={'อ่านไฟล์ ' + name}>
       <header className="pdfv-bar">
         <button type="button" className="pdfv-btn" aria-label="ปิด" title="ปิด (Esc)" onClick={onClose}>
           <X size={20} aria-hidden />
@@ -202,6 +218,7 @@ export function PdfViewer({ name, load, onClose, onDownload }: { name: string; l
             <Rows3 size={18} aria-hidden /> <span>เลื่อนลง</span>
           </button>
         </div>
+        <ZoomButtons zoom={zoom} setZoom={setZoom} />
         {onDownload && (
           <button type="button" className="pdfv-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={onDownload}>
             <Download size={19} aria-hidden />
@@ -228,7 +245,7 @@ export function PdfViewer({ name, load, onClose, onDownload }: { name: string; l
         {doc &&
           Array.from({ length: count }, (_, i) => (
             <div className="pdfv-slide" key={i}>
-              <Page doc={doc} n={i + 1} near={Math.abs(i + 1 - page) <= 2} boxW={box.w} boxH={box.h} mode={mode} />
+              <Page doc={doc} n={i + 1} near={Math.abs(i + 1 - page) <= 2} boxW={box.w} boxH={box.h} mode={mode} zoom={zoom} sharp={sharp} />
             </div>
           ))}
       </div>

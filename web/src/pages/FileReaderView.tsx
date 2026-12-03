@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Loader2, X } from 'lucide-react';
 import { saveBlob } from '../lib/download';
 import { readKind } from '../lib/fileread';
 import { OfficeReader } from './OfficeReader';
 import { PdfViewer } from './PdfViewer';
+import { useReaderZoom, ZoomButtons } from './ReaderZoom';
 
 /**
  * A file from a chat, read full screen in the app: PDFs in the PDF reader,
@@ -20,6 +21,9 @@ export function FileReaderView({ name, mime, load, onClose }: { name: string; mi
 function OfficeView({ name, load, onClose, onDownload }: { name: string; load: () => Promise<Blob>; onClose: () => void; onDownload: () => void }) {
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const [error, setError] = useState('');
+  const body = useRef<HTMLDivElement>(null);
+  // CSS zoom, not a transform: the text grows and wraps again to the screen's width.
+  const { zoom, setZoom } = useReaderZoom(body, () => body.current);
   useEffect(() => {
     let live = true;
     load()
@@ -44,14 +48,17 @@ function OfficeView({ name, load, onClose, onDownload }: { name: string; load: (
         <strong className="pdfv-name" title={name}>
           {name}
         </strong>
+        {bytes && <ZoomButtons zoom={zoom} setZoom={setZoom} />}
         <button type="button" className="pdfv-btn" aria-label="ดาวน์โหลด" title="ดาวน์โหลด" onClick={onDownload}>
           <Download size={19} aria-hidden /> <span className="hide-phone">ดาวน์โหลด</span>
         </button>
       </header>
-      <div className="fread-body">
+      <div className="fread-body" ref={body}>
         <div className="fread-page">
           {bytes ? (
-            <OfficeReader name={name} bytes={bytes} />
+            <div className="fread-zoom" style={{ zoom }}>
+              <OfficeReader name={name} bytes={bytes} />
+            </div>
           ) : error ? (
             <p className="oread-msg error">{error}</p>
           ) : (
