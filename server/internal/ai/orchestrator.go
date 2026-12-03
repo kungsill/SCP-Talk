@@ -146,7 +146,7 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		res.Text, res.Outcome = a.Refusal, "refused"
 		return res
 	}
-	if a.NeedsSources && len(req.Passages) == 0 {
+	if a.NeedsSources && (len(req.Passages) == 0 || otherGroup(req.Question, req.Passages)) {
 		res.Text, res.Outcome = notFound, "no_source" // no AI call: nothing to make up
 		return res
 	}
@@ -176,12 +176,12 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		res.Text, res.Outcome = aiDown, "error"
 		return res
 	}
-	text := dropTitleEcho(first.Text, req.Passages)
+	text := dropEcho(first.Text, req.Question, req.Passages)
 	if text == "" && strings.TrimSpace(first.Text) != "" {
 		// It only echoed a source title: ask the next allowed AI.
 		next, j, err := ask(ctx, call, eligible, idx+1, msgs, &res)
 		if err == nil {
-			text = dropTitleEcho(next.Text, req.Passages)
+			text = dropEcho(next.Text, req.Question, req.Passages)
 			first, idx = next, j
 			res.ProviderID, res.Model = eligible[j].ID, eligible[j].Model
 		}
@@ -291,22 +291,58 @@ func saysNotFound(text string) bool {
 	return notFoundRe.MatchString(text)
 }
 
+// staffGroups: kinds of staff whose rights differ. Rules for one group are
+// not an answer for another. Each group is listed with its other names.
+var staffGroups = [][]string{{"พกส", "พนักงานกระทรวงสาธารณสุข"}, {"พนักงานราชการ"}, {"ลูกจ้างประจำ"}, {"ลูกจ้างชั่วคราว"}, {"ลูกจ้างรายวัน"}, {"จ้างเหมาบริการ"}}
+
+// otherGroup: the question asks about a staff group that none of the
+// sources mentions (asked about พกส., found only civil-servant rules).
+func otherGroup(question string, ps []Passage) bool {
+	mentions := func(text string, names []string) bool {
+		for _, n := range names {
+			if strings.Contains(text, n) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, g := range staffGroups {
+		if !mentions(question, g) {
+			continue
+		}
+		covered := false
+		for _, p := range ps {
+			covered = covered || mentions(p.Title+"\n"+p.Text, g)
+		}
+		if !covered {
+			return true
+		}
+	}
+	return false
+}
+
 // titleEchoRe: a line that is only a source number and title ("[2] คู่มือ…").
+
 var titleEchoRe = regexp.MustCompile(`^[-•*\s]*(?:\[\d{1,2}\]\s*)?(.*?)[\s:：.]*$`)
 
-// dropTitleEcho removes lines that only repeat a source's title, as a small
-// model sometimes answers. The source stays cited when the rest of the
-// answer cites none. "" means nothing but titles was left.
-func dropTitleEcho(text string, ps []Passage) string {
-	if len(ps) == 0 {
-		return text
-	}
+// dropEcho removes lines that only repeat a source's title or the question,
+// as a small model sometimes answers. A dropped title's source stays cited
+// when the rest of the answer cites none. "" means nothing else was left.
+func dropEcho(text, question string, ps []Passage) string {
+	q := strings.TrimSpace(question)
 	var kept, cited []string
 	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
 		m := titleEchoRe.FindStringSubmatch(line)
+		body := ""
+		if m != nil {
+			body = strings.TrimSpace(strings.TrimPrefix(m[1], "คำถาม:"))
+		}
+		if q != "" && body == strings.TrimRight(q, " ?？") {
+			continue
+		}
 		echo := ""
 		for i, p := range ps {
-			if m != nil && m[1] != "" && m[1] == strings.TrimSpace(p.Title) {
+			if body != "" && m[1] == strings.TrimSpace(p.Title) {
 				echo = "[" + strconv.Itoa(i+1) + "]"
 			}
 		}

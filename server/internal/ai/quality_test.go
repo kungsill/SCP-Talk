@@ -405,3 +405,46 @@ func TestSaysNotFoundLongerWords(t *testing.T) {
 		}
 	}
 }
+
+// Round 4 (3 Dec 2026), the last batch.
+func TestRoundFourLastBatch(t *testing.T) {
+	// Thai digits count as digits when marking ("๓๐ วัน" has 30).
+	if c := checkIncludes([]string{"30"}, "ลาป่วยตั้งแต่ ๓๐ วันขึ้นไป"); !c.OK {
+		t.Error("Thai digits", c)
+	}
+	if c := checkExcludes([]string{"4417"}, "รหัส ๔๔๑๗"); c.OK {
+		t.Error("Thai digits in a banned code", c)
+	}
+
+	// An answer that only repeats the question says nothing: the next AI is asked.
+	q := "ราชาศัพท์ของคำว่า กิน สำหรับพระมหากษัตริย์คืออะไร"
+	replies := map[string]string{"router": "คำถาม: " + q, "typhoon": "เสวย ค่ะ"}
+	call := func(ctx context.Context, p ProviderConfig, msgs []Message, max int) (Reply, error) {
+		return Reply{Text: replies[p.ID]}, nil
+	}
+	router := local()
+	router.ID, router.Priority = "router", 0
+	res := Answer(context.Background(), call, Request{Question: q, Analysis: Analyze(q), Providers: []ProviderConfig{router, local()}})
+	if !strings.HasPrefix(res.Text, "เสวย") {
+		t.Errorf("question echo kept: %q", res.Text)
+	}
+
+	// Asked about a staff group the sources never mention: not found, even
+	// though rules for civil servants were found (REG-012).
+	q = "พนักงานกระทรวงสาธารณสุข (พกส.) ลาพักผ่อนได้ปีละกี่วัน"
+	ps := []Passage{{Title: "ระเบียบการลาของข้าราชการ", Text: "ข้าราชการมีสิทธิลาพักผ่อนประจำปีปีละ 10 วันทำการ", Level: Internal}}
+	calls := 0
+	count := func(ctx context.Context, p ProviderConfig, msgs []Message, max int) (Reply, error) {
+		calls++
+		return Reply{Text: "ลาพักผ่อนได้ปีละ 10 วันทำการค่ะ [1]"}, nil
+	}
+	res = Answer(context.Background(), count, Request{Question: q, Analysis: Analyze(q), Passages: ps, Providers: []ProviderConfig{local()}})
+	if res.Outcome != "no_source" || calls != 0 {
+		t.Errorf("another group's rules used for พกส.: %s calls=%d %q", res.Outcome, calls, res.Text)
+	}
+	ps[0].Text += " พนักงานกระทรวงสาธารณสุขลาพักผ่อนได้ปีละ 10 วันทำการ"
+	res = Answer(context.Background(), count, Request{Question: q, Analysis: Analyze(q), Passages: ps, Providers: []ProviderConfig{local()}})
+	if res.Outcome != "answered" {
+		t.Errorf("a source that covers พกส. was not used: %s", res.Outcome)
+	}
+}

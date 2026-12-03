@@ -130,11 +130,15 @@ func checkExpect(expect, answer, outcome string) EvalCheck {
 	return c
 }
 
-// squash: lower case without spaces, for matching phrases loosely.
+// squash: lower case without spaces and with Thai digits as 0-9 ("๓๐" is
+// 30), for matching phrases loosely.
 func squash(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
 			return -1
+		}
+		if r >= '๐' && r <= '๙' {
+			return '0' + (r - '๐')
 		}
 		return unicode.ToLower(r)
 	}, s)
