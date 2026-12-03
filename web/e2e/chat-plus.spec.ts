@@ -100,6 +100,13 @@ test('pictures sent together show as one set and open in the viewer', async ({ b
   const viewer = page0.getByRole('dialog', { name: 'ดูรูป' });
   await expect(viewer).toContainText('2/3');
   await expect(viewer.locator('.photo-stage img')).toBeVisible();
+  // Close and save sit in the top bar, side by side (a class shared with the
+  // profile-photo button once stacked them in the bottom-right corner).
+  const closeBox = await viewer.getByRole('button', { name: 'ปิด' }).boundingBox();
+  const saveBox = await viewer.getByRole('button', { name: 'บันทึกรูป' }).boundingBox();
+  expect(closeBox!.y).toBeLessThan(80);
+  expect(saveBox!.y).toBeLessThan(80);
+  expect(closeBox!.x).toBeLessThan(saveBox!.x - closeBox!.width);
   await page0.keyboard.press('ArrowRight');
   await expect(viewer).toContainText('3/3');
   await page0.keyboard.press('Escape');

@@ -59,7 +59,7 @@ export function MePage() {
       <section className="card me-card">
         <div className={'me-photo' + (photoBusy ? ' busy' : '')}>
           <Avatar name={user?.displayName ?? '?'} userId={user?.id} fileId={user?.avatarFileId} />
-          <label className="photo-btn" title="เปลี่ยนรูปโปรไฟล์">
+          <label className="me-photo-btn" title="เปลี่ยนรูปโปรไฟล์">
             <Camera size={16} aria-hidden />
             <input
               type="file"
