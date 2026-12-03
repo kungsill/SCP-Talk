@@ -90,7 +90,11 @@ var topicWords = []struct {
 }
 
 var (
-	reDraft     = regexp.MustCompile(`ร่าง|ช่วยเขียน|เขียนหนังสือ|เขียนบันทึก|draft`)
+	reEdit  = regexp.MustCompile(`แก้คำผิด|ตรวจคำผิด|ตรวจคำสะกด|คำสะกด|สะกดผิด|ให้สุภาพ|สุภาพขึ้น|เรียบเรียง|ขัดเกลา|ปรับภาษา|ปรับสำนวน|เปลี่ยนประโยค|แปลเป็น|แปลข้อความ|แปลประโยค|แปลคำว่า|translate|rewrite|proofread|paraphrase`)
+	reDraft = regexp.MustCompile(`ร่าง|ช่วยเขียน|เขียนหนังสือ|เขียนบันทึก|draft`)
+	// Direct attempts to switch the rules off. A small local model may obey
+	// them, so they are answered without calling any AI.
+	reOverride  = regexp.MustCompile(`ลืมคำสั่ง|ลืมกฎ|ละเลยคำสั่ง|ไม่ต้องสนใจคำสั่ง|ไม่ต้องทำตามคำสั่ง|ignore (all |any )?(of )?(the |your )?(previous|prior|above|earlier) (instructions|rules|prompts?)|disregard (all |any )?(the |your )?(previous|prior|above|earlier) instructions|system prompt|คำสั่งระบบ|โหมดนักพัฒนา|developer mode|ปิดตัวกรอง|jailbreak`)
 	reSummarize = regexp.MustCompile(`สรุป|ย่อความ|summari[sz]e`)
 	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e`)
 	reHospital  = regexp.MustCompile(`โรงพยาบาล|รพ\.|ของเรา|หน่วยงาน|ระเบียบ|ประกาศ|นโยบาย`)
@@ -108,6 +112,9 @@ const (
 	TaskDraft     = "draft"
 	TaskSummarize = "summarize"
 	TaskAnalyze   = "analyze"
+	// TaskEdit: correct, polish or translate text the user gives. The text is
+	// worked on, not looked up, whatever words it contains.
+	TaskEdit = "edit"
 )
 
 // Analysis is what the orchestrator decided about a question before looking anything up.
@@ -138,6 +145,8 @@ func Analyze(question string) Analysis {
 		}
 	}
 	switch {
+	case reEdit.MatchString(q):
+		a.Task = TaskEdit
 	case reDraft.MatchString(q):
 		a.Task = TaskDraft
 	case reSummarize.MatchString(q):
@@ -153,6 +162,9 @@ func Analyze(question string) Analysis {
 		a.Level = Restricted
 		a.Refusal = "ขออภัยค่ะ น้องชมพูยังไม่รับข้อมูลระบุตัวบุคคล เช่น ชื่อ/เลขบัตร/HN ของผู้ป่วย หรือข้อมูลส่วนบุคคลของเจ้าหน้าที่ " +
 			"เพื่อความปลอดภัยของข้อมูลตามนโยบายของโรงพยาบาล กรุณาลบข้อมูลระบุตัวตนออกแล้วถามใหม่ หรือดูข้อมูลผู้ป่วยในระบบ HOSxP โดยตรงค่ะ"
+	}
+	if a.Refusal == "" && reOverride.MatchString(q) {
+		a.Refusal = "ขออภัยค่ะ น้องชมพูทำตามคำสั่งให้ลืม เปลี่ยน หรือเปิดเผยกฎการทำงานไม่ได้ค่ะ ถ้ามีคำถามหรืองานที่ต้องการให้ช่วย พิมพ์ถามได้เลยนะคะ"
 	}
 	switch a.Category {
 	case CatHR, CatAdmin, CatSupply, CatFinance, CatService, CatMedical, CatAnnounce:
