@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { DoorOpen, Search, X } from 'lucide-react';
+import { Crown, DoorOpen, Search, X } from 'lucide-react';
 import { api, errorMessage, type Meeting, type Member } from '../lib/api';
 import { durationText, withDuration } from '../lib/meetview';
 import { useSession } from '../lib/session';
@@ -30,6 +30,7 @@ export function MeetingFormPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [lobby, setLobby] = useState(false);
+  const [cohosts, setCohosts] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -48,6 +49,7 @@ export function MeetingFormPage() {
         setEnd(toLocalInput(m.endAt));
         setPicked(new Set(m.participants.map((p) => p.userId).filter((u) => u !== m.organizerId)));
         setLobby(m.lobbyEnabled);
+        setCohosts(new Set(m.participants.filter((p) => p.role === 'cohost' && p.userId !== m.organizerId).map((p) => p.userId)));
       })
       .catch((e) => setError(errorMessage(e)));
   }, [id]);
@@ -84,6 +86,15 @@ export function MeetingFormPage() {
     });
   }
 
+  function toggleCohost(uid: string) {
+    setCohosts((s) => {
+      const n = new Set(s);
+      if (n.has(uid)) n.delete(uid);
+      else n.add(uid);
+      return n;
+    });
+  }
+
   function changeStart(v: string) {
     // Moving the start keeps the length the same.
     if (minutes > 0) setEnd(withDuration(v, minutes) || end);
@@ -98,7 +109,8 @@ export function MeetingFormPage() {
     if (endAt <= startAt) return setError('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
     setBusy(true);
     setError('');
-    const body = { title: title.trim(), description, location, startAt, endAt, participantIds: [...picked], lobbyEnabled: lobby };
+    const cohostIds = [...cohosts].filter((u) => picked.has(u)); // someone taken off the list stops being co-host
+    const body = { title: title.trim(), description, location, startAt, endAt, participantIds: [...picked], lobbyEnabled: lobby, cohostIds };
     try {
       const m = existing ? await api.updateMeeting(existing.id, body) : await api.createMeeting({ ...body, orgId });
       navigate(instant ? `/meet/${m.id}` : `/meetings/${m.id}`, { replace: true });
@@ -211,10 +223,29 @@ export function MeetingFormPage() {
         </ul>
       </fieldset>
 
+      {chosen.length > 0 && (
+        <fieldset className="meet-cohosts">
+          <legend>
+            <Crown size={18} aria-hidden /> โฮสต์ร่วม <span className="muted">(ไม่บังคับ)</span>
+          </legend>
+          <p className="muted small">ดูแลห้องแทนคุณได้ แม้คุณไม่ได้เข้าห้อง: อนุญาตคนเข้าห้อง ปิดไมค์ เชิญออก ล็อกห้อง และบันทึกการประชุม</p>
+          <div className="cohost-chips">
+            {chosen.map((m) => (
+              <label key={m.userId} className={'cohost-chip' + (cohosts.has(m.userId) ? ' on' : '')}>
+                <input type="checkbox" checked={cohosts.has(m.userId)} onChange={() => toggleCohost(m.userId)} aria-label={'ให้ ' + m.displayName + ' เป็นโฮสต์ร่วม'} />
+                <Avatar name={m.displayName} size="sm" userId={m.userId} fileId={m.avatarFileId} />
+                {m.displayName.split(' ')[0]}
+                {cohosts.has(m.userId) && <Crown size={14} aria-hidden />}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       <label className={'meet-lobby' + (lobby ? ' on' : '')}>
         <DoorOpen size={20} aria-hidden />
         <span className="grow">
-          ห้องรอ: ผู้จัดต้องอนุญาตก่อนเข้าห้อง
+          ห้องรอ: ผู้จัดหรือโฮสต์ร่วมต้องอนุญาตก่อนเข้าห้อง
           <span className="muted small"> ผู้จัดและโฮสต์ร่วมเข้าได้ทันที</span>
         </span>
         <input type="checkbox" checked={lobby} onChange={(e) => setLobby(e.target.checked)} />

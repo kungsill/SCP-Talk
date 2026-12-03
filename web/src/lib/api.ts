@@ -215,6 +215,8 @@ export interface MeetingInput {
   endAt?: number;
   participantIds?: string[];
   lobbyEnabled?: boolean;
+  /** The whole set of co-hosts (invited people who share the host controls). */
+  cohostIds?: string[];
 }
 
 export interface JoinGrant {

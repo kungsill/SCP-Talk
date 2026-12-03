@@ -90,6 +90,33 @@ type meetingInput struct {
 	EndAt          *int64    `json:"endAt"`
 	ParticipantIDs *[]string `json:"participantIds"`
 	LobbyEnabled   *bool     `json:"lobbyEnabled"`
+	// CohostIDs, when given, is the whole set of co-hosts: invited people who
+	// share the host controls, so the meeting can run without the organizer.
+	CohostIDs *[]string `json:"cohostIds"`
+}
+
+// cohostSet checks that the chosen co-hosts are among those invited; the
+// organizer is always the host and is skipped.
+func cohostSet(ids []string, organizer string, invited []string) (map[string]bool, error) {
+	in := map[string]bool{}
+	for _, p := range invited {
+		in[p] = true
+	}
+	out := map[string]bool{}
+	for _, id := range uniq(ids, organizer) {
+		if !in[id] {
+			return nil, badRequest("โฮสต์ร่วมต้องเป็นคนที่เชิญเข้าประชุม")
+		}
+		out[id] = true
+	}
+	return out, nil
+}
+
+func roleOf(cohosts map[string]bool, uid string) string {
+	if cohosts[uid] {
+		return "cohost"
+	}
+	return "member"
 }
 
 func validURL(u string) bool {
@@ -140,6 +167,14 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateOrgUsers(ctx, s.DB, *in.OrgID, parts); err != nil {
 		return err
 	}
+	var cohosts map[string]bool
+	if in.CohostIDs != nil {
+		c, cerr := cohostSet(*in.CohostIDs, me, parts)
+		if cerr != nil {
+			return cerr
+		}
+		cohosts = c
+	}
 	id := newID()
 	err := s.DB.InTx(ctx, func(tx *db.Tx) error {
 		t := now()
@@ -156,7 +191,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		for _, p := range parts {
-			if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id) VALUES (?, ?)`, id, p); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id, role) VALUES (?, ?, ?)`, id, p, roleOf(cohosts, p)); err != nil {
 				return err
 			}
 		}
@@ -263,6 +298,20 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	var cohosts map[string]bool
+	if in.CohostIDs != nil {
+		invited := newParts
+		if in.ParticipantIDs == nil {
+			for _, p := range m.Participants {
+				invited = append(invited, p.UserID)
+			}
+		}
+		c, cerr := cohostSet(*in.CohostIDs, m.OrganizerID, invited)
+		if cerr != nil {
+			return cerr
+		}
+		cohosts = c
+	}
 	timeChanged := start != m.StartAt || end != m.EndAt
 	var added, removed []string
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
@@ -321,10 +370,20 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 			}
 			for _, p := range newParts {
 				if !existing[p] {
-					if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id) VALUES (?, ?)`, id, p); err != nil {
+					if _, err := tx.Exec(ctx, `INSERT INTO meeting_participants (meeting_id, user_id, role) VALUES (?, ?, ?)`, id, p, roleOf(cohosts, p)); err != nil {
 						return err
 					}
 					added = append(added, p)
+				}
+			}
+		}
+		if cohosts != nil {
+			if _, err := tx.Exec(ctx, `UPDATE meeting_participants SET role = 'member' WHERE meeting_id = ? AND user_id <> ?`, id, m.OrganizerID); err != nil {
+				return err
+			}
+			for c := range cohosts {
+				if _, err := tx.Exec(ctx, `UPDATE meeting_participants SET role = 'cohost' WHERE meeting_id = ? AND user_id = ?`, id, c); err != nil {
+					return err
 				}
 			}
 		}
@@ -339,6 +398,9 @@ func (s *Server) updateMeeting(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.evictAsync(map[string][]string{id: removed}) // uninvited people leave a live room now
+	if cohosts != nil {
+		s.applyPermissionsAsync(id) // a live room picks up the new co-hosts' rights
+	}
 	var everyone, others []string
 	addedSet := map[string]bool{}
 	for _, a := range added {

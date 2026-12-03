@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Check, ChevronLeft, Clock, DoorOpen, HelpCircle, Link2, MapPin, Pencil, UserRound, Video, X } from 'lucide-react';
+import { Check, ChevronLeft, Clock, Crown, DoorOpen, HelpCircle, Link2, MapPin, Pencil, UserRound, Video, X } from 'lucide-react';
 import { api, errorMessage, isMeetingHost, type Attendance, type Meeting } from '../lib/api';
 import { dateTile, durationText, replyCounts, startsText } from '../lib/meetview';
 import { useSession } from '../lib/session';
@@ -58,6 +58,14 @@ export function MeetingDetailPage() {
     } catch (e) {
       setError(errorMessage(e));
     }
+  }
+
+  /** The organizer adds or drops one co-host; the rest stay as they are. */
+  function toggleCohost(uid: string) {
+    if (!m) return;
+    const cur = m.participants.filter((p) => p.role === 'cohost' && p.userId !== m.organizerId).map((p) => p.userId);
+    const next = cur.includes(uid) ? cur.filter((u) => u !== uid) : [...cur, uid];
+    return act(() => api.updateMeeting(m.id, { cohostIds: next }));
   }
 
   async function copyLink() {
@@ -128,7 +136,7 @@ export function MeetingDetailPage() {
           {m.lobbyEnabled && open && (
             <li>
               <DoorOpen size={17} aria-hidden />
-              <span>มีห้องรอ ผู้จัดอนุญาตก่อนเข้าห้อง</span>
+              <span>มีห้องรอ ผู้จัดหรือโฮสต์ร่วมอนุญาตก่อนเข้าห้อง</span>
             </li>
           )}
         </ul>
@@ -216,8 +224,21 @@ export function MeetingDetailPage() {
               <Avatar name={p.displayName} userId={p.userId} fileId={p.avatarFileId} />
               <span className="grow">
                 {p.displayName}
-                {p.role === 'cohost' && p.userId !== m.organizerId && <span className="muted small"> · โฮสต์ร่วม</span>}
+                {p.role === 'cohost' && p.userId !== m.organizerId && !(organizer && open) && <span className="muted small"> · โฮสต์ร่วม</span>}
               </span>
+              {organizer && open && p.userId !== m.organizerId && (
+                <button
+                  type="button"
+                  className={'cohost-toggle' + (p.role === 'cohost' ? ' on' : '')}
+                  aria-pressed={p.role === 'cohost'}
+                  aria-label={'ให้ ' + p.displayName + ' เป็นโฮสต์ร่วม'}
+                  title={p.role === 'cohost' ? 'โฮสต์ร่วม: ดูแลห้องแทนคุณได้ (กดเพื่อยกเลิก)' : 'ตั้งเป็นโฮสต์ร่วม: ให้ช่วยดูแลห้องแทนคุณ'}
+                  onClick={() => void toggleCohost(p.userId)}
+                >
+                  <Crown size={15} aria-hidden />
+                  {p.role === 'cohost' && <span>โฮสต์ร่วม</span>}
+                </button>
+              )}
               {p.userId === m.organizerId ? (
                 <span className="sbadge brand">ผู้จัด</span>
               ) : (

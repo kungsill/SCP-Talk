@@ -1423,6 +1423,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .dur-chips { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .error-text { color: var(--danger); }
 .meet-invite { gap: 0.6rem; }
+/* Co-hosts: picked from the people invited; they run the room when the organizer is away. */
+.meet-cohosts { gap: 0.5rem; }
+.meet-cohosts legend { display: inline-flex; align-items: center; gap: 0.4rem; }
+.meet-cohosts legend svg { color: #d39b00; }
+.meet-cohosts > p { margin: 0; }
+.cohost-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.cohost-chip { display: inline-flex !important; align-items: center; gap: 0.35rem; padding: 3px 0.7rem 3px 3px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.85rem; font-weight: 400; cursor: pointer; user-select: none; }
+.cohost-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.cohost-chip:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.cohost-chip.on { border-color: #e0a800; background: color-mix(in srgb, #f5b301 16%, transparent); }
+.cohost-chip.on svg { color: #b07d00; }
+.cohost-chip .chat-avatar.sm { width: 24px; height: 24px; font-size: 0.7rem; }
+.cohost-toggle { flex: none; display: inline-flex; align-items: center; gap: 0.25rem; height: 26px; padding: 0 0.45rem; border-radius: 999px; border: 1px dashed var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 0.78rem; cursor: pointer; }
+.cohost-toggle:hover { color: var(--text); border-style: solid; }
+.cohost-toggle.on { border: 1px solid #e0a800; background: color-mix(in srgb, #f5b301 16%, transparent); color: #8a6200; }
+:root[data-theme="dark"] .cohost-toggle.on, :root[data-theme="dark"] .cohost-chip.on svg { color: #ffcf4d; }
 .meet-invite-bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .meet-invite-bar .search { max-width: none; min-width: 200px; }
 .meet-pick { max-height: 320px; }
