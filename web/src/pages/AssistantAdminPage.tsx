@@ -20,11 +20,12 @@ import { DeptPicker, type Dept } from './DeptPicker';
 import { FileCard } from './FileCard';
 import { useOrg } from './Layout';
 import { AssistantWorkAdmin } from './AssistantWorkAdmin';
+import { AssistantEvalTab } from './AssistantEval';
 import { assistantTools } from '../lib/assistant-tools';
 
 // จัดการ › น้องชมพู: turn it on, its policy, AI providers, knowledge base, statistics.
 
-type Tab = 'overview' | 'providers' | 'kb' | 'work';
+type Tab = 'overview' | 'providers' | 'kb' | 'work' | 'eval';
 
 export function AssistantAdminPage() {
   const { org } = useOrg();
@@ -74,6 +75,7 @@ export function AssistantAdminPage() {
                 ['providers', 'ผู้ให้บริการ AI', Cpu],
                 ['kb', 'คลังความรู้', BookOpen],
                 ['work', 'ระบบงานและกลุ่มทดลอง', ShieldCheck],
+                ['eval', 'ห้องทดสอบ', FlaskConical],
               ] as const
             ).map(([id, label, Icon]) => (
               <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
@@ -85,6 +87,7 @@ export function AssistantAdminPage() {
           {tab === 'providers' && <Providers orgId={org.id} />}
           {tab === 'kb' && <Knowledge orgId={org.id} />}
           {tab === 'work' && <AssistantWorkAdmin orgId={org.id} />}
+          {tab === 'eval' && <AssistantEvalTab orgId={org.id} />}
         </>
       )}
     </section>
@@ -232,7 +235,7 @@ function Bars({ title, data, names }: { title: string; data: Record<string, numb
   );
 }
 
-const roleNames: Record<string, string> = { general: 'ทั่วไป', it: 'IT', analysis: 'วิเคราะห์/สรุป/ร่าง', medical: 'การแพทย์' };
+const roleNames: Record<string, string> = { general: 'ทั่วไป', it: 'IT', analysis: 'วิเคราะห์/สรุป/ร่าง', medical: 'การแพทย์', judge: 'ผู้ตรวจห้องทดสอบ' };
 
 function Providers({ orgId }: { orgId: string }) {
   const [list, setList] = useState<AIProvider[] | null>(null);
