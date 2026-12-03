@@ -125,8 +125,8 @@ export function isVoice(f: { name: string; mime: string }): boolean {
   return f.mime.startsWith('audio/') || f.name.startsWith('ข้อความเสียง-');
 }
 
-/** A video in the chat: its thumbnail first, plays right here when tapped. */
-export function VideoMessage({ id, name, size, mime, thumbId }: { id: string; name: string; size: number; mime: string; thumbId?: string }) {
+/** A video in the chat: its thumbnail first; tapped, it opens in the viewer (onOpen) or plays right here. */
+export function VideoMessage({ id, name, size, mime, thumbId, onOpen }: { id: string; name: string; size: number; mime: string; thumbId?: string; onOpen?: () => void }) {
   const [url, setUrl] = useState('');
   const [poster, setPoster] = useState('');
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -151,6 +151,7 @@ export function VideoMessage({ id, name, size, mime, thumbId }: { id: string; na
   }, [thumbId]);
   if (url) return <video className="video-msg" controls autoPlay playsInline preload="metadata" poster={poster || undefined} src={url} aria-label={name} />;
   const play = () => {
+    if (onOpen) return onOpen();
     setState('loading');
     chat
       .fileBlob(id)

@@ -8,7 +8,7 @@ import { useSession } from '../lib/session';
 import { formatDate, formatTime } from '../lib/time';
 import { FileCard } from './FileCard';
 import { firstLink, LinkPreview } from './LinkPreview';
-import { isPhoto, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoViewer';
+import { isMedia, photoSets, PhotoGrid, PhotoViewer, usePhoto } from './PhotoViewer';
 import { avatarColor, dayLabel, messageRuns } from '../lib/chatview';
 import { Avatar } from './Avatar';
 import { useOrg } from './Layout';
@@ -235,9 +235,9 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
   const onDuty = Object.values(presence).filter((p) => p.status === 'on_duty').length;
   const peer = conv?.peerId ? presence[conv.peerId] : undefined;
   const runs = useMemo(() => messageRuns(msgs), [msgs]);
-  // Pictures sent together show as one grid; the viewer swipes through all of them.
+  // Pictures sent together show as one grid; the viewer swipes through all pictures and videos.
   const { sets: photoSetsById, inSet } = useMemo(() => photoSets(msgs), [msgs]);
-  const pictures = useMemo(() => msgs.filter(isPhoto), [msgs]);
+  const pictures = useMemo(() => msgs.filter(isMedia), [msgs]);
   // How far everyone else has read, for "อ่านแล้ว" beside my messages.
   const othersRead = useMemo(() => (conv?.members ?? []).filter((m) => m.userId !== user?.id).map((m) => m.lastReadSeq ?? 0), [conv?.members, user?.id]);
   const unreadAt = readFrom?.id === id ? msgs.find((m) => m.seq > readFrom.seq && m.senderId !== user?.id && m.type !== 'system')?.id : undefined;
@@ -767,7 +767,7 @@ function MessageRow(p: RowProps) {
           ) : m.type === 'file' && m.file && isVoice(m.file) ? (
             <AudioMessage id={m.file.id} name={m.file.name} mime={m.file.mime} />
           ) : m.type === 'file' && m.file && m.file.mime.startsWith('video/') ? (
-            <VideoMessage id={m.file.id} name={m.file.name} size={m.file.size} mime={m.file.mime} thumbId={m.file.thumbId} />
+            <VideoMessage id={m.file.id} name={m.file.name} size={m.file.size} mime={m.file.mime} thumbId={m.file.thumbId} onOpen={() => p.onOpenPhoto(m.id)} />
           ) : m.type === 'file' && m.file ? (
             <FileLink id={m.file.id} name={m.file.name} size={m.file.size} mime={m.file.mime} />
           ) : m.pollId ? (

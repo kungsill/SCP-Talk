@@ -1969,7 +1969,9 @@ button.read-mark:hover { text-decoration: underline; }
 .photo-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 1.5rem; font-weight: 700; }
 @media (max-width: 760px) { .conversation .bubble.media:has(.photo-grid) { width: min(74vw, 300px); } }
 /* Full-screen viewer */
-.photo-viewer { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: grid; grid-template-rows: auto 1fr; touch-action: none; animation: fade-in 0.15s ease-out; }
+.photo-viewer { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; display: grid; grid-template-rows: auto 1fr auto; touch-action: none; animation: fade-in 0.15s ease-out; overflow: hidden; }
+/* The picture itself, blurred and dark, behind everything (like Facebook). */
+.photo-backdrop { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(36px) brightness(0.35); pointer-events: none; }
 .photo-top { display: flex; align-items: center; gap: 0.4rem; padding: calc(0.4rem + env(safe-area-inset-top)) 0.5rem 0.4rem; background: linear-gradient(rgb(0 0 0 / 0.6), transparent); z-index: 1; }
 .photo-title { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
 .photo-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1987,6 +1989,18 @@ button.read-mark:hover { text-decoration: underline; }
 .photo-stage img { position: absolute; inset: 0 0 env(safe-area-inset-bottom); width: 100%; height: calc(100% - env(safe-area-inset-bottom)); object-fit: contain;
   transform-origin: center; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .photo-stage .spinner { border-color: rgb(255 255 255 / 0.25); border-top-color: #fff; }
+.photo-stage.video { cursor: default; touch-action: auto; }
+.photo-stage.video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; outline: none; }
+/* Thumbnails of the chat's pictures and videos (like LINE). */
+.photo-strip { position: relative; display: flex; justify-content: safe center; gap: 6px; overflow-x: auto; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: rgb(0 0 0 / 0.55); scrollbar-width: none; }
+.photo-strip::-webkit-scrollbar { display: none; }
+.strip-tile { position: relative; flex: none; width: 56px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #222; cursor: pointer; opacity: 0.6; }
+.strip-tile:hover { opacity: 0.9; }
+.strip-tile.on { border-color: #fff; opacity: 1; }
+.strip-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.strip-tile .photo-wait { position: absolute; inset: 0; }
+.strip-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.8)); }
+@media (max-width: 760px) { .strip-tile { width: 44px; height: 44px; } }
 .photo-nav { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0;
   background: rgb(255 255 255 / 0.14); color: #fff; cursor: pointer; }
 .photo-nav.prev { left: 12px; } .photo-nav.next { right: 12px; }

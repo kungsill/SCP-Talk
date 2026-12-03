@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Forward, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft, ChevronRight, Download, Forward, Play, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { chat, type Message } from '../lib/api';
 import { formatTime } from '../lib/time';
 import { saveBlob } from '../lib/download';
 import { contentSize, FIT, MAX_ZOOM, panBy, zoomAt, type View } from '../lib/photozoom';
+import { isPhoto, isVideo, stripRange } from '../lib/mediaview';
 
 // Chat pictures: one shared cache, a grid for pictures sent together, and a
 // full-screen viewer that swipes through every picture in the chat (like LINE).
@@ -43,9 +45,37 @@ export function usePhoto(fileId: string | undefined): string {
   return url;
 }
 
-/** Pictures in a chat that the viewer can show. */
-export function isPhoto(m: Message): boolean {
-  return m.type === 'image' && !m.recalled && !!m.file;
+export { isMedia, isPhoto } from '../lib/mediaview';
+
+/** A file as an object URL while shown (videos: not cached, they can be large). */
+function useFileUrl(fileId: string | undefined, mime: string): string {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    setUrl('');
+    if (!fileId) return;
+    let live = true;
+    let u = '';
+    chat
+      .fileBlob(fileId)
+      .then((b) => {
+        u = URL.createObjectURL(mime ? new Blob([b], { type: mime }) : b);
+        if (live) setUrl(u);
+        else URL.revokeObjectURL(u);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [fileId, mime]);
+  return url;
+}
+
+/** The small picture of a photo or video, for the strip. */
+function useThumb(m: Message | undefined): string {
+  const photo = usePhoto(m && isPhoto(m) ? m.file!.id : undefined);
+  const poster = useFileUrl(m && isVideo(m) ? m.file!.thumbId : undefined, 'image/jpeg');
+  return photo || poster;
 }
 
 /** Pictures one person sent together (within 2 minutes, nothing in between) form a set. */
@@ -97,11 +127,15 @@ function GridTile({ m, more, onOpen }: { m: Message; more: number; onOpen: () =>
   );
 }
 
-/** Full-screen pictures: swipe or arrows to move, zoom (wheel, pinch, double-click, buttons), save, forward. */
+/** Full-screen pictures and videos of a chat (like LINE): swipe, arrows or the strip to move;
+ *  pictures zoom (wheel, pinch, double-click, buttons); save, forward. */
 export function PhotoViewer({ items, start, onClose, onForward }: { items: Message[]; start: string; onClose: () => void; onForward?: (m: Message) => void }) {
   const [index, setIndex] = useState(() => Math.max(0, items.findIndex((m) => m.id === start)));
   const m = items[Math.min(index, items.length - 1)];
-  const url = usePhoto(m?.file?.id);
+  const video = !!m && isVideo(m);
+  const url = usePhoto(m && isPhoto(m) ? m.file!.id : undefined);
+  const videoUrl = useFileUrl(video ? m.file!.id : undefined, m?.file?.mime ?? '');
+  const backdrop = useThumb(m);
   const [busy, setBusy] = useState(false);
   const [view, setViewState] = useState<View>(FIT);
   const viewRef = useRef<View>(FIT);
@@ -133,40 +167,44 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
     [measure, setView],
   );
 
-  useEffect(() => setView(FIT), [index, setView]); // each picture opens fitted
+  useEffect(() => {
+    setView(FIT); // each picture opens fitted
+  }, [index, setView]);
 
   useEffect(() => {
     // Load the neighbours so swiping feels instant.
     for (const d of [-1, 1]) {
       const n = items[index + d];
-      if (n?.file) void photoUrl(n.file.id).catch(() => undefined);
+      if (n && isPhoto(n)) void photoUrl(n.file!.id).catch(() => undefined); // not videos: too big to fetch ahead
     }
   }, [index, items]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      else if ((e.target as HTMLElement | null)?.tagName === 'VIDEO') return; // its own keys: seek, play
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'ArrowRight') go(1);
+      else if (video) return;
       else if (e.key === '+' || e.key === '=') zoomBy(1.5);
       else if (e.key === '-') zoomBy(1 / 1.5);
       else if (e.key === '0') setView(FIT);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [go, onClose, zoomBy, setView]);
+  }, [go, onClose, zoomBy, setView, video]);
 
   useEffect(() => {
     // The wheel zooms around the cursor (a passive listener could not stop the page scrolling).
     const el = stage.current;
-    if (!el) return;
+    if (!el || video) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       zoomBy(Math.exp(-e.deltaY * 0.002), { x: e.clientX, y: e.clientY });
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
-  }, [zoomBy, m]);
+  }, [zoomBy, m, video]);
 
   const startGesture = () => {
     const ps = [...pointers.current.values()];
@@ -177,8 +215,11 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
 
   if (!m) return null;
   const zoomed = view.scale > 1;
-  return (
+  // On document.body: the chat panel is its own stacking context, and a full-screen
+  // viewer inside it sat below things like the notification offer.
+  return createPortal(
     <div className="photo-viewer" role="dialog" aria-label="ดูรูป">
+      {backdrop && <img className="photo-backdrop" src={backdrop} alt="" aria-hidden />}
       <header className="photo-top">
         <button type="button" className="photo-btn" aria-label="ปิด" onClick={onClose}>
           <X size={22} aria-hidden />
@@ -189,24 +230,28 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
             {formatTime(m.createdAt)} · {index + 1}/{items.length}
           </span>
         </span>
-        <button type="button" className="photo-btn zoom-ctl" aria-label="ซูมออก" disabled={!zoomed} onClick={() => zoomBy(1 / 1.5)}>
-          <ZoomOut size={20} aria-hidden />
-        </button>
-        <button type="button" className="photo-zoom zoom-ctl" aria-label="พอดีจอ" title="พอดีจอ" disabled={!zoomed} onClick={() => setView(FIT)}>
-          {Math.round(view.scale * 100)}%
-        </button>
-        <button type="button" className="photo-btn zoom-ctl" aria-label="ซูมเข้า" disabled={view.scale >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>
-          <ZoomIn size={20} aria-hidden />
-        </button>
+        {!video && (
+          <>
+            <button type="button" className="photo-btn zoom-ctl" aria-label="ซูมออก" disabled={!zoomed} onClick={() => zoomBy(1 / 1.5)}>
+              <ZoomOut size={20} aria-hidden />
+            </button>
+            <button type="button" className="photo-zoom zoom-ctl" aria-label="พอดีจอ" title="พอดีจอ" disabled={!zoomed} onClick={() => setView(FIT)}>
+              {Math.round(view.scale * 100)}%
+            </button>
+            <button type="button" className="photo-btn zoom-ctl" aria-label="ซูมเข้า" disabled={view.scale >= MAX_ZOOM} onClick={() => zoomBy(1.5)}>
+              <ZoomIn size={20} aria-hidden />
+            </button>
+          </>
+        )}
         {onForward && (
-          <button type="button" className="photo-btn" aria-label="ส่งต่อรูปนี้" onClick={() => onForward(m)}>
+          <button type="button" className="photo-btn" aria-label={video ? 'ส่งต่อวิดีโอนี้' : 'ส่งต่อรูปนี้'} onClick={() => onForward(m)}>
             <Forward size={20} aria-hidden />
           </button>
         )}
         <button
           type="button"
           className="photo-btn"
-          aria-label="บันทึกรูป"
+          aria-label={video ? 'บันทึกวิดีโอ' : 'บันทึกรูป'}
           disabled={busy}
           onClick={() => {
             setBusy(true);
@@ -220,6 +265,16 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
           <Download size={20} aria-hidden />
         </button>
       </header>
+      {video ? (
+        // A video plays with the browser's own controls; no zoom or swipe on it.
+        <div className="photo-stage video">
+          {videoUrl ? (
+            <video key={m.id} src={videoUrl} poster={backdrop || undefined} controls autoPlay playsInline aria-label={m.file?.name} />
+          ) : (
+            <span className="spinner" />
+          )}
+        </div>
+      ) : (
       <div
         ref={stage}
         className={'photo-stage' + (zoomed ? ' zoomed' : '')}
@@ -282,16 +337,51 @@ export function PhotoViewer({ items, start, onClose, onForward }: { items: Messa
           <span className="spinner" />
         )}
       </div>
+      )}
+      {items.length > 1 && <MediaStrip items={items} index={index} onPick={setIndex} />}
       {index > 0 && (
-        <button type="button" className="photo-nav prev" aria-label="รูปก่อนหน้า" onClick={() => go(-1)}>
+        <button type="button" className="photo-nav prev" aria-label="ก่อนหน้า" onClick={() => go(-1)}>
           <ChevronLeft size={28} aria-hidden />
         </button>
       )}
       {index < items.length - 1 && (
-        <button type="button" className="photo-nav next" aria-label="รูปถัดไป" onClick={() => go(1)}>
+        <button type="button" className="photo-nav next" aria-label="ถัดไป" onClick={() => go(1)}>
           <ChevronRight size={28} aria-hidden />
         </button>
       )}
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Thumbnails of the pictures and videos around the current one; tap to jump. */
+function MediaStrip({ items, index, onPick }: { items: Message[]; index: number; onPick: (i: number) => void }) {
+  const [from, to] = stripRange(index, items.length, 12);
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Braces: newer browsers return a promise from scrollIntoView, and an effect may only return a cleanup.
+    current.current?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [index]);
+  return (
+    <nav className="photo-strip" aria-label="รูปและวิดีโอในแชต">
+      {items.slice(from, to).map((it, k) => (
+        <StripTile key={it.id} m={it} on={from + k === index} tileRef={from + k === index ? current : undefined} onClick={() => onPick(from + k)} />
+      ))}
+    </nav>
+  );
+}
+
+function StripTile({ m, on, tileRef, onClick }: { m: Message; on: boolean; tileRef?: Ref<HTMLButtonElement>; onClick: () => void }) {
+  const thumb = useThumb(m);
+  const video = isVideo(m);
+  return (
+    <button ref={tileRef} type="button" className={'strip-tile' + (on ? ' on' : '')} aria-current={on || undefined} onClick={onClick} aria-label={(video ? 'วิดีโอ ' : 'รูป ') + (m.file?.name ?? '')}>
+      {thumb ? <img src={thumb} alt="" /> : <span className="photo-wait" />}
+      {video && (
+        <span className="strip-play" aria-hidden>
+          <Play size={16} fill="currentColor" />
+        </span>
+      )}
+    </button>
   );
 }
