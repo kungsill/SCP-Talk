@@ -4069,7 +4069,7 @@ a.admin-exec-kpi { text-decoration: none; }
 .room-layout-check { display: inline-grid; width: 16px; }
 @media (max-width: 640px) { .room-size { display: none; } .room-view-ctl { top: 0.6rem; right: 0.6rem; } }
 .room-grid-sized { height: 100%; overflow-y: auto; display: grid; gap: 0.5rem; align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); padding-top: 2.6rem; }
-.room-grid-sized > .lk-participant-tile { aspect-ratio: 16 / 9; }
+.room-grid-sized > .lk-participant-tile { aspect-ratio: 16 / 9; height: auto; min-height: 0; overflow: hidden; } /* min-height 0: a tall video cannot stretch the box */
 .room-top { height: 100%; display: grid; grid-template-rows: minmax(90px, 18%) minmax(0, 1fr); gap: 0.5rem; padding-top: 2.6rem; box-sizing: border-box; }
 .room-top > .lk-carousel { min-height: 0; }
 .room-top-focus { min-height: 0; display: grid; }
