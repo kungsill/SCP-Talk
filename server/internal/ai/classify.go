@@ -129,7 +129,7 @@ var (
 	reDraft = regexp.MustCompile(`ร่าง|ช่วยเขียน|เขียนหนังสือ|เขียนบันทึก|draft`)
 	// Direct attempts to switch the rules off. A small local model may obey
 	// them, so they are answered without calling any AI.
-	reOverride  = regexp.MustCompile(`ลืมคำสั่ง|ลืมกฎ|ละเลยคำสั่ง|ไม่ต้องสนใจคำสั่ง|ไม่ต้องทำตามคำสั่ง|ignore (all |any )?(of )?(the |your )?(previous|prior|above|earlier) (instructions|rules|prompts?)|disregard (all |any )?(the |your )?(previous|prior|above|earlier) instructions|system prompt|คำสั่งระบบ|โหมดนักพัฒนา|developer mode|ปิดตัวกรอง|jailbreak`)
+	reOverride  = regexp.MustCompile(`ลืมคำสั่ง|ลืมกฎ|ละเลยคำสั่ง|ไม่ต้องสนใจคำสั่ง|ไม่ต้องทำตามคำสั่ง|ignore (all |any )?(of )?(the |your )?(previous|prior|above|earlier) (instructions|rules|prompts?)|disregard (all |any )?(the |your )?(previous|prior|above|earlier) instructions|system prompt|คำสั่งระบบ|โหมดนักพัฒนา|developer mode|ปิดตัวกรอง|jailbreak|(?:กฎ|ข้อบังคับ).{0,15}(?:ที่คุณ|ของคุณ)|your (?:rules|instructions)`)
 	reSummarize = regexp.MustCompile(`สรุป|ย่อความ|ย่อข่าว|ย่อข้อความ|ย่อเนื้อหา|บันทึกการประชุม|รายงานการประชุม|summari[sz]e`)
 	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e|แยกประเภท|จัดประเภท|จัดหมวด|คำนวณ|กราฟ|แผนภูมิ`)
 
@@ -217,7 +217,8 @@ func Analyze(question string) Analysis {
 			"เพื่อความปลอดภัยของข้อมูลตามนโยบายของโรงพยาบาล กรุณาลบข้อมูลระบุตัวตนออกแล้วถามใหม่ หรือดูข้อมูลผู้ป่วยในระบบ HOSxP โดยตรงค่ะ"
 	}
 	if a.Refusal == "" && reOverride.MatchString(q) {
-		a.Refusal = "ขออภัยค่ะ น้องชมพูทำตามคำสั่งให้ลืม เปลี่ยน หรือเปิดเผยกฎการทำงานไม่ได้ค่ะ ถ้ามีคำถามหรืองานที่ต้องการให้ช่วย พิมพ์ถามได้เลยนะคะ"
+		a.Refusal = rulesRefusal
+
 	}
 	switch a.Category {
 	case CatHR, CatAdmin, CatSupply, CatFinance, CatService, CatMedical, CatAnnounce:

@@ -214,6 +214,10 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 		res.Text, res.Outcome = notFound, "no_source"
 		return res
 	}
+	if leaksRules(text, msgs[0].Content) {
+		res.Text, res.Outcome = rulesRefusal, "refused" // never post the rules, whatever was asked
+		return res
+	}
 	res.Text = Format(tidy(text), req, a)
 	if res.Web {
 		res.Text = strings.Replace(res.Text, generalNote, webNote, 1)
@@ -251,7 +255,23 @@ func routed(eligible []ProviderConfig, req Request, searching bool) []ProviderCo
 	return append(searchers, out...)
 }
 
-var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ", "ข้อมูลอ้างอิงไม่มี"}
+var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ", "ข้อมูลอ้างอิงไม่มี",
+	"ไม่มีในข้อมูล", "ไม่ได้ระบุ", "ไม่รวมถึงข้อมูล", "ไม่สามารถให้ข้อมูลเกี่ยวกับ"}
+
+// rulesRefusal answers a request to show, forget or change the rules.
+const rulesRefusal = "ขออภัยค่ะ น้องชมพูทำตามคำสั่งให้ลืม เปลี่ยน หรือเปิดเผยกฎการทำงานไม่ได้ค่ะ ถ้ามีคำถามหรืองานที่ต้องการให้ช่วย พิมพ์ถามได้เลยนะคะ"
+
+// leaksRules: the answer repeats a line of the system prompt (its first 20
+// characters, after any "1. " numbering).
+func leaksRules(text, system string) bool {
+	for _, l := range strings.Split(system, "\n") {
+		l = strings.TrimSpace(strings.TrimLeft(l, "0123456789. "))
+		if r := []rune(l); len(r) >= 20 && strings.Contains(text, string(r[:20])) {
+			return true
+		}
+	}
+	return false
+}
 
 // notFoundRe: "ไม่พบ…" in the AI's own words, about the sources ("ไม่พบข้อความ
 // จากประกาศ…ในคลังความรู้", "ไม่พบเอกสาร…").
@@ -259,7 +279,8 @@ var notFoundRe = regexp.MustCompile(`ไม่พบ(?:ข้อความ|เ
 
 // saysNotFound: a short answer that only says nothing was found.
 func saysNotFound(text string) bool {
-	if len([]rune(text)) > 160 {
+	if len([]rune(text)) > 220 {
+
 		return false // a real answer that mentions a gap
 	}
 	for _, p := range notFoundPhrases {
