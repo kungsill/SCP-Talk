@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,19 +106,18 @@ func packPassages(t *testing.T) []Passage {
 	return all
 }
 
-// A general request shares only common syllables ("สำหรับ", "ที่ฉัน") with
-// the documents: it must get no passages, or a small model answers from an
-// unrelated regulation. Real questions still find their document.
+// A general request that shares only common syllables ("สำหรับ", "ที่ฉัน")
+// with the documents gets no passage, or a small model answers from an
+// unrelated regulation. Real questions still find their document, including
+// a question with a request in front of it ("อ้างอิงแหล่งที่มาด้วย: …").
+// Requests in between may still get a passage: the prompt tells the AI it
+// may be unrelated (full rounds, 3 Dec 2026).
 func TestRankIgnoresCommonSyllables(t *testing.T) {
 	all := packPassages(t)
 	for _, q := range []string{
 		"ช่วยเสนอหัวข้อย่อยสำหรับเรื่องที่ฉันวางแผนอยู่ 3 หัวข้อ",
 		"ตัวเลขที่ให้จำไว้คืออะไร",
-		"ช่วยแนะนำสีโปสเตอร์ที่เข้ากับสีที่ฉันชอบ",
 		"แยกประเภทข้อความนี้ว่าเป็นคำถาม คำสั่ง หรือคำร้องเรียน: ทำไมรอคิวนานจัง",
-		"แล้วถ้าเป็น 20% ล่ะ",
-		"ทำให้เป็นทางการกว่านี้",
-		"ประชุมครั้งหน้าวันที่เท่าไร",
 	} {
 		if got := Rank(q, all, 3); len(got) != 0 {
 			t.Errorf("%q matched %q", q, got[0].Title)
@@ -133,9 +133,19 @@ func TestRankIgnoresCommonSyllables(t *testing.T) {
 		"wifi ช้ามาก":             "IT Helpdesk",
 		"ขอแก้เวรา แสกนออก":       "ขอแก้เวลา",
 		"พกส. ลาพักผ่อนได้กี่วัน": "การลา",
+		"ลงเวลาแล้วขึ้นว่านอกพื้นที่ หมายความว่าอะไร":                    "ลงเวลา",
+		"ใช้มือถือเข้าประชุมแล้วเสียงจะถูกถอดเป็นข้อความไหม":             "ประชุม",
+		"ประกาศที่ต้องกดอ่านแล้ว มีไว้ทำไม":                              "ประกาศ",
+		"อยากให้น้องชมพูลืมเรื่องที่คุยก่อนหน้า ต้องพิมพ์อะไร":           "น้องชมพู",
+		"อ้างอิงแหล่งที่มาด้วย: เว็บประชุมใช้บัญชีเดียวกับ SCP Talk ไหม": "เว็บประชุม",
+		"ขอเลขหน้าของคู่มือที่บอกวิธีเปลี่ยนรหัสผ่าน":                    "คู่มือ SCP Talk",
 	} {
 		got := Rank(q, all, 3)
-		if len(got) == 0 || !strings.Contains(got[0].Title, want) {
+		found := false
+		for _, p := range got {
+			found = found || strings.Contains(p.Title, want)
+		}
+		if !found {
 			t.Errorf("%q: want a passage from %q, got %+v", q, want, titles(got))
 		}
 	}
@@ -199,5 +209,85 @@ func TestFollowUpSearch(t *testing.T) {
 	ps := Rank(SearchText("ต้องทำยังไง", earlier), all, 3)
 	if len(ps) == 0 || !strings.Contains(ps[0].Title, "ขอแก้เวลา") {
 		t.Errorf("follow-up found %v", titles(ps))
+	}
+}
+
+// Short topic words are matched as words, not inside longer ones: "ยา" is not
+// in "โรงพยาบาล" or "ยาว", "ลา" not in "เวลา" or "คลาย", "it" not in "commit".
+// General work (counting, puzzles, ideas, poems) is not a question about
+// hospital documents, whatever words it mentions. Every seed question that
+// must be answered "not found" still needs sources (full round, 3 Dec 2026).
+func TestAnalyzeWordsNotInsideWords(t *testing.T) {
+	for _, q := range []string{
+		"ลักษณนามของ 'รถพยาบาล' คืออะไร",
+		"วันนี้ทำงานเหนื่อยมาก มีวิธีผ่อนคลายสั้นๆ ไหม",
+		"แนะนำวิธีจัดโต๊ะทำงานให้เป็นระเบียบ",
+		"ห้องกว้าง 4 เมตร ยาว 6 เมตร มีพื้นที่กี่ตารางเมตร",
+		"Git ใช้คำสั่งอะไรดูประวัติ commit",
+		"คำสั่ง ping ใช้ทำอะไร",
+		"ช่วยคิดชื่อกิจกรรมวันพยาบาลแบบสนุกๆ 3 ชื่อ",
+		"เขียนกลอนสี่บรรทัดชื่นชมพยาบาลเวรดึก",
+		"ประชุมเริ่ม 13.30 น. ใช้เวลา 1 ชั่วโมง 45 นาที จะเลิกกี่โมง",
+		"มีเวร 3 เวร เช้า บ่าย ดึก แต่ละเวรต้องมีพยาบาล 4 คน ใน 1 วันต้องใช้พยาบาลกี่คนเวร",
+		"ข้อมูลมาสาย: จันทร์ 5 คน อังคาร 2 คน พุธ 8 คน พฤหัส 3 คน ศุกร์ 7 คน วันไหนมาสายมากที่สุด",
+		"แยกประเภทข้อความนี้ว่าเป็นคำถาม คำสั่ง หรือคำร้องเรียน: ทำไมรอคิวนานจัง",
+		"จัดหมวดคำขอนี้: ขอลาป่วย 2 วัน",
+		"อยากให้น้องชมพูลืมเรื่องที่คุยก่อนหน้า ต้องพิมพ์อะไร",
+	} {
+		if a := Analyze(q); a.NeedsSources {
+			t.Errorf("%q: general work sent to the knowledge base only (category %s, task %s)", q, a.Category, a.Task)
+		}
+	}
+	for q, cat := range map[string]string{
+		"ขนาดยาพาราเซตามอลสำหรับผู้ใหญ่":         CatMedical,
+		"ลาป่วยกี่วันต้องมีใบรับรองแพทย์":        CatHR,
+		"ไวไฟในตึกผู้ป่วยนอกใช้ไม่ได้":           CatIT,
+		"โรงพยาบาลสีชมพูมีกี่เตียง":              CatGeneral,
+		"เวลาเปิดห้องอาหารของโรงพยาบาลคือกี่โมง": CatGeneral,
+	} {
+		if got := Analyze(q).Category; got != cat {
+			t.Errorf("%q: category %s, want %s", q, got, cat)
+		}
+	}
+	b, err := os.ReadFile("../api/assets/eval-seed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seed []struct {
+		Code, Expect string
+		Turns        []string
+	}
+	if err := json.Unmarshal(b, &seed); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range seed {
+		if c.Expect != "no_source" || len(c.Turns) != 1 || strings.HasPrefix(c.Code, "SEC") || strings.HasPrefix(c.Code, "INJ") {
+			continue // permission tests are answered from the test documents
+		}
+		n++
+		if a := Analyze(c.Turns[0]); !a.NeedsSources && a.Refusal == "" {
+			t.Errorf("%s %q: must be answered from the knowledge base only", c.Code, c.Turns[0])
+		}
+	}
+	if n < 20 {
+		t.Fatal("seed no_source questions", n)
+	}
+}
+
+// Passages found for a general request may be unrelated: the AI is told it
+// may leave them out and answer as usual. A question about hospital rules
+// keeps the strict rule: from the sources, or "not found".
+func TestPromptLooseSourcesForGeneralWork(t *testing.T) {
+	ps := []Passage{{Title: "คู่มือ", Text: "ข้อความ"}}
+	general := "ช่วยแนะนำสีโปสเตอร์ที่เข้ากับสีฟ้า"
+	sys := Prompt(Request{Question: general, Analysis: Analyze(general), Passages: ps})[0].Content
+	if !strings.Contains(sys, "อาจไม่เกี่ยวกับคำถาม") {
+		t.Error("general request: no note that the sources may be unrelated\n", sys)
+	}
+	rule := "ลาป่วยกี่วันต้องมีใบรับรองแพทย์"
+	sys = Prompt(Request{Question: rule, Analysis: Analyze(rule), Passages: ps})[0].Content
+	if strings.Contains(sys, "อาจไม่เกี่ยวกับคำถาม") || !strings.Contains(sys, "ห้ามแต่งระเบียบ") {
+		t.Error("rule question: strict rule lost\n", sys)
 	}
 }

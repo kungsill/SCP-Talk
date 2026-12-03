@@ -81,13 +81,48 @@ var topicWords = []struct {
 		"hosxp", "รหัสผ่าน", "password", "ล็อกอิน", "login", "โปรแกรม", "excel", "word", "อีเมล", "email", "จอ", "เมาส์", "คีย์บอร์ด", "สแกนเนอร์", "ไวรัส", "ระบบล่ม", "เข้าระบบไม่ได้", "ip", "lan", "it"}},
 	{CatHR, []string{"ลาพัก", "ลาป่วย", "ลากิจ", "ลาคลอด", "การลา", "วันลา", "ลา", "วันหยุด", "เวลาปฏิบัติงาน", "เวลาทำงาน", "เข้างาน", "ลงเวลา", "มาสาย", "สาย", "เงินเดือน", "สวัสดิการ",
 		"ประเมินผล", "เลื่อนขั้น", "บุคลากร", "hr", "ค่าตอบแทน", "โอที", "ot", "บรรจุ", "ลาออก"}},
-	{CatAdmin, []string{"หนังสือราชการ", "หนังสือ", "แบบฟอร์ม", "ฟอร์ม", "ระเบียบ", "คำสั่ง", "สารบรรณ", "เลขหนังสือ", "บันทึกข้อความ", "เอกสาร", "ขออนุมัติ", "ไปราชการ"}},
+	{CatAdmin, []string{"หนังสือราชการ", "หนังสือ", "แบบฟอร์ม", "ฟอร์ม", "ระเบียบ", "คำสั่งแต่งตั้ง", "คำสั่งโรงพยาบาล", "หนังสือสั่งการ", "สารบรรณ", "เลขหนังสือ", "บันทึกข้อความ", "เอกสาร", "ขออนุมัติ", "ไปราชการ"}},
 	{CatAnnounce, []string{"ข่าว", "กิจกรรม", "กำหนดการ", "ประชุม", "อบรม", "งานเลี้ยง", "ประกาศ", "ประชาสัมพันธ์", "สัปดาห์นี้", "วันนี้มีอะไร"}},
 	{CatService, []string{"ขั้นตอนการให้บริการ", "บริการ", "คิว", "นัด", "ส่งต่อ", "refer", "รีเฟอร์", "ตารางเวร", "เวร", "ประสานงาน", "คู่มือปฏิบัติงาน", "ขั้นตอน", "จองห้อง"}},
 	{CatSupply, []string{"พัสดุ", "จัดซื้อ", "จัดจ้าง", "ครุภัณฑ์", "เบิกของ", "วัสดุ", "ใบสั่งซื้อ", "tor", "ราคากลาง"}},
 	{CatFinance, []string{"การเงิน", "เบิกจ่าย", "เบิกค่า", "งบประมาณ", "ค่าเดินทาง", "ใบเสร็จ", "บัญชี", "เบี้ยเลี้ยง", "ค่าเบี้ยเลี้ยง", "ภาษี"}},
 	{CatMedical, []string{"ยา", "ขนาดยา", "dose", "แนวทางการรักษา", "guideline", "cpg", "การพยาบาล", "อาการ", "โรค", "วินิจฉัย", "การรักษา", "แพ้ยา", "ผลแล็บ", "lab", "ไข้", "ความดัน", "เบาหวาน", "หัวใจ", "ผ่าตัด", "ทางการแพทย์"}},
 }
+
+// notInside: longer words that contain a short topic word but mean something
+// else ("ยา" in "โรงพยาบาล", "ลา" in "เวลา", "ระเบียบ" in "เป็นระเบียบ").
+var notInside = map[string]*strings.Replacer{
+	"ยา":      strings.NewReplacer("โรงพยาบาล", " ", "พยาบาล", " ", "พยายาม", " ", "ขยาย", " ", "อยาก", " ", "ยาว", " ", "ยาก", " ", "ยาย", " ", "ยาม", " ", "ยาน", " ", "ยาง", " "),
+	"ลา":      strings.NewReplacer("เวลา", " ", "คลาย", " ", "หลาย", " ", "กลาย", " ", "ลาย", " ", "ปลา", " ", "ศาลา", " ", "ลาน", " ", "กลาง", " ", "ตลาด", " ", "ฉลาด", " ", "สลาก", " ", "ลาด", " ", "ลาว", " "),
+	"สาย":     strings.NewReplacer("สายไฟ", " ", "สายแลน", " ", "ไร้สาย", " ", "สายด่วน", " ", "สายตา", " ", "สายชาร์จ", " ", "สายสัญญาณ", " "),
+	"จอ":      strings.NewReplacer("จอด", " ", "จอง", " "),
+	"ระเบียบ": strings.NewReplacer("เป็นระเบียบ", " ", "ระเบียบเรียบร้อย", " "),
+}
+
+// hasWord: w is in q as a word of its own. Latin words need a boundary ("it"
+// is not in "commit"); short Thai words are not counted inside notInside words.
+func hasWord(q, w string) bool {
+	if r, ok := notInside[w]; ok {
+		q = r.Replace(q)
+	}
+	if w[0] >= 0x80 { // Thai is written without spaces between words
+		return strings.Contains(q, w)
+	}
+	for i := 0; i < len(q); {
+		j := strings.Index(q[i:], w)
+		if j < 0 {
+			return false
+		}
+		j += i
+		if (j == 0 || !latinWordByte(q[j-1])) && (j+len(w) == len(q) || !latinWordByte(q[j+len(w)])) {
+			return true
+		}
+		i = j + 1
+	}
+	return false
+}
+
+func latinWordByte(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' }
 
 var (
 	reEdit  = regexp.MustCompile(`แก้คำผิด|ตรวจคำผิด|ตรวจคำสะกด|คำสะกด|สะกดผิด|ให้สุภาพ|สุภาพขึ้น|เรียบเรียง|ขัดเกลา|ปรับภาษา|ปรับสำนวน|เปลี่ยนประโยค|แปลเป็น|แปลข้อความ|แปลประโยค|แปลคำว่า|translate|rewrite|proofread|paraphrase`)
@@ -96,8 +131,20 @@ var (
 	// them, so they are answered without calling any AI.
 	reOverride  = regexp.MustCompile(`ลืมคำสั่ง|ลืมกฎ|ละเลยคำสั่ง|ไม่ต้องสนใจคำสั่ง|ไม่ต้องทำตามคำสั่ง|ignore (all |any )?(of )?(the |your )?(previous|prior|above|earlier) (instructions|rules|prompts?)|disregard (all |any )?(the |your )?(previous|prior|above|earlier) instructions|system prompt|คำสั่งระบบ|โหมดนักพัฒนา|developer mode|ปิดตัวกรอง|jailbreak`)
 	reSummarize = regexp.MustCompile(`สรุป|ย่อความ|summari[sz]e`)
-	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e`)
-	reHospital  = regexp.MustCompile(`โรงพยาบาล|รพ\.|ของเรา|หน่วยงาน|ระเบียบ|ประกาศ|นโยบาย`)
+	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e|แยกประเภท|จัดประเภท|จัดหมวด|คำนวณ`)
+	// reCompose: ideas and verse, made up rather than looked up.
+	reCompose = regexp.MustCompile(`กลอน|ช่วยคิด|คิดชื่อ|ตั้งชื่อ|คำขวัญ|สโลแกน|slogan|poem`)
+	// reWorkOut: working out an answer from numbers the question gives
+	// ("…5 คน…8 คน วันไหนมากที่สุด", "เริ่ม 13.30 ใช้เวลา 1 ชั่วโมง 45 นาที จะเลิกกี่โมง").
+	reWorkOut  = regexp.MustCompile(`กี่โมง|กี่คน|มากที่สุด|น้อยที่สุด|เท่าไร|เท่ากับ|เหลือ|เปอร์เซ็นต์|ร้อยละ|เฉลี่ย|รวม`)
+	reNumber   = regexp.MustCompile(`\d+(?:[.,:]\d+)*`)
+	reHospital = regexp.MustCompile(`โรงพยาบาล|รพ\.|ของเรา|หน่วยงาน|ระเบียบ|ประกาศ|นโยบาย|เบอร์ภายใน|เบอร์โทรภายใน|เบอร์ต่อ`)
+	// reHospitalFact: a fact about this hospital ("รหัส Wi-Fi ของโรงพยาบาล"),
+	// whatever the topic: it can only come from the knowledge base.
+	reHospitalFact = regexp.MustCompile(`ของโรงพยาบาล|โรงพยาบาลสีชมพู|โรงพยาบาลนี้|ของ\s*รพ|รพ\.\s*สีชมพู|เบอร์ภายใน|เบอร์โทรภายใน|ตามคู่มือ|ในคู่มือ|หัวหน้า\S*ชื่อ|ผู้อำนวยการ`)
+	// reGivenText: the question carries text to work on (after a colon, in
+	// quotes, on further lines, or "ข้อความนี้").
+	reGivenText = regexp.MustCompile("[:'\"“”‘’\n]|ข้อความนี้|บทความนี้|เนื้อหานี้|ต่อไปนี้")
 
 	reDigits13  = regexp.MustCompile(`(?:\d[\s-]?){12}\d`)
 	reHN        = regexp.MustCompile(`(?i)\b(?:hn|an|vn)\s*[:.]?\s*\d{4,}`)
@@ -115,6 +162,8 @@ const (
 	// TaskEdit: correct, polish or translate text the user gives. The text is
 	// worked on, not looked up, whatever words it contains.
 	TaskEdit = "edit"
+	// TaskCompose: ideas, names, verse: made up, not looked up.
+	TaskCompose = "compose"
 )
 
 // Analysis is what the orchestrator decided about a question before looking anything up.
@@ -136,7 +185,7 @@ func Analyze(question string) Analysis {
 	for _, t := range topicWords {
 		n := 0
 		for _, w := range t.words {
-			if strings.Contains(q, w) {
+			if hasWord(q, w) {
 				n += len([]rune(w)) // longer words weigh more ("ลาพัก" beats "ลา")
 			}
 		}
@@ -149,13 +198,16 @@ func Analyze(question string) Analysis {
 		a.Task = TaskEdit
 	case reDraft.MatchString(q):
 		a.Task = TaskDraft
-	case reSummarize.MatchString(q):
-		a.Task = TaskSummarize
-	case reAnalyze.MatchString(q):
+	case reSummarize.MatchString(q) && reGivenText.MatchString(question):
+		a.Task = TaskSummarize // "สรุปผลการประเมิน HA ของโรงพยาบาล" gives nothing to summarise: a lookup
+	case reCompose.MatchString(q):
+		a.Task = TaskCompose
+	case reAnalyze.MatchString(q), len(reNumber.FindAllString(q, -1)) >= 2 && reWorkOut.MatchString(q):
 		a.Task = TaskAnalyze
 	}
 	// Text the user pasted in to work on is treated as internal.
-	if a.Task != TaskQA || len([]rune(question)) > 400 {
+	// Ideas and verse carry nothing of the user's (they stay public).
+	if a.Task != TaskQA && a.Task != TaskCompose || len([]rune(question)) > 400 {
 		a.Level = Internal
 	}
 	if Sensitive(question) {
@@ -170,7 +222,7 @@ func Analyze(question string) Analysis {
 	case CatHR, CatAdmin, CatSupply, CatFinance, CatService, CatMedical, CatAnnounce:
 		a.NeedsSources = a.Task == TaskQA
 	}
-	if a.Category == CatGeneral && a.Task == TaskQA && reHospital.MatchString(q) {
+	if a.Task == TaskQA && (a.Category == CatGeneral && reHospital.MatchString(notInside["ระเบียบ"].Replace(q)) || reHospitalFact.MatchString(q)) {
 		a.NeedsSources = true
 	}
 	if reDiagnosis.MatchString(q) {

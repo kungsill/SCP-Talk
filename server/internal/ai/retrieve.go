@@ -154,8 +154,10 @@ func Rank(question string, passages []Passage, limit int) []Passage {
 		// Require a real share of the question to appear, not one common syllable.
 		// Common pieces ("สำหรับ", "ที่ฉัน") are in almost every document, so the
 		// share is weighted: a general request that only shares those gets no
-		// passage, and a small model is not led to answer from an unrelated rule.
-		if float64(matched)/float64(len(q)) < 0.34 || covered/weight < 0.4 || score <= 0 {
+		// passage. Real questions with a request in front ("อ้างอิงแหล่งที่มาด้วย:
+		// …") cover about 0.3, so the bar is low; passages that still slip
+		// through come with a prompt that says they may be unrelated.
+		if float64(matched)/float64(len(q)) < 0.34 || covered/weight < 0.27 || score <= 0 {
 			continue
 		}
 		p.Score = score * float64(matched) / float64(len(q))
