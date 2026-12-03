@@ -76,6 +76,18 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
           })}>
             <BookOpen size={16} aria-hidden /> เพิ่มคู่มือ SCP Talk เข้าคลังความรู้
           </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            title="ระเบียบการลาของข้าราชการ พ.ศ. 2555, เบี้ยเลี้ยงและค่าที่พักไปราชการ (ฉบับที่ 3 พ.ศ. 2565) และ FAQ ไอทีทั่วไป จากแหล่งราชการที่เผยแพร่"
+            onClick={() => void act(async () => {
+              const r = await evaluation.importManual(orgId, 'gov');
+              return `ระเบียบราชการ: เพิ่ม ${r.added} ฉบับ ปรับเป็นฉบับใหม่ ${r.updated} ฉบับ มีอยู่แล้ว ${r.skipped} ฉบับ (ใช้กับข้าราชการ ประเภทอื่นให้ถามงานบุคคล)`;
+            })}
+          >
+            <BookOpen size={16} aria-hidden /> เพิ่มระเบียบราชการเข้าคลังความรู้
+          </button>
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>
             <Plus size={16} aria-hidden /> เพิ่มคำถาม
           </button>

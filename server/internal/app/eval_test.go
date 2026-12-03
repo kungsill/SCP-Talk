@@ -803,3 +803,29 @@ func TestEvalManualImport(t *testing.T) {
 		t.Fatal("the manual is used for staff questions", c.llm.last())
 	}
 }
+
+// The public-regulation pack (ระเบียบราชการ) goes in the same way as the manual,
+// and น้องชมพู then answers leave questions from it.
+func TestEvalGovPackImport(t *testing.T) {
+	c := setupChompoo(t)
+	var got map[string]int
+	if st := c.admin.call("POST", "/api/v1/assistant/eval/manual", map[string]any{"orgId": c.org, "pack": "gov"}, &got); st != 200 || got["added"] < 4 {
+		t.Fatal("import", st, got)
+	}
+	if st := c.admin.call("POST", "/api/v1/assistant/eval/manual", map[string]any{"orgId": c.org, "pack": "nope"}, nil); st != 400 {
+		t.Fatal("unknown pack", st)
+	}
+	var n int
+	c.e.app.Server.DB.QueryRow(context.Background(), `SELECT COUNT(*) FROM kb_documents WHERE org_id = ? AND category = 'ระเบียบราชการ (เผยแพร่)' AND classification = 'public' AND status = 'active'`, c.org).Scan(&n)
+	if n != got["added"] {
+		t.Fatal("documents", n, got)
+	}
+	var room map[string]string
+	c.admin.call("POST", "/api/v1/assistant/open", map[string]any{"orgId": c.org}, &room)
+	waitReply(c.e, c.admin, room["conversationId"], c.botID, 0)
+	sendText(c.e, c.admin, room["conversationId"], "ข้าราชการลาพักผ่อนสะสมได้สูงสุดกี่วันทำการ")
+	waitReply(c.e, c.admin, room["conversationId"], c.botID, 1)
+	if !strings.Contains(c.llm.last(), "30 วันทำการ") {
+		t.Fatal("leave rules reached the AI", c.llm.last())
+	}
+}

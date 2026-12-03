@@ -58,9 +58,16 @@ func TestEvalSeedValid(t *testing.T) {
 	if err != nil || len(files) < 8 || len(files) > 12 {
 		t.Fatal("manual files", len(files), err)
 	}
-	for _, f := range files {
+	gov, err := evalPackFiles(knowledgePackByKey("gov"))
+	if err != nil || len(gov) < 4 {
+		t.Fatal("public regulation files", len(gov), err)
+	}
+	for _, f := range append(files, gov...) {
 		if f.Title == "" || utf8.RuneCountInString(f.Text) < 400 {
-			t.Fatal("manual file", f.Name, f.Title, utf8.RuneCountInString(f.Text))
+			t.Fatal("knowledge file", f.Name, f.Title, utf8.RuneCountInString(f.Text))
 		}
+	}
+	if len(knowledgePacks) != 2 || knowledgePackByKey("nope").Key != "" {
+		t.Fatal("packs", knowledgePacks)
 	}
 }

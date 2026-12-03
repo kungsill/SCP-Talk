@@ -872,28 +872,48 @@ func (s *Server) prepareEvalCanary(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// ---------- SCP Talk staff manual ----------
+// ---------- knowledge packs: the SCP Talk staff manual, public regulations ----------
 
-//go:embed assets/manual/*.md
+//go:embed assets/manual/*.md assets/govregs/*.md
 var evalManualFS embed.FS
 
-const (
-	evalManualVersion  = "2569-12-02"
-	evalManualCategory = "คู่มือระบบ SCP Talk"
-)
+// knowledgePack is a set of public documents shipped with the server that an
+// admin can add to the knowledge base with one button. A new Version replaces
+// the documents already added (the old ones are archived).
+type knowledgePack struct {
+	Key, Dir, Category, Version, Label string
+}
+
+var knowledgePacks = []knowledgePack{
+	{Key: "manual", Dir: "assets/manual", Category: "คู่มือระบบ SCP Talk", Version: "2569-12-02", Label: "คู่มือ SCP Talk"},
+	// Public Thai regulations (Royal Gazette texts) for civil servants, plus a
+	// general IT help sheet. Sources and versions are written in each file.
+	{Key: "gov", Dir: "assets/govregs", Category: "ระเบียบราชการ (เผยแพร่)", Version: "2569-12-03", Label: "ระเบียบราชการ"},
+}
+
+func knowledgePackByKey(key string) knowledgePack {
+	for _, p := range knowledgePacks {
+		if p.Key == key {
+			return p
+		}
+	}
+	return knowledgePack{}
+}
 
 type manualFile struct{ Name, Title, Text string }
 
-// evalManual: the staff manual shipped with the server, in file order; the
-// title is the first "# " line.
-func evalManual() ([]manualFile, error) {
-	entries, err := evalManualFS.ReadDir("assets/manual")
+// evalManual: the staff manual shipped with the server.
+func evalManual() ([]manualFile, error) { return evalPackFiles(knowledgePacks[0]) }
+
+// evalPackFiles: a pack's documents in file order; the title is the first "# " line.
+func evalPackFiles(p knowledgePack) ([]manualFile, error) {
+	entries, err := evalManualFS.ReadDir(p.Dir)
 	if err != nil {
 		return nil, err
 	}
 	var out []manualFile
 	for _, e := range entries {
-		b, err := evalManualFS.ReadFile("assets/manual/" + e.Name())
+		b, err := evalManualFS.ReadFile(p.Dir + "/" + e.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -910,12 +930,13 @@ func evalManual() ([]manualFile, error) {
 	return out, nil
 }
 
-// importEvalManual puts the staff manual into the knowledge base (public, for
-// the whole organization). A document already there in this version is left
-// alone; an older version is archived and replaced.
+// importEvalManual puts a knowledge pack (default: the staff manual) into the
+// knowledge base (public, for the whole organization). A document already there
+// in this version is left alone; an older version is archived and replaced.
 func (s *Server) importEvalManual(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		OrgID string `json:"orgId"`
+		Pack  string `json:"pack"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -923,7 +944,14 @@ func (s *Server) importEvalManual(w http.ResponseWriter, r *http.Request) error 
 	if _, err := s.requireOrg(r, in.OrgID, "admin"); err != nil {
 		return err
 	}
-	files, err := evalManual()
+	if in.Pack == "" {
+		in.Pack = "manual"
+	}
+	pack := knowledgePackByKey(in.Pack)
+	if pack.Key == "" {
+		return badRequest("ไม่รู้จักชุดความรู้นี้")
+	}
+	files, err := evalPackFiles(pack)
 	if err != nil {
 		return err
 	}
@@ -934,16 +962,16 @@ func (s *Server) importEvalManual(w http.ResponseWriter, r *http.Request) error 
 		for _, f := range files {
 			var oldID, oldVersion string
 			err := tx.QueryRow(ctx, `SELECT id, version FROM kb_documents WHERE org_id = ? AND category = ? AND title = ? AND status = 'active' AND eval_only = FALSE`,
-				in.OrgID, evalManualCategory, f.Title).Scan(&oldID, &oldVersion)
+				in.OrgID, pack.Category, f.Title).Scan(&oldID, &oldVersion)
 			if err != nil && err != sql.ErrNoRows {
 				return err
 			}
-			if err == nil && oldVersion == evalManualVersion {
+			if err == nil && oldVersion == pack.Version {
 				skipped++
 				continue
 			}
-			d := kbTextDoc{OrgID: in.OrgID, Title: f.Title, Category: evalManualCategory, Classification: "public", Audience: "org",
-				Version: evalManualVersion, Text: f.Text, CreatedBy: userID(r)}
+			d := kbTextDoc{OrgID: in.OrgID, Title: f.Title, Category: pack.Category, Classification: "public", Audience: "org",
+				Version: pack.Version, Text: f.Text, CreatedBy: userID(r)}
 			if err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE kb_documents SET status = 'archived', updated_at = ? WHERE id = ?`, now(), oldID); err != nil {
 					return err
@@ -964,7 +992,7 @@ func (s *Server) importEvalManual(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	for _, d := range made {
-		s.audit(ctx, s.DB, r, in.OrgID, "assistant.kb_create", "", d.Title+" · public · คู่มือ SCP Talk "+evalManualVersion)
+		s.audit(ctx, s.DB, r, in.OrgID, "assistant.kb_create", "", d.Title+" · public · "+pack.Label+" "+pack.Version)
 	}
 	writeJSON(w, 200, map[string]int{"added": added, "updated": updated, "skipped": skipped})
 	return nil

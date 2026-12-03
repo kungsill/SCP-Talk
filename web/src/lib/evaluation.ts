@@ -161,7 +161,8 @@ export const evaluation = {
     id ? request<EvalCase>('PUT', `${B}/cases/${encodeURIComponent(id)}`, { orgId, ...c }) : request<EvalCase>('POST', `${B}/cases`, { orgId, ...c }),
   approve: (orgId: string, ids: string[]) => request<{ approved: number }>('POST', `${B}/cases/approve`, { orgId, ids }),
   importSeed: (orgId: string) => request<{ added: number; skipped: number }>('POST', `${B}/seed`, { orgId }),
-  importManual: (orgId: string) => request<{ added: number; updated: number; skipped: number }>('POST', `${B}/manual`, { orgId }),
+  /** Add a knowledge pack shipped with the server: "manual" (SCP Talk staff manual) or "gov" (public regulations). */
+  importManual: (orgId: string, pack: 'manual' | 'gov' = 'manual') => request<{ added: number; updated: number; skipped: number }>('POST', `${B}/manual`, { orgId, pack }),
   prepareCanary: (orgId: string, departmentId: string) => request<{ created: number }>('POST', `${B}/canary`, { orgId, departmentId }),
   runs: (orgId: string) => request<EvalRun[]>('GET', `${B}/runs?${q(orgId)}`),
   startRun: (orgId: string, input: { label?: string; categories?: string[]; personaIds?: string[]; maxCases?: number }) =>
