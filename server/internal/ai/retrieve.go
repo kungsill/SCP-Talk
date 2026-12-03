@@ -160,7 +160,20 @@ func Rank(question string, passages []Passage, limit int) []Passage {
 		if float64(matched)/float64(len(q)) < 0.34 || covered/weight < 0.27 || score <= 0 {
 			continue
 		}
-		p.Score = score * float64(matched) / float64(len(q))
+		// The document's title names its subject: a question its title answers
+		// ("ค่าเช่าที่พัก…") ranks above a document that only shares the
+		// surrounding words ("เหมาจ่าย", "ข้าราชการระดับ", "วันละ").
+		inTitle := 0.0
+		title := map[string]bool{}
+		for _, t := range Terms(p.Title) {
+			title[t] = true
+		}
+		for _, t := range q {
+			if title[t] {
+				inTitle += idf(t)
+			}
+		}
+		p.Score = score * float64(matched) / float64(len(q)) * (1 + inTitle/weight)
 		out = append(out, p)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })

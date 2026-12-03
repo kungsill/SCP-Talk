@@ -330,3 +330,35 @@ func TestAnswerSkipsTitleEcho(t *testing.T) {
 		t.Fatalf("only echoes: %s %q", res.Outcome, res.Text)
 	}
 }
+
+// Second batch from the full round (3 Dec 2026).
+func TestAnalyzeAndRankSecondBatch(t *testing.T) {
+	// Lodging is finance and found by its own document, not the per diem one.
+	q := "ค่าเช่าที่พักแบบเหมาจ่ายของข้าราชการระดับชำนาญการ เบิกได้วันละเท่าไร"
+	if a := Analyze(q); a.Category != CatFinance || !a.NeedsSources {
+		t.Errorf("lodging: %s needs=%v", a.Category, a.NeedsSources)
+	}
+	if ps := Rank(q, packPassages(t), 3); len(ps) == 0 || !strings.HasPrefix(ps[0].Title, "ค่าเช่าที่พัก") {
+		t.Errorf("lodging ranked %v", titles(ps))
+	}
+	// Minutes from given text, steps known to everyone, and chart advice are not lookups.
+	for _, q := range []string{
+		"ทำบันทึกการประชุมสั้นๆ จากข้อความนี้: หัวหน้าแจ้งให้ทุกคนส่งแผนอบรมภายในวันศุกร์",
+		"การล้างมือ 7 ขั้นตอนมีอะไรบ้าง",
+		"ควรใช้กราฟแบบไหนแสดงสัดส่วนงบประมาณของแต่ละฝ่ายในปีเดียว",
+	} {
+		if a := Analyze(q); a.NeedsSources {
+			t.Errorf("%q: %s/%s needs sources", q, a.Category, a.Task)
+		}
+	}
+	// The AI names the document it used; a memo has its headings.
+	rule := "ลาพักผ่อนต้องยื่นล่วงหน้ากี่วันตามระเบียบโรงพยาบาลสีชมพู"
+	sys := Prompt(Request{Question: rule, Analysis: Analyze(rule), Passages: []Passage{{Title: "ระเบียบการลาของข้าราชการ", Text: "x"}}})[0].Content
+	if !strings.Contains(sys, "ห้ามบอกว่าเป็นระเบียบของโรงพยาบาล") {
+		t.Error("prompt does not keep national rules apart from the hospital's\n", sys)
+	}
+	draft := "ช่วยร่างหนังสือภายในขอเชิญประชุมคณะทำงาน วันจันทร์หน้า เวลา 09.00 น."
+	if sys := Prompt(Request{Question: draft, Analysis: Analyze(draft)})[0].Content; !strings.Contains(sys, "เรื่อง") || !strings.Contains(sys, "เรียน") {
+		t.Error("draft prompt without memo headings\n", sys)
+	}
+}

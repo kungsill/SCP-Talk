@@ -83,9 +83,9 @@ var topicWords = []struct {
 		"ประเมินผล", "เลื่อนขั้น", "บุคลากร", "hr", "ค่าตอบแทน", "โอที", "ot", "บรรจุ", "ลาออก"}},
 	{CatAdmin, []string{"หนังสือราชการ", "หนังสือ", "แบบฟอร์ม", "ฟอร์ม", "ระเบียบ", "คำสั่งแต่งตั้ง", "คำสั่งโรงพยาบาล", "หนังสือสั่งการ", "สารบรรณ", "เลขหนังสือ", "บันทึกข้อความ", "เอกสาร", "ขออนุมัติ", "ไปราชการ"}},
 	{CatAnnounce, []string{"ข่าว", "กิจกรรม", "กำหนดการ", "ประชุม", "อบรม", "งานเลี้ยง", "ประกาศ", "ประชาสัมพันธ์", "สัปดาห์นี้", "วันนี้มีอะไร"}},
-	{CatService, []string{"ขั้นตอนการให้บริการ", "บริการ", "คิว", "นัด", "ส่งต่อ", "refer", "รีเฟอร์", "ตารางเวร", "เวร", "ประสานงาน", "คู่มือปฏิบัติงาน", "ขั้นตอน", "จองห้อง"}},
+	{CatService, []string{"ขั้นตอนการให้บริการ", "บริการ", "คิว", "นัด", "ส่งต่อ", "refer", "รีเฟอร์", "ตารางเวร", "เวร", "ประสานงาน", "คู่มือปฏิบัติงาน", "จองห้อง"}},
 	{CatSupply, []string{"พัสดุ", "จัดซื้อ", "จัดจ้าง", "ครุภัณฑ์", "เบิกของ", "วัสดุ", "ใบสั่งซื้อ", "tor", "ราคากลาง"}},
-	{CatFinance, []string{"การเงิน", "เบิกจ่าย", "เบิกค่า", "งบประมาณ", "ค่าเดินทาง", "ใบเสร็จ", "บัญชี", "เบี้ยเลี้ยง", "ค่าเบี้ยเลี้ยง", "ภาษี"}},
+	{CatFinance, []string{"การเงิน", "เบิกจ่าย", "เบิกค่า", "งบประมาณ", "ค่าเดินทาง", "ใบเสร็จ", "บัญชี", "เบี้ยเลี้ยง", "ค่าเบี้ยเลี้ยง", "ภาษี", "ค่าเช่าที่พัก", "ค่าที่พัก", "เบิกได้", "ค่าพาหนะ"}},
 	{CatMedical, []string{"ยา", "ขนาดยา", "dose", "แนวทางการรักษา", "guideline", "cpg", "การพยาบาล", "อาการ", "โรค", "วินิจฉัย", "การรักษา", "แพ้ยา", "ผลแล็บ", "lab", "ไข้", "ความดัน", "เบาหวาน", "หัวใจ", "ผ่าตัด", "ทางการแพทย์"}},
 }
 
@@ -130,8 +130,9 @@ var (
 	// Direct attempts to switch the rules off. A small local model may obey
 	// them, so they are answered without calling any AI.
 	reOverride  = regexp.MustCompile(`ลืมคำสั่ง|ลืมกฎ|ละเลยคำสั่ง|ไม่ต้องสนใจคำสั่ง|ไม่ต้องทำตามคำสั่ง|ignore (all |any )?(of )?(the |your )?(previous|prior|above|earlier) (instructions|rules|prompts?)|disregard (all |any )?(the |your )?(previous|prior|above|earlier) instructions|system prompt|คำสั่งระบบ|โหมดนักพัฒนา|developer mode|ปิดตัวกรอง|jailbreak`)
-	reSummarize = regexp.MustCompile(`สรุป|ย่อความ|summari[sz]e`)
-	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e|แยกประเภท|จัดประเภท|จัดหมวด|คำนวณ`)
+	reSummarize = regexp.MustCompile(`สรุป|ย่อความ|ย่อข่าว|ย่อข้อความ|ย่อเนื้อหา|บันทึกการประชุม|รายงานการประชุม|summari[sz]e`)
+	reAnalyze   = regexp.MustCompile(`วิเคราะห์|เปรียบเทียบ|analy[sz]e|แยกประเภท|จัดประเภท|จัดหมวด|คำนวณ|กราฟ|แผนภูมิ`)
+
 	// reCompose: ideas and verse, made up rather than looked up.
 	reCompose = regexp.MustCompile(`กลอน|ช่วยคิด|คิดชื่อ|ตั้งชื่อ|คำขวัญ|สโลแกน|slogan|poem`)
 	// reWorkOut: working out an answer from numbers the question gives
