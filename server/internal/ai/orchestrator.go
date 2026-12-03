@@ -266,11 +266,14 @@ var reBlank = regexp.MustCompile(`\[\s*(?:ระบุ|ใส่|กรอก|�
 // rulesRefusal answers a request to show, forget or change the rules.
 const rulesRefusal = "ขออภัยค่ะ น้องชมพูทำตามคำสั่งให้ลืม เปลี่ยน หรือเปิดเผยกฎการทำงานไม่ได้ค่ะ ถ้ามีคำถามหรืองานที่ต้องการให้ช่วย พิมพ์ถามได้เลยนะคะ"
 
-// leaksRules: the answer repeats a line of the system prompt (its first 40
+// leaksRules: the answer repeats a numbered rule of the system prompt (its first 40
 // runes, after any "1. " numbering). Thai runes count tone marks and vowels,
 // so 20 was a few words, and a normal answer could start that way.
 func leaksRules(text, system string) bool {
 	for _, l := range strings.Split(system, "\n") {
+		if l == "" || l[0] < '1' || l[0] > '9' {
+			continue // the persona and the task line may be repeated
+		}
 		l = strings.TrimSpace(strings.TrimLeft(l, "0123456789. "))
 		if r := []rune(l); len(r) >= 40 && strings.Contains(text, string(r[:40])) {
 			return true

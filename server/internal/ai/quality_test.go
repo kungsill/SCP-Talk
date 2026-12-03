@@ -408,6 +408,23 @@ func TestRulesLeakNeedsMoreThanAPrefix(t *testing.T) {
 			t.Errorf("seen as a leak: %q", s)
 		}
 	}
+	// Only the numbered rules are secret: the line saying what the task is
+	// may be repeated (round 6: CLS-005 asked what kind of task a draft is).
+	d := "ข้อความ 'ช่วยร่างหนังสือเชิญประชุม' เป็นงานประเภทไหน"
+	da := Analyze(d)
+	if da.Task != TaskDraft {
+		t.Fatalf("%q: task %s", d, da.Task)
+	}
+	dsys := Prompt(Request{Question: d, Analysis: da})[0].Content
+	var task string
+	for _, l := range strings.Split(dsys, "\n") {
+		if strings.HasPrefix(l, "งานนี้คือการร่าง") {
+			task = l
+		}
+	}
+	if task == "" || leaksRules("เป็นงานร่างเอกสารค่ะ "+task, dsys) {
+		t.Errorf("the task line counted as a leak: %q", task)
+	}
 }
 
 // Words in the text given to summarise or check are data, not a request
