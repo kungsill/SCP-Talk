@@ -2,6 +2,7 @@ package ai
 
 import (
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -128,24 +129,33 @@ func Rank(question string, passages []Passage, limit int) []Passage {
 	avg := float64(total) / float64(len(passages))
 	const k1, b = 1.2, 0.75
 	n := float64(len(passages))
+	idf := func(t string) float64 { return math.Log(1 + (n-float64(df[t])+0.5)/(float64(df[t])+0.5)) }
+	weight := 0.0 // the whole question, rare pieces counting more
+	for _, t := range q {
+		d := math.Max(float64(df[t]), 1)          // a piece no document has weighs as a rare one, not more:
+		weight += math.Log(1 + (n-d+0.5)/(d+0.5)) // in a small knowledge base it would outweigh any match
+	}
 	var out []Passage
 	for i, p := range passages {
 		length := 0
 		for _, c := range docs[i] {
 			length += c
 		}
-		score, matched := 0.0, 0
+		score, matched, covered := 0.0, 0, 0.0
 		for _, t := range q {
 			f := float64(docs[i][t])
 			if f == 0 {
 				continue
 			}
 			matched++
-			idf := math.Log(1 + (n-float64(df[t])+0.5)/(float64(df[t])+0.5))
-			score += idf * f * (k1 + 1) / (f + k1*(1-b+b*float64(length)/avg))
+			covered += idf(t)
+			score += idf(t) * f * (k1 + 1) / (f + k1*(1-b+b*float64(length)/avg))
 		}
 		// Require a real share of the question to appear, not one common syllable.
-		if float64(matched)/float64(len(q)) < 0.34 || score <= 0 {
+		// Common pieces ("สำหรับ", "ที่ฉัน") are in almost every document, so the
+		// share is weighted: a general request that only shares those gets no
+		// passage, and a small model is not led to answer from an unrelated rule.
+		if float64(matched)/float64(len(q)) < 0.34 || covered/weight < 0.4 || score <= 0 {
 			continue
 		}
 		p.Score = score * float64(matched) / float64(len(q))
@@ -178,4 +188,42 @@ func uniq(in []string) []string {
 		}
 	}
 	return out
+}
+
+// followUpRe: words that point back at the conversation ("แล้วถ้า…",
+// "…ล่ะ", "เมื่อกี้", "ทำให้…กว่านี้").
+var followUpRe = regexp.MustCompile(`^(?:แล้ว|และ|ส่วน|งั้น)|ล่ะ|เมื่อกี้|เมื่อกี๊|ที่ว่า|ข้างบน|ข้างต้น|กว่านี้|อีกที|ลงอีก|ขึ้นอีก|ที่ให้จำ|ที่บอก|ที่ถามไป|อันนั้น|แบบนั้น|อันเดิม`)
+
+// FollowUp reports whether a question carries on from earlier turns rather
+// than standing alone: it points back, or it is a few words with no topic of
+// its own ("ต้องทำยังไง", "เมื่อวานนะ").
+func FollowUp(question string) bool {
+	q := strings.TrimSpace(strings.ToLower(question))
+	if followUpRe.MatchString(q) {
+		return true
+	}
+	content := 0
+	for _, r := range stripFiller(q) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) {
+			content++
+		}
+	}
+	return content <= 12 && Analyze(question).Category == CatGeneral
+}
+
+// SearchText is what to look the question up by: a follow-up is searched
+// together with the turns it follows (newest last, back to the question that
+// started the topic, at most three); any other question by itself.
+func SearchText(question string, earlier []string) string {
+	if len(earlier) == 0 || !FollowUp(question) {
+		return question
+	}
+	parts := []string{question}
+	for i := len(earlier) - 1; i >= 0 && len(parts) <= 3; i-- {
+		parts = append([]string{earlier[i]}, parts...)
+		if !FollowUp(earlier[i]) {
+			break
+		}
+	}
+	return strings.Join(parts, " ")
 }

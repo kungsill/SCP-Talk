@@ -125,7 +125,11 @@ func (s *Server) runAssistant(job assistantJob) {
 	if analysis.Refusal == "" {
 		var who asker
 		if who, err = s.askerFor(ctx, job.OrgID, job.AskerID); err == nil {
-			passages, err = s.knowledgeFor(ctx, job.OrgID, who, question, job.Place == "group", false)
+			search := question
+			if job.Place == "direct" { // a follow-up is looked up with the turns it follows
+				search = ai.SearchText(question, s.earlierQuestions(ctx, job))
+			}
+			passages, err = s.knowledgeFor(ctx, job.OrgID, who, search, job.Place == "group", false)
 		}
 		if err != nil {
 			s.Log.Error("assistant knowledge", "err", err)
@@ -155,6 +159,31 @@ func (s *Server) runAssistant(job assistantJob) {
 
 // "ล้างความจำ" / "เริ่มเรื่องใหม่" / "/clear": forget this room's conversation.
 var clearMemoryRe = regexp.MustCompile(`^\s*(ล้างความจำ|ลืมบทสนทนา|เริ่มเรื่องใหม่|/clear)\s*(ค่ะ|ครับ|นะ|หน่อย)?\s*$`)
+
+// earlierQuestions: the asker's last few messages in the private room before
+// this one, oldest first, from the last 30 minutes and not before "ล้างความจำ".
+func (s *Server) earlierQuestions(ctx context.Context, job assistantJob) []string {
+	var seq, at int64
+	if err := s.DB.QueryRow(ctx, `SELECT seq, created_at FROM messages WHERE id = ? AND conversation_id = ?`, job.ReplyTo, job.ConvID).Scan(&seq, &at); err != nil {
+		return nil
+	}
+	rows, err := s.DB.Query(ctx, `SELECT body FROM messages WHERE conversation_id = ? AND sender_id = ? AND type = 'text' AND recalled_at IS NULL
+		AND seq < ? AND created_at >= ? ORDER BY seq DESC LIMIT 3`, job.ConvID, job.AskerID, seq, at-int64(30*time.Minute/time.Millisecond))
+	if err != nil {
+		s.Log.Error("assistant earlier turns", "err", err)
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var body string
+		if rows.Scan(&body) != nil || clearMemoryRe.MatchString(body) {
+			break
+		}
+		out = append([]string{body}, out...)
+	}
+	return out
+}
 
 // clearAssistantMemory asks every router this org uses to forget the room.
 func (s *Server) clearAssistantMemory(ctx context.Context, orgID, session string) string {

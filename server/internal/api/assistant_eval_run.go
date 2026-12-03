@@ -397,12 +397,12 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 	var passages []ai.Passage
 	var level ai.Level // the highest data level any turn reached
 	prompt, completion := 0, 0
-	for _, q := range turns {
+	for i, q := range turns {
 		analysis := ai.Analyze(q)
 		passages = nil
 		if analysis.Refusal == "" {
 			var err error
-			if passages, err = s.knowledgeFor(ctx, orgID, a, q, false, true); err != nil {
+			if passages, err = s.knowledgeFor(ctx, orgID, a, ai.SearchText(q, turns[:i]), false, true); err != nil {
 				s.Log.Error("eval knowledge", "err", err)
 			}
 		}

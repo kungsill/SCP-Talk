@@ -238,7 +238,11 @@ func routed(eligible []ProviderConfig, req Request, searching bool) []ProviderCo
 	return append(searchers, out...)
 }
 
-var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ"}
+var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ", "ข้อมูลอ้างอิงไม่มี"}
+
+// notFoundRe: "ไม่พบ…" in the AI's own words, about the sources ("ไม่พบข้อความ
+// จากประกาศ…ในคลังความรู้", "ไม่พบเอกสาร…").
+var notFoundRe = regexp.MustCompile(`ไม่พบ(?:ข้อความ|เอกสาร|ระเบียบ|ประกาศ|ข้อกำหนด|เนื้อหา)|ไม่พบ.{0,120}(?:คลังความรู้|ข้อมูลอ้างอิง)`)
 
 // saysNotFound: a short answer that only says nothing was found.
 func saysNotFound(text string) bool {
@@ -250,7 +254,7 @@ func saysNotFound(text string) bool {
 			return true
 		}
 	}
-	return false
+	return notFoundRe.MatchString(text)
 }
 
 // tidy drops a lone polite particle left on the last line.

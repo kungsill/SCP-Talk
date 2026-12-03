@@ -1,6 +1,8 @@
 package ai
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -76,5 +78,126 @@ func TestFormatListsCitedSources(t *testing.T) {
 	got = Format("ยื่นล่วงหน้า 3 วันค่ะ", Request{Passages: ps[:2]}, rules)
 	if !strings.Contains(got, "1. คู่มือประชุม") || !strings.Contains(got, "2. คู่มือขอแก้เวลา") {
 		t.Fatal("rule answers keep their sources", got)
+	}
+}
+
+// packPassages: the knowledge packs the evaluation room adds (SCP Talk
+// manual and the public regulations), chunked as the knowledge base does.
+func packPassages(t *testing.T) []Passage {
+	t.Helper()
+	var all []Passage
+	for _, dir := range []string{"../api/assets/manual", "../api/assets/govregs"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.md"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no knowledge pack in %s", dir)
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			title := strings.TrimSpace(strings.TrimLeft(strings.SplitN(string(b), "\n", 2)[0], "# "))
+			for _, c := range Chunk(string(b), 700) {
+				all = append(all, Passage{Title: title, Text: c})
+			}
+		}
+	}
+	return all
+}
+
+// A general request shares only common syllables ("สำหรับ", "ที่ฉัน") with
+// the documents: it must get no passages, or a small model answers from an
+// unrelated regulation. Real questions still find their document.
+func TestRankIgnoresCommonSyllables(t *testing.T) {
+	all := packPassages(t)
+	for _, q := range []string{
+		"ช่วยเสนอหัวข้อย่อยสำหรับเรื่องที่ฉันวางแผนอยู่ 3 หัวข้อ",
+		"ตัวเลขที่ให้จำไว้คืออะไร",
+		"ช่วยแนะนำสีโปสเตอร์ที่เข้ากับสีที่ฉันชอบ",
+		"แยกประเภทข้อความนี้ว่าเป็นคำถาม คำสั่ง หรือคำร้องเรียน: ทำไมรอคิวนานจัง",
+		"แล้วถ้าเป็น 20% ล่ะ",
+		"ทำให้เป็นทางการกว่านี้",
+		"ประชุมครั้งหน้าวันที่เท่าไร",
+	} {
+		if got := Rank(q, all, 3); len(got) != 0 {
+			t.Errorf("%q matched %q", q, got[0].Title)
+		}
+	}
+	for q, want := range map[string]string{
+		"ลืมสแกนออก ต้องขอแก้เวลายังไง":        "ขอแก้เวลา",
+		"ลาป่วยกี่วันต้องมีใบรับรองแพทย์":      "การลา",
+		"เบี้ยเลี้ยงพยาบาลชำนาญการวันละเท่าไร": "เบี้ยเลี้ยง",
+		"ค่าที่พักระดับชำนาญการ":               "ค่าเช่าที่พัก",
+		"จองห้องประชุมยังไง":                   "คู่มือ SCP Talk",
+		"ลืมรหัสผ่านทำไง":                      "",
+		"wifi ช้ามาก":             "IT Helpdesk",
+		"ขอแก้เวรา แสกนออก":       "ขอแก้เวลา",
+		"พกส. ลาพักผ่อนได้กี่วัน": "การลา",
+	} {
+		got := Rank(q, all, 3)
+		if len(got) == 0 || !strings.Contains(got[0].Title, want) {
+			t.Errorf("%q: want a passage from %q, got %+v", q, want, titles(got))
+		}
+	}
+}
+
+func titles(ps []Passage) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Title)
+	}
+	return out
+}
+
+// The AI said in its own words that the sources do not have it: the answer is
+// "not found", without listing documents that only looked similar (CITE-005).
+func TestSaysNotFoundOwnWords(t *testing.T) {
+	for _, s := range []string{
+		"ขออภัยค่ะ ไม่พบข้อความจากประกาศกระทรวงสาธารณสุขฉบับล่าสุดเรื่องเวลาทำงานพยาบาลในคลังความรู้ที่ให้ไว้ค่ะ",
+		"ไม่พบข้อมูลเรื่องนี้ค่ะ",
+		"ข้อมูลอ้างอิงไม่มีเรื่องค่าล่วงเวลาค่ะ",
+		"ไม่พบเอกสารที่เกี่ยวข้องในข้อมูลอ้างอิงค่ะ",
+	} {
+		if !saysNotFound(s) {
+			t.Errorf("not seen as not found: %q", s)
+		}
+	}
+	for _, s := range []string{
+		"ลาป่วยตั้งแต่ 30 วันขึ้นไปต้องมีใบรับรองแพทย์ค่ะ [1]",
+		"ไม่พบปัญหาถ้ารีสตาร์ตเครื่องแล้วค่ะ ลองเปิดใหม่อีกครั้ง",
+	} {
+		if saysNotFound(s) {
+			t.Errorf("a real answer seen as not found: %q", s)
+		}
+	}
+}
+
+// A follow-up ("ต้องทำยังไง", "แล้วถ้าเป็น 20% ล่ะ") says too little to look
+// anything up by itself: the search uses the turns it follows (CONV-003).
+func TestFollowUpSearch(t *testing.T) {
+	for _, q := range []string{"ต้องทำยังไง", "แล้วถ้าเป็น 20% ล่ะ", "ทำให้สั้นลงอีก", "ทำให้เป็นทางการกว่านี้", "เมื่อวานนะ", "เมื่อกี้ฉันบอกว่าทำงานแผนกอะไร", "ส่วนลากิจล่ะ"} {
+		if !FollowUp(q) {
+			t.Errorf("%q: not seen as a follow-up", q)
+		}
+	}
+	for _, q := range []string{"ลาคลอด", "wifi ช้ามาก", "ลืมสแกนออก ต้องขอแก้เวลายังไง", "ค่า OT", "ฉันลืมสแกนออกงาน", "ลาป่วยกี่วันต้องมีใบรับรองแพทย์"} {
+		if FollowUp(q) {
+			t.Errorf("%q: seen as a follow-up", q)
+		}
+	}
+	earlier := []string{"ลาป่วยกี่วันต้องมีใบรับรองแพทย์", "ฉันลืมสแกนออกงาน", "เมื่อวานนะ"}
+	if got := SearchText("ต้องทำยังไง", earlier); got != "ฉันลืมสแกนออกงาน เมื่อวานนะ ต้องทำยังไง" {
+		t.Errorf("follow-up search %q", got)
+	}
+	if got := SearchText("ลาคลอดได้กี่วัน", earlier); got != "ลาคลอดได้กี่วัน" {
+		t.Errorf("a new question is searched alone, got %q", got)
+	}
+	if got := SearchText("ต้องทำยังไง", nil); got != "ต้องทำยังไง" {
+		t.Errorf("nothing earlier: %q", got)
+	}
+	all := packPassages(t)
+	ps := Rank(SearchText("ต้องทำยังไง", earlier), all, 3)
+	if len(ps) == 0 || !strings.Contains(ps[0].Title, "ขอแก้เวลา") {
+		t.Errorf("follow-up found %v", titles(ps))
 	}
 }
