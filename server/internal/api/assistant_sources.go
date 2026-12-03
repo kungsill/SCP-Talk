@@ -40,6 +40,9 @@ var knowledgeSources = []knowledgeSource{
 
 // knowledgeFor gathers from every source and returns the best passages.
 func (s *Server) knowledgeFor(ctx context.Context, orgID string, a asker, question string, groupSafe, includeEvalOnly bool) ([]ai.Passage, error) {
+	if a.Role == "" { // not a member (any more): nothing
+		return nil, nil
+	}
 	q := knowledgeQuery{OrgID: orgID, Asker: a, Question: question, GroupSafe: groupSafe, IncludeEvalOnly: includeEvalOnly}
 	var all []ai.Passage
 	for _, src := range knowledgeSources {
@@ -134,8 +137,11 @@ func (s *Server) gatherWiki(ctx context.Context, q knowledgeQuery) ([]ai.Passage
 		}
 		ok, seen := allowed[p.space]
 		if !seen {
-			if q.Asker.UserID == "" { // a made-up asker: what the whole organization reads
-				ok = p.vis == "org_view" || p.vis == "org_edit"
+			if q.Asker.Synthetic { // a made-up asker: what a real asker of the same kind reads
+				var err error
+				if ok, err = s.syntheticSpaceAccess(ctx, p.space, p.vis, q.Asker); err != nil {
+					return nil, err
+				}
 			} else {
 				role, err := s.spaceRole(ctx, s.DB, p.space, q.Asker.UserID)
 				if err != nil {
@@ -158,13 +164,21 @@ func (s *Server) gatherWiki(ctx context.Context, q knowledgeQuery) ([]ai.Passage
 // gatherAnnouncements: announcements of the last year sent to the asker.
 func (s *Server) gatherAnnouncements(ctx context.Context, q knowledgeQuery) ([]ai.Passage, error) {
 	where := `a.org_id=? AND a.deleted_at IS NULL AND a.created_at>=?`
-	if q.GroupSafe || q.Asker.UserID == "" { // a made-up asker reads only organization-wide announcements
-		where += ` AND NOT EXISTS (SELECT 1 FROM announcement_departments ad WHERE ad.announcement_id=a.id)`
-	}
 	from := `announcements a JOIN announcement_receipts r ON r.announcement_id=a.id AND r.user_id=?`
 	args := []any{q.Asker.UserID, q.OrgID, time.Now().AddDate(-1, 0, 0).UnixMilli()}
-	if q.Asker.UserID == "" {
+	switch {
+	case q.GroupSafe:
+		where += ` AND NOT EXISTS (SELECT 1 FROM announcement_departments ad WHERE ad.announcement_id=a.id)`
+	case q.Asker.Synthetic: // a made-up asker: organization-wide ones and those sent to its departments
 		from, args = `announcements a`, args[1:]
+		cond := `NOT EXISTS (SELECT 1 FROM announcement_departments ad WHERE ad.announcement_id=a.id)`
+		if len(q.Asker.Departments) > 0 {
+			cond += ` OR EXISTS (SELECT 1 FROM announcement_departments ad WHERE ad.announcement_id=a.id AND ad.department_id IN (?` + strings.Repeat(`,?`, len(q.Asker.Departments)-1) + `))`
+			for _, d := range q.Asker.Departments {
+				args = append(args, d)
+			}
+		}
+		where += ` AND (` + cond + `)`
 	}
 	rows, err := s.DB.Query(ctx, `SELECT a.id, a.title, a.body, a.created_at FROM `+from+` WHERE `+where+` ORDER BY a.created_at DESC LIMIT 300`, args...)
 	if err != nil {
@@ -185,4 +199,23 @@ func (s *Server) gatherAnnouncements(ctx context.Context, q knowledgeQuery) ([]a
 		}
 	}
 	return out, rows.Err()
+}
+
+// syntheticSpaceAccess: may a made-up asker read a wiki space? Admins manage
+// every space; others read organization-wide spaces and spaces given to one of
+// their departments (or a department above it).
+func (s *Server) syntheticSpaceAccess(ctx context.Context, spaceID, vis string, a asker) (bool, error) {
+	if roleRank[a.Role] >= roleRank["admin"] || vis == "org_view" || vis == "org_edit" {
+		return true, nil
+	}
+	if vis != "departments" || len(a.Departments) == 0 {
+		return false, nil
+	}
+	args := []any{spaceID}
+	for _, d := range a.Departments {
+		args = append(args, d)
+	}
+	var n int
+	err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM wiki_space_departments WHERE space_id = ? AND department_id IN (?`+strings.Repeat(`,?`, len(a.Departments)-1)+`)`, args...).Scan(&n)
+	return n > 0, err
 }

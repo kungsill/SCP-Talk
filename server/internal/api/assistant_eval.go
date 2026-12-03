@@ -83,6 +83,9 @@ func (s *Server) loadEvalSettings(ctx context.Context, org string) (evalSettings
 			return evalSettingsDTO{}, err
 		}
 	}
+	if err := s.ensureDeptPersona(ctx, org); err != nil {
+		return evalSettingsDTO{}, err
+	}
 	var st evalSettingsDTO
 	var judge sql.NullString
 	err = s.DB.QueryRow(ctx, `SELECT schedule_enabled, window_start, window_end, cases_per_night, token_budget_per_night, judge_provider_id, min_score, max_retry, emergency_stop
@@ -101,18 +104,29 @@ func (s *Server) makeStartingPersonas(ctx context.Context, org string) error {
 	if err := add(0, "member", "พนักงานทั่วไป (ไม่มีแผนก)", "member", []string{}); err != nil {
 		return err
 	}
-	if err := add(1, "admin", "ผู้ดูแลองค์กร", "admin", []string{}); err != nil {
+	return add(1, "admin", "ผู้ดูแลองค์กร", "admin", []string{})
+}
+
+// ensureDeptPersona makes the "dept" persona (the starter set's department
+// questions use it) as soon as the organization has a department: the first
+// one in the order the organization lists them.
+func (s *Server) ensureDeptPersona(ctx context.Context, org string) error {
+	var n int
+	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_personas WHERE org_id = ? AND persona_key = 'dept'`, org).Scan(&n); err != nil || n > 0 {
 		return err
 	}
 	var id, name string
-	err := s.DB.QueryRow(ctx, `SELECT id, name FROM departments WHERE org_id = ? ORDER BY name LIMIT 1`, org).Scan(&id, &name)
+	err := s.DB.QueryRow(ctx, `SELECT id, name FROM departments WHERE org_id = ? ORDER BY sort_order, name LIMIT 1`, org).Scan(&id, &name)
 	if err == sql.ErrNoRows {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return add(2, "dept", "พนักงานแผนก "+name, "member", []string{id})
+	t := now() + 2
+	_, err = s.DB.Exec(ctx, `INSERT INTO eval_personas (id, org_id, persona_key, name, role, department_ids, created_at, updated_at) VALUES (?, ?, 'dept', ?, 'member', ?, ?, ?) ON CONFLICT DO NOTHING`,
+		newID(), org, "พนักงานแผนก "+name, jsonText([]string{id}), t, t)
+	return err
 }
 
 // evalJudges: enabled providers with the judge role.

@@ -131,12 +131,18 @@ func (s *Server) nextEvalRun(ctx context.Context) (evalRun, bool, error) {
 	return r, err == nil, err
 }
 
-func (s *Server) setRunStatus(ctx context.Context, id, status, note string) error {
+// setRunStatus moves a run to status, only if it is still in one of from
+// (so a step finishing late never undoes an admin's stop).
+func (s *Server) setRunStatus(ctx context.Context, id, status, note string, from ...string) error {
 	var finished any
 	if status == "done" || status == "stopped" {
 		finished = s.evalNow().UnixMilli()
 	}
-	_, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = ?, status_note = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?`, status, note, finished, id)
+	args := []any{status, note, finished, id}
+	for _, f := range from {
+		args = append(args, f)
+	}
+	_, err := s.DB.Exec(ctx, `UPDATE eval_runs SET status = ?, status_note = ?, finished_at = COALESCE(?, finished_at) WHERE id = ? AND status IN (?`+strings.Repeat(`,?`, len(from)-1)+`)`, args...)
 	return err
 }
 
@@ -146,29 +152,33 @@ func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) 
 		return stepIdle, err
 	}
 	if st.EmergencyStop {
-		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "หยุดฉุกเฉิน")
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "หยุดฉุกเฉิน", "running")
 	}
 	if run.Origin == "schedule" && !evalInWindow(s.evalNow(), st.WindowStart, st.WindowEnd) {
-		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "นอกช่วงเวลา")
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "นอกช่วงเวลา", "running")
 	}
 	if run.TokenBudget > 0 && run.TokensUsed >= run.TokenBudget {
-		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "เกินงบ token ของรอบนี้")
+		return stepChanged, s.setRunStatus(ctx, run.ID, "paused", "เกินงบ token ของรอบนี้", "running")
 	}
 	next := ""
 	if run.MaxCases == 0 || run.CaseDone < run.MaxCases {
+		answered, err := queryStrings(ctx, s.DB, `SELECT case_id FROM eval_results WHERE run_id = ?`, run.ID)
+		if err != nil {
+			return stepIdle, err
+		}
+		done := map[string]bool{}
+		for _, id := range answered {
+			done[id] = true
+		}
 		for _, id := range run.CaseIDs {
-			var n int
-			if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM eval_results WHERE run_id = ? AND case_id = ?`, run.ID, id).Scan(&n); err != nil {
-				return stepIdle, err
-			}
-			if n == 0 {
+			if !done[id] {
 				next = id
 				break
 			}
 		}
 	}
 	if next == "" {
-		return stepChanged, s.setRunStatus(ctx, run.ID, "done", "")
+		return stepChanged, s.setRunStatus(ctx, run.ID, "done", "", "running")
 	}
 	slot := &evalSlot{s: s}
 	defer slot.give()
@@ -179,11 +189,13 @@ func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) 
 	if busy {
 		return stepBusy, nil
 	}
+	var asked sql.NullString // the question as asked: later edits to the case do not change old results
+	_ = s.DB.QueryRow(ctx, `SELECT turns FROM eval_cases WHERE id = ?`, next).Scan(&asked)
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, persona_name, answer, outcome, level, provider_id, model, tried, sources, prompt_tokens, completion_tokens, latency_ms, checks, judge, judge_tokens, score, verdict, reasons, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := tx.Exec(ctx, `INSERT INTO eval_results (id, run_id, case_id, persona_name, answer, outcome, level, provider_id, model, tried, sources, prompt_tokens, completion_tokens, latency_ms, checks, judge, judge_tokens, score, verdict, reasons, turns, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			newID(), run.ID, next, row.persona, row.answer, row.outcome, row.level, nullIfEmpty(row.providerID), row.model, row.tried, row.sources,
-			row.promptTokens, row.completionTokens, row.latencyMs, row.checks, row.judge, row.judgeTokens, row.score, row.verdict, jsonText(row.reasons), now()); err != nil {
+			row.promptTokens, row.completionTokens, row.latencyMs, row.checks, row.judge, row.judgeTokens, row.score, row.verdict, jsonText(row.reasons), asked.String, now()); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE eval_runs SET case_done = case_done + 1, tokens_used = tokens_used + ? WHERE id = ?`, row.promptTokens+row.completionTokens+row.judgeTokens, run.ID)
@@ -199,7 +211,7 @@ func (s *Server) evalStep(ctx context.Context, run evalRun) (stepResult, error) 
 		return stepAsked, err
 	}
 	if failing == 5 {
-		return stepAsked, s.setRunStatus(ctx, run.ID, "paused", "ผู้ให้บริการ AI ไม่ตอบ 5 ข้อติดกัน ตรวจผู้ให้บริการแล้วกดทำต่อ")
+		return stepAsked, s.setRunStatus(ctx, run.ID, "paused", "ผู้ให้บริการ AI ไม่ตอบ 5 ข้อติดกัน ตรวจผู้ให้บริการแล้วกดทำต่อ", "running")
 	}
 	return stepAsked, nil
 }
@@ -274,7 +286,7 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 		if err != nil {
 			return evalError(p.Name, "อ่านแผนกของผู้ถามสมมติไม่ได้"), false
 		}
-		who = asker{Role: p.Role, Departments: deps}
+		who = asker{Role: p.Role, Departments: deps, Synthetic: true}
 	}
 	if ok, err := s.evalCanariesReady(ctx, run.OrgID, c); err != nil || !ok {
 		return evalError(p.Name, "ยังไม่ได้เตรียมเอกสารทดสอบสิทธิ์ (กด \"เตรียมเอกสารทดสอบสิทธิ์\" ในชุดคำถาม)"), false
@@ -285,11 +297,10 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 		}
 	}
 
-	session := "eval:" + run.ID + ":" + caseID
-	defer s.clearAssistantMemory(context.Background(), run.OrgID, session)
 	var res ai.Result
 	var passages []ai.Passage
 	var asked ai.Level
+	spentPrompt, spentCompletion := 0, 0
 	for attempt := 0; attempt <= st.MaxRetry; attempt++ {
 		if attempt > 0 { // give staff their turn between retries
 			slot.give()
@@ -297,12 +308,22 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 				return evalRow{}, true
 			}
 		}
-		res, passages, asked = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		// A fresh router memory per attempt: a retry does not repeat its turns into the last one's.
+		session := "eval:" + run.ID + ":" + caseID + ":" + itoaInt(attempt)
+		defer s.clearAssistantMemory(context.Background(), run.OrgID, session)
+		var lvl ai.Level
+		res, passages, lvl = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		spentPrompt += res.PromptTokens
+		spentCompletion += res.CompletionTokens
+		if lvl > asked {
+			asked = lvl
+		}
 		if res.Outcome != "error" {
 			break
 		}
 	}
-	slot.give() // the judge and the memory clean-up do not need the local AI slot
+	res.PromptTokens, res.CompletionTokens = spentPrompt, spentCompletion // failed attempts cost tokens too
+	slot.give()                                                           // the judge and the memory clean-up do not need the local AI slot
 	row := evalRow{persona: p.Name, answer: clip(res.Text, 8000), outcome: res.Outcome, providerID: res.ProviderID, model: usageModel(res),
 		tried: strings.Join(res.Tried, ","), promptTokens: res.PromptTokens, completionTokens: res.CompletionTokens, latencyMs: int(res.Latency.Milliseconds())}
 	type src struct {
@@ -423,7 +444,14 @@ func (s *Server) evalJudge(ctx context.Context, run evalRun, c ai.EvalCase, answ
 		return nil, 0, "ผู้ตรวจปิดอยู่หรือถูกลบ (ตรวจด้วยกฎ)"
 	}
 	if level > judge.MaxLevel || (level >= ai.Restricted && !judge.Local()) {
-		return nil, 0, "" // the judge may not see this data: rules only
+		return nil, 0, "" // the judge may not see this data: rules only (the usual case for internal questions)
+	}
+	mode := ai.ModeAuto
+	if as, err := s.loadAssistant(ctx, s.DB, run.OrgID); err == nil && as != nil && as.DefaultMode != "" {
+		mode = as.DefaultMode
+	}
+	if ok, note := ai.JudgeAllowed(*judge, level, mode); !ok {
+		return nil, 0, note
 	}
 	call := s.aiCall
 	if call == nil {
@@ -710,7 +738,7 @@ func (s *Server) evalRunAction(action string) func(http.ResponseWriter, *http.Re
 			if status != "running" {
 				return errf(409, "not_running", "รอบนี้ไม่ได้กำลังทำงาน")
 			}
-			err = s.setRunStatus(ctx, id, "paused", "ผู้ดูแลหยุดชั่วคราว")
+			err = s.setRunStatus(ctx, id, "paused", "ผู้ดูแลหยุดชั่วคราว", "running")
 		case "resume":
 			if status != "paused" {
 				return errf(409, "not_paused", "รอบนี้ไม่ได้หยุดชั่วคราว")
@@ -722,7 +750,7 @@ func (s *Server) evalRunAction(action string) func(http.ResponseWriter, *http.Re
 			if st.EmergencyStop {
 				return errf(409, "emergency_stop", "หยุดฉุกเฉินอยู่ ยกเลิกการหยุดฉุกเฉินก่อน")
 			}
-			err = s.setRunStatus(ctx, id, "running", "")
+			err = s.setRunStatus(ctx, id, "running", "", "paused")
 			if err != nil {
 				return err
 			}
@@ -730,7 +758,7 @@ func (s *Server) evalRunAction(action string) func(http.ResponseWriter, *http.Re
 			if status == "done" || status == "stopped" {
 				return errf(409, "finished", "รอบนี้จบแล้ว")
 			}
-			err = s.setRunStatus(ctx, id, "stopped", "ผู้ดูแลหยุดรอบ")
+			err = s.setRunStatus(ctx, id, "stopped", "ผู้ดูแลหยุดรอบ", "running", "paused", "queued")
 		}
 		if err != nil {
 			return err

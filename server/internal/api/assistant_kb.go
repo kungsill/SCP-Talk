@@ -408,6 +408,8 @@ func (s *Server) canSeeKBFile(ctx context.Context, fileID, uid string) bool {
 type asker struct {
 	UserID, Role string
 	Departments  []string
+	// Synthetic: a made-up asker of the evaluation room (no member behind it).
+	Synthetic bool
 }
 
 // askerFor: a member's rights; Role is "" when uid is not an active member.

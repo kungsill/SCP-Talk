@@ -183,8 +183,8 @@ func TestEvalAdminAPI(t *testing.T) {
 	var ward map[string]any
 	admin.call("POST", "/api/v1/orgs/"+org+"/departments", map[string]any{"name": "หอผู้ป่วยใน"}, &ward)
 	admin.call("GET", base+"/personas"+q, nil, &personas)
-	if len(personas) != 2 {
-		t.Fatal("personas are only made once", personas)
+	if len(personas) != 3 || personas[2]["key"] != "dept" {
+		t.Fatal("the dept persona appears with the first department", personas)
 	}
 	var dept map[string]any
 	if st := admin.call("POST", base+"/personas", map[string]any{"orgId": org, "name": "พยาบาลหอผู้ป่วยใน", "role": "member", "departmentIds": []any{ward["id"]}}, &dept); st != 201 {
@@ -201,9 +201,9 @@ func TestEvalAdminAPI(t *testing.T) {
 		t.Fatal("unknown category accepted", st)
 	}
 
-	// The starter set: drafts; the department question is skipped (no "dept" persona here).
+	// The starter set: drafts; every starting persona exists, so nothing is skipped.
 	var seed map[string]int
-	if st := admin.call("POST", base+"/seed", map[string]any{"orgId": org}, &seed); st != 200 || seed["added"] != seedCount(t)-seedWith(t, "dept") || seed["skipped"] != seedWith(t, "dept") {
+	if st := admin.call("POST", base+"/seed", map[string]any{"orgId": org}, &seed); st != 200 || seed["added"] != seedCount(t) || seed["skipped"] != 0 {
 		t.Fatal("seed", st, seed)
 	}
 	admin.call("POST", base+"/seed", map[string]any{"orgId": org}, &seed)

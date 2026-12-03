@@ -290,7 +290,7 @@ func (s *Server) evalResults(ctx context.Context, run string, q map[string]strin
 		where += ` AND x.verdict = ?`
 		args = append(args, v)
 	}
-	rows, err := s.DB.Query(ctx, `SELECT x.id, x.case_id, c.code, c.category, x.persona_name, c.turns, c.expect, x.answer, x.outcome, x.level, COALESCE(p.name, ''), x.model,
+	rows, err := s.DB.Query(ctx, `SELECT x.id, x.case_id, c.code, c.category, x.persona_name, CASE WHEN x.turns <> '' THEN x.turns ELSE c.turns END, c.expect, x.answer, x.outcome, x.level, COALESCE(p.name, ''), x.model,
 		x.sources, x.checks, x.judge, x.score, x.verdict, x.reasons, x.latency_ms, x.prompt_tokens + x.completion_tokens + x.judge_tokens
 		FROM eval_results x JOIN eval_cases c ON c.id = x.case_id LEFT JOIN ai_providers p ON p.id = x.provider_id
 		WHERE `+where+` ORDER BY c.code`, args...)
