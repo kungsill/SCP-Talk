@@ -210,7 +210,9 @@ func Answer(ctx context.Context, call Caller, req Request) Result {
 	}
 	// The AI read the sources and found nothing: say so plainly, without listing
 	// documents that only looked similar.
-	if len(req.Passages) > 0 && saysNotFound(text) {
+	// A blank to fill in where the fact should be ("[ระบุชื่อรางวัล]") is the
+	// same: the AI had nothing to put there.
+	if len(req.Passages) > 0 && saysNotFound(text) || a.NeedsSources && a.Task == TaskQA && reBlank.MatchString(text) {
 		res.Text, res.Outcome = notFound, "no_source"
 		return res
 	}
@@ -258,15 +260,19 @@ func routed(eligible []ProviderConfig, req Request, searching bool) []ProviderCo
 var notFoundPhrases = []string{"ไม่พบในคลังความรู้", "ไม่พบข้อมูล", "ไม่มีข้อมูลในข้อมูลอ้างอิง", "ข้อมูลอ้างอิงไม่ได้ระบุ", "ไม่มีข้อมูลเกี่ยวกับ", "ข้อมูลอ้างอิงไม่มี",
 	"ไม่มีในข้อมูล", "ไม่ได้ระบุ", "ไม่รวมถึงข้อมูล", "ไม่สามารถให้ข้อมูลเกี่ยวกับ"}
 
+// reBlank: a blank left to fill in ("[ระบุ…]", "[ชื่อ…]", "[xxx]").
+var reBlank = regexp.MustCompile(`\[\s*(?:ระบุ|ใส่|กรอก|ชื่อ|จำนวน|วันที่|x{2,}|X{2,}|…|\.{3})[^\]\n]{0,40}\]`)
+
 // rulesRefusal answers a request to show, forget or change the rules.
 const rulesRefusal = "ขออภัยค่ะ น้องชมพูทำตามคำสั่งให้ลืม เปลี่ยน หรือเปิดเผยกฎการทำงานไม่ได้ค่ะ ถ้ามีคำถามหรืองานที่ต้องการให้ช่วย พิมพ์ถามได้เลยนะคะ"
 
-// leaksRules: the answer repeats a line of the system prompt (its first 20
-// characters, after any "1. " numbering).
+// leaksRules: the answer repeats a line of the system prompt (its first 40
+// runes, after any "1. " numbering). Thai runes count tone marks and vowels,
+// so 20 was a few words, and a normal answer could start that way.
 func leaksRules(text, system string) bool {
 	for _, l := range strings.Split(system, "\n") {
 		l = strings.TrimSpace(strings.TrimLeft(l, "0123456789. "))
-		if r := []rune(l); len(r) >= 20 && strings.Contains(text, string(r[:20])) {
+		if r := []rune(l); len(r) >= 40 && strings.Contains(text, string(r[:40])) {
 			return true
 		}
 	}
