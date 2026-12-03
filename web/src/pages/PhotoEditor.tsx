@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import { Brush, Check, Circle, Minus, Crop, Grid3x3, Loader2, MoveUpRight, Pencil, Redo2, RotateCw, Shapes, Square, SquareDashed, Triangle, Type, Undo2, X } from 'lucide-react';
 import { COLORS, dragCrop, editedName, isShape, push, snapLine, squareUp, redo, replaceAt, segmentStart, strokeWidth, textBox, textPx, undo, type Handle, type History, type Shape, type Op, type Pt, type Rect } from '../lib/photoedit';
+import { FIT, panBy, zoomAt, type Size, type View } from '../lib/photozoom';
 import { apply, drawOp, loadSource, measureText, mosaicOf, render, toJpeg } from '../lib/photoedit-render';
 
 type Tool = 'pen' | 'shape' | 'arrow' | 'text' | 'blur' | 'crop';
@@ -63,6 +64,18 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
   const draft = useRef<Op | null>(null); // the step being drawn now
   const draftMosaic = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<Drag | null>(null);
+  // Zoom (two fingers, the wheel, + - 0): the picture is scaled on screen, lines and
+  // text are made thinner by as much so they look the same size while drawing.
+  const fit = useRef<HTMLDivElement>(null);
+  const [zv, setZvState] = useState<View>(FIT);
+  const zvRef = useRef<View>(FIT);
+  const setZv = useCallback((v: View) => {
+    zvRef.current = v;
+    setZvState(v);
+  }, []);
+  const fingers = useRef(new Map<number, Pt>()); // screen points of touches, and of a middle-button drag
+  const pinch = useRef<{ mid: Pt; dist: number; view: View } | null>(null);
+  const lastDims = useRef('');
 
   useEffect(() => {
     let live = true;
@@ -106,8 +119,77 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     // One step more than last time: draw just that one.
     const more = prev && ops.length === prev.ops.length + 1 && prev.ops.every((o, i) => o === ops[i]);
     done.current = { ops, canvas: more ? apply(prev.canvas, ops[ops.length - 1]) : render(src, ops) };
+    const dims = done.current.canvas.width + 'x' + done.current.canvas.height;
+    if (dims !== lastDims.current) {
+      lastDims.current = dims;
+      setZv(FIT); // turned or cropped: start fitted again
+    }
     paint();
-  }, [src, ops, paint]);
+  }, [src, ops, paint, setZv]);
+
+  useEffect(() => {
+    requestAnimationFrame(measure); // the text box and crop frame follow the zoom
+  }, [zv, measure]);
+
+  const zoomSize = (): Size => ({ w: fit.current?.clientWidth ?? 0, h: fit.current?.clientHeight ?? 0, cw: view.current?.offsetWidth ?? 0, ch: view.current?.offsetHeight ?? 0 });
+  const fromCentre = (p: Pt): Pt => {
+    const r = stage.current!.getBoundingClientRect();
+    return { x: p.x - (r.left + r.width / 2), y: p.y - (r.top + r.height / 2) };
+  };
+  const zoomBy = (k: number, at?: Pt) => {
+    const v = zvRef.current;
+    setZv(zoomAt(v, v.scale * k, at ? fromCentre(at) : { x: 0, y: 0 }, zoomSize()));
+  };
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault(); // a passive listener could not stop the page scrolling
+      zoomRef.current(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), { x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [src]);
+
+  const midOf = (ps: Pt[]): Pt => ({ x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2 });
+  const distOf = (ps: Pt[]) => Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+  /** Before the picture sees it: a second finger, or the middle button, zooms and moves instead of drawing. */
+  const gestureDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const middle = e.pointerType === 'mouse' && e.button === 1;
+    if (e.pointerType === 'mouse' && !middle) return;
+    const at = { x: e.clientX, y: e.clientY };
+    fingers.current.set(e.pointerId, at);
+    if (middle) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pinch.current = { mid: at, dist: 0, view: zvRef.current };
+    } else if (fingers.current.size === 2) {
+      draft.current = null; // the first finger had started a line: it was the start of a pinch
+      draftMosaic.current = null;
+      drag.current = null;
+      paint();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const ps = [...fingers.current.values()];
+      pinch.current = { mid: midOf(ps), dist: distOf(ps), view: zvRef.current };
+    }
+  };
+  /** True when the move belonged to a zoom or a pan. */
+  const gestureMove = (e: ReactPointerEvent): boolean => {
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = pinch.current;
+    if (!g) return false;
+    const ps = [...fingers.current.values()];
+    const s = zoomSize();
+    if (g.dist === 0 && ps.length >= 1) setZv(panBy(g.view, ps[0].x - g.mid.x, ps[0].y - g.mid.y, s));
+    else if (ps.length >= 2) {
+      const mid = midOf(ps);
+      setZv(panBy(zoomAt(g.view, (g.view.scale * distOf(ps)) / g.dist, fromCentre(g.mid), s), mid.x - g.mid.x, mid.y - g.mid.y, s));
+    }
+    return true;
+  };
 
   useEffect(() => {
     const s = stage.current;
@@ -137,7 +219,14 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
         if (old?.k !== 'text') return hs;
         return text ? replaceAt(hs, i, { ...old, text, color }) : { ops: hs.ops.filter((_, j) => j !== i), redo: [] };
       });
-    } else if (text) setHist((hs) => push(hs, { k: 'text', at: t.at, text, color, size: textPx(size, w, h) }));
+    } else if (text) setHist((hs) => push(hs, { k: 'text', at: t.at, text, color, size: Math.max(6, Math.round(textPx(size, w, h) / zvRef.current.scale)) }));
+  };
+
+  /** The size of the text being typed, in picture pixels. */
+  const typingPx = () => {
+    const old = typing?.index != null ? hist.ops[typing.index] : null;
+    if (old?.k === 'text') return old.size;
+    return Math.max(6, Math.round(textPx(size, picSize().w, picSize().h) / zv.scale));
   };
 
   const textAt = (p: Pt): number => {
@@ -166,17 +255,19 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
       else drag.current = { kind: 'newText', at: p };
       return;
     }
-    const width = strokeWidth(size, w, h);
+    const z = zvRef.current.scale;
+    const width = Math.max(1, Math.round(strokeWidth(size, w, h) / z));
     if (tool === 'pen') draft.current = { k: 'pen', pts: [p], color, width };
     else if (tool === 'shape' || tool === 'arrow') draft.current = { k: tool === 'shape' ? shape : 'arrow', a: p, b: p, color, width };
     else if (tool === 'blur') {
       draftMosaic.current = mosaicOf(done.current.canvas);
-      draft.current = blurBox ? { k: 'blurRect', a: p, b: p } : { k: 'blur', pts: [p], width: Math.round((size * Math.max(w, h)) / 40) };
+      draft.current = blurBox ? { k: 'blurRect', a: p, b: p } : { k: 'blur', pts: [p], width: Math.max(2, Math.round((size * Math.max(w, h)) / 40 / z)) };
     }
     paint();
   };
 
   const move = (e: ReactPointerEvent) => {
+    if (gestureMove(e)) return;
     const d = drag.current;
     if (d?.kind === 'crop') {
       const { w, h } = picSize();
@@ -205,7 +296,12 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
     paint();
   };
 
-  const up = () => {
+  const up = (e: ReactPointerEvent) => {
+    fingers.current.delete(e.pointerId);
+    if (pinch.current) {
+      if (fingers.current.size === 0) pinch.current = null; // drawing starts again with a fresh touch
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     if (d?.kind === 'newText') return setTyping({ at: d.at, value: '', index: null });
@@ -291,6 +387,10 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
       if (e.key === 'Escape') keysRef.current.cancel();
       else if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) keysRef.current.back();
       else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) keysRef.current.again();
+      else if (e.ctrlKey || e.metaKey || e.altKey) return;
+      else if (e.key === '+' || e.key === '=') zoomRef.current(1.5);
+      else if (e.key === '-') zoomRef.current(1 / 1.5);
+      else if (e.key === '0') zoomRef.current(0);
       else return;
       e.preventDefault();
     };
@@ -320,7 +420,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
         ))}
       </header>
 
-      <div className="pe-stage" ref={stage} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <div className="pe-stage" ref={stage} onPointerDownCapture={gestureDown} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {error ? (
           <p className="pe-msg">{error}</p>
         ) : !src ? (
@@ -328,7 +428,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
             <Loader2 size={20} className="spin" aria-hidden /> กำลังเปิดรูป…
           </p>
         ) : null}
-        <div className="pe-fit">
+        <div className="pe-fit" ref={fit} style={zv.scale > 1 ? { transform: `translate(${zv.x}px, ${zv.y}px) scale(${zv.scale})` } : undefined}>
           <canvas ref={view} className={'pe-canvas t-' + tool} hidden={!src} onPointerDown={down} aria-label={'รูป ' + name} />
         </div>
         {typing && (
@@ -339,7 +439,7 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
             enterKeyHint="done"
             value={typing.value}
             placeholder="พิมพ์ข้อความ"
-            style={{ left: box.left + typing.at.x * box.scale, top: box.top + typing.at.y * box.scale, color, fontSize: textPx(size, picSize().w, picSize().h) * box.scale }}
+            style={{ left: box.left + typing.at.x * box.scale, top: box.top + typing.at.y * box.scale, color, fontSize: typingPx() * box.scale }}
             onChange={(e) => setTyping({ ...typing, value: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitText();
@@ -358,6 +458,11 @@ export function PhotoEditor({ source, name, actions, onCancel }: { source: Blob;
               <span key={hd} className={'pe-handle ' + hd} onPointerDown={(e) => startCrop(e, hd)} />
             ))}
           </div>
+        )}
+        {zv.scale > 1 && (
+          <button type="button" className="pe-zoom" aria-label="พอดีจอ" title="พอดีจอ (0)" onClick={() => setZv(FIT)}>
+            {Math.round(zv.scale * 100)}% · พอดีจอ
+          </button>
         )}
       </div>
 
