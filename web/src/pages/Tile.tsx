@@ -13,6 +13,7 @@ import {
   type TrackReferenceOrPlaceholder,
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
+import { TileFx } from './MeetFx';
 
 
 /** LiveKit's ParticipantTile with Thai labels ("จอที่แชร์" instead of "'s screen"). */
@@ -50,6 +51,7 @@ function TileBody() {
         </div>
         <ConnectionQualityIndicator className="lk-participant-metadata-item" />
       </div>
+      {!isScreen && <TileFx identity={trackRef.participant.identity} />}
       <FocusToggle trackRef={trackRef} title="ขยาย/ย่อ" />
     </>
   );

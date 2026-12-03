@@ -4054,3 +4054,89 @@ a.admin-exec-kpi { text-decoration: none; }
 .pe-line-icon { transform: rotate(-45deg); }
 .pe-fit { transform-origin: center; will-change: transform; }
 .pe-zoom { position: absolute; right: 10px; bottom: 10px; height: 34px; padding: 0 0.8rem; border: 0; border-radius: 17px; background: rgb(0 0 0 / 0.65); color: #fff; font: inherit; font-size: 0.82rem; cursor: pointer; }
+
+/* Meeting room extras: picture size and layout, reactions, raised hands, polls, whiteboard. */
+.room-stage { position: relative; }
+.room-view-ctl { position: absolute; top: 0.9rem; right: 0.9rem; z-index: 5; display: flex; align-items: center; gap: 0.5rem; }
+.room-size, .room-layout-btn { display: flex; align-items: center; gap: 0.3rem; height: 34px; padding: 0 0.5rem; border-radius: 17px; border: 1px solid #3a3a3a; background: rgb(20 20 20 / 0.85); color: #eee; font: inherit; font-size: 0.85rem; }
+.room-size button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: #eee; cursor: pointer; padding: 0; }
+.room-size button:disabled { opacity: 0.35; cursor: default; }
+.room-size input { width: 90px; accent-color: #fff; }
+.room-layout-btn { cursor: pointer; padding: 0 0.8rem; }
+.room-layout-menu { position: absolute; top: 40px; right: 0; list-style: none; margin: 0; padding: 0.3rem; min-width: 210px; border-radius: 10px; background: #222; border: 1px solid #3a3a3a; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.room-layout-menu button { display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.5rem 0.6rem; border: 0; border-radius: 6px; background: transparent; color: #eee; font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; }
+.room-layout-menu button:hover { background: #2f3b4a; }
+.room-layout-check { display: inline-grid; width: 16px; }
+@media (max-width: 640px) { .room-size { display: none; } .room-view-ctl { top: 0.6rem; right: 0.6rem; } }
+.room-grid-sized { height: 100%; overflow-y: auto; display: grid; gap: 0.5rem; align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); padding-top: 2.6rem; }
+.room-grid-sized > .lk-participant-tile { aspect-ratio: 16 / 9; }
+.room-top { height: 100%; display: grid; grid-template-rows: minmax(90px, 18%) minmax(0, 1fr); gap: 0.5rem; padding-top: 2.6rem; box-sizing: border-box; }
+.room-top > .lk-carousel { min-height: 0; }
+.room-top-focus { min-height: 0; display: grid; }
+.room-top-focus > .lk-participant-tile { min-height: 0; height: 100%; }
+.room-top-focus video { object-fit: contain !important; background: #000; }
+.room-focus-board { min-height: 0; height: 100%; display: flex; }
+
+/* Reactions float up on a picture; a raised hand stays in its corner. */
+.lk-participant-tile { position: relative; }
+.tile-react { position: absolute; right: 12%; bottom: 18%; font-size: 3rem; pointer-events: none; animation: tile-react 4.5s ease-out forwards; z-index: 3; }
+@keyframes tile-react { 0% { transform: translateY(20px) scale(0.4); opacity: 0; } 10% { transform: translateY(0) scale(1.1); opacity: 1; } 20% { transform: scale(1); } 80% { opacity: 1; } 100% { transform: translateY(-40px); opacity: 0; } }
+.tile-hand { position: absolute; top: 0.5rem; left: 0.5rem; z-index: 3; display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #f5b301; font-size: 1.2rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); animation: tile-hand 1s ease-in-out 2; }
+@keyframes tile-hand { 50% { transform: rotate(-15deg) scale(1.1); } }
+.react-feed { position: absolute; left: 0.9rem; bottom: 0.9rem; z-index: 4; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; pointer-events: none; }
+.react-feed li { display: flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.7rem 0.25rem 0.35rem; border-radius: 999px; background: rgb(20 20 20 / 0.8); color: #eee; font-size: 0.85rem; animation: fade-in 0.2s ease-out; }
+.react-feed-emoji { font-size: 1.2rem; }
+.react-wrap { position: relative; }
+.react-pop { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; gap: 0.15rem; padding: 0.3rem; border-radius: 999px; background: #222; border: 1px solid #3a3a3a; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); z-index: 10; }
+.react-pop button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: transparent; font-size: 1.5rem; cursor: pointer; }
+.react-pop button:hover { background: #333; transform: scale(1.15); }
+.room-bar .lk-button svg { flex: none; }
+
+/* People: search, state icons, raised hands. */
+.people-search { display: flex; align-items: center; gap: 0.4rem; margin: 0.6rem 0.75rem 0; padding: 0 0.6rem; height: 34px; border-radius: 8px; border: 1px solid #3a3a3a; background: #141414; color: #9a9a9a; }
+.people-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: #eee; font: inherit; outline: 0; }
+.person-state { display: inline-flex; align-items: center; gap: 0.45rem; color: #ddd; }
+.person-state .off { color: #ef4444; }
+.person-hand { padding: 0 0.35rem; border-radius: 999px; background: #f5b301; color: #111; font-size: 0.78rem; font-weight: 700; }
+.room-panel > .end-all { display: flex; align-items: center; justify-content: center; gap: 0.4rem; }
+
+/* Polls. */
+.poll-new { margin: 0.75rem; width: calc(100% - 1.5rem); justify-content: center; }
+.poll-empty { margin: 0.75rem; }
+.poll-form { display: grid; gap: 0.5rem; margin: 0.75rem; padding: 0.75rem; border-radius: 10px; background: #222; }
+.poll-form label { display: grid; gap: 0.3rem; font-size: 0.85rem; color: #bbb; }
+.poll-form input { padding: 0.45rem 0.6rem; border-radius: 6px; border: 1px solid #3a3a3a; background: #141414; color: #eee; font: inherit; }
+.poll-opt-row { display: flex; gap: 0.35rem; }
+.poll-opt-row input { flex: 1; min-width: 0; }
+.poll-form-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
+.lk-button.primary { background: var(--brand); color: var(--brand-ink); }
+.poll-card { margin: 0.75rem; padding: 0.75rem; border-radius: 10px; background: #222; display: grid; gap: 0.45rem; }
+.poll-card.closed { opacity: 0.85; }
+.poll-q { margin: 0; font-weight: 600; color: #fff; }
+.poll-card .muted { margin: 0; }
+.poll-opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.poll-opt { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 38px; padding: 0.4rem 0.6rem; border-radius: 8px; border: 1px solid #3a3a3a; background: #181818; color: #eee; font: inherit; text-align: left; cursor: pointer; }
+.poll-opt:disabled { cursor: default; }
+.poll-opt.mine { border-color: var(--brand); }
+.poll-bar { position: absolute; inset: 0 auto 0 0; background: rgb(194 37 122 / 0.35); transition: width 0.4s ease; }
+.poll-opt-text, .poll-count { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; }
+.poll-count { color: #ccc; font-size: 0.82rem; white-space: nowrap; }
+
+/* Whiteboard: a white 16:9 sheet, as big as fits. */
+.wb { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.wb-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; padding: 0.3rem 0.4rem; border-radius: 10px; background: #222; align-self: center; margin-top: 2.6rem; }
+.wb-color { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #555; cursor: pointer; padding: 0; }
+.wb-color.on { outline: 2px solid #fff; outline-offset: 2px; }
+.wb-btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #eee; cursor: pointer; }
+.wb-btn.on, .wb-btn:hover:not(:disabled) { background: #3a3a3a; }
+.wb-btn:disabled { opacity: 0.35; cursor: default; }
+.wb-dot { display: block; border-radius: 50%; background: #eee; }
+.wb-sep { width: 1px; height: 22px; background: #3a3a3a; margin: 0 0.2rem; }
+.wb-area { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
+.wb-sheet { width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; background: #fff; border-radius: 6px; touch-action: none; cursor: crosshair; box-shadow: 0 4px 20px rgb(0 0 0 / 0.4); }
+/* Phones: one row of meeting buttons that swipes sideways, rather than three rows eating the pictures. */
+@media (max-width: 700px) {
+  .room-bar.lk-control-bar { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; padding: 0.5rem; }
+  .room-bar > * { flex: none; }
+  .react-pop { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom)); left: 50%; }
+}

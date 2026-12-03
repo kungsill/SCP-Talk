@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  CarouselLayout,
   ConnectionStateToast,
   DisconnectButton,
-  FocusLayoutContainer,
-  GridLayout,
   MediaDeviceMenu,
   RoomAudioRenderer,
   StartAudio,
@@ -17,12 +14,16 @@ import {
 import { Track, type Participant } from 'livekit-client';
 import { api, errorMessage, type LobbyEntry, type Meeting, type RoomSettings } from '../lib/api';
 import { formatTime } from '../lib/time';
-import { Tile } from './Tile';
+import { HandButton, MeetFxProvider, ReactButton, useMeetFx } from './MeetFx';
+import { RoomStage, useRoomView, ViewControls } from './RoomStage';
+import { PollPanel, useMeetPolls } from './MeetPoll';
+import { useBoard, Whiteboard } from './Whiteboard';
+import { Mic, MicOff, PenLine, Search, Video, VideoOff, Vote } from 'lucide-react';
 import { GuestLinkCard } from './GuestLink';
 import { RecordButton, RecordingBanner } from './Recording';
 import { Captions, useAnnounceTranscribe } from './Captions';
 
-type Panel = 'none' | 'chat' | 'people';
+type Panel = 'none' | 'chat' | 'people' | 'poll';
 
 interface RoomProps {
   meeting: Meeting;
@@ -60,7 +61,15 @@ function useLobby(meeting: Meeting, isHost: boolean) {
 /** Meeting room UI in Thai: video layout, controls, chat and host tools.
  * Host actions go through the SCP server, which checks roles and calls the
  * media server; clients hold no admin rights. */
-export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
+export function Room(props: RoomProps) {
+  return (
+    <MeetFxProvider>
+      <RoomInner {...props} />
+    </MeetFxProvider>
+  );
+}
+
+function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   const [panel, setPanel] = useState<Panel>('none');
   const tracks = useTracks(
     [
@@ -84,6 +93,10 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   const canShare = meeting.screenShare !== 'hosts' || isHost;
   const room = useRoomContext();
   const [recording, setRecording] = useState(false);
+  const view = useRoomView();
+  const polls = useMeetPolls();
+  const wb = useBoard();
+  const boardMine = wb.board.by === room.localParticipant.identity;
 
   return (
     <div className="room">
@@ -96,18 +109,8 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
           </button>
         )}
         <div className="room-stage">
-          {screen ? (
-            <FocusLayoutContainer>
-              <CarouselLayout tracks={tracks.filter((t) => t !== screen)}>
-                <Tile />
-              </CarouselLayout>
-              <Tile trackRef={screen} />
-            </FocusLayoutContainer>
-          ) : (
-            <GridLayout tracks={tracks}>
-              <Tile />
-            </GridLayout>
-          )}
+          <ViewControls {...view} sizeable={!screen && !wb.board.open && view.layout === 'grid'} />
+          <RoomStage tracks={tracks} layout={view.layout} step={view.step} board={wb.board.open ? <Whiteboard state={wb} canManage={isHost || boardMine} /> : undefined} />
         </div>
         <div className="room-bar lk-control-bar" role="toolbar" aria-label="ควบคุมการประชุม">
           <div className="lk-button-group">
@@ -134,6 +137,25 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
             </button>
           )}
           {isHost && <RecordButton title={meeting.title} date={meeting.startAt} myName={room.localParticipant.name || 'โฮสต์'} onRecording={setRecording} onError={onError} />}
+          <ReactButton />
+          <HandButton />
+          <button
+            className={'lk-button' + (wb.board.open ? ' active' : '')}
+            aria-pressed={wb.board.open}
+            disabled={wb.board.open && !isHost && !boardMine}
+            title={wb.board.open && !isHost && !boardMine ? 'ไวท์บอร์ดเปิดอยู่ (ผู้เปิดหรือโฮสต์ปิดได้)' : undefined}
+            onClick={() => wb.act({ t: wb.board.open ? 'close' : 'open' })}
+          >
+            <PenLine size={18} aria-hidden /> <span className="hide-phone">ไวท์บอร์ด</span>
+          </button>
+          <button className={'lk-button' + (panel === 'poll' ? ' active' : '')} aria-pressed={panel === 'poll'} onClick={() => toggle('poll')}>
+            <Vote size={18} aria-hidden /> โพล
+            {panel !== 'poll' && polls.waiting > 0 && (
+              <span className="badge" aria-label={`โพลรอตอบ ${polls.waiting}`}>
+                {polls.waiting}
+              </span>
+            )}
+          </button>
           <button className={'lk-button' + (panel === 'people' ? ' active' : '')} aria-pressed={panel === 'people'} onClick={() => toggle('people')}>
             ผู้เข้าร่วม ({participants.length})
             {lobby.length > 0 && <span className="badge">{lobby.length}</span>}
@@ -150,6 +172,7 @@ export function Room({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
         </div>
       </div>
       {panel === 'chat' && <ChatPanel chat={chat} onClose={() => setPanel('none')} />}
+      {panel === 'poll' && <PollPanel state={polls} isHost={isHost} people={participants.length} onClose={() => setPanel('none')} />}
       {panel === 'people' && (
         <PeoplePanel
           meeting={meeting}
@@ -253,6 +276,22 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
   const room = useRoomContext();
   const isOrganizer = meeting.organizerId === me;
   const roleOf = (uid: string) => (uid === meeting.organizerId ? 'organizer' : meeting.participants.find((p) => p.userId === uid)?.role ?? 'member');
+  const fx = useMeetFx();
+  const hands = fx?.hands ?? new Map<string, number>();
+  const handOrder = [...hands.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  const [find, setFind] = useState('');
+  const q = find.trim().toLowerCase();
+  // Raised hands first (in the order they went up), then by name.
+  const shown = participants
+    .filter((p) => !q || (p.name || p.identity).toLowerCase().includes(q))
+    .sort((a, b) => (hands.get(a.identity) || Infinity) - (hands.get(b.identity) || Infinity) || (a.name || '').localeCompare(b.name || '', 'th'));
+  const hostLike = (p: Participant) => ['organizer', 'cohost'].includes(roleOf(p.identity));
+  const groups: [string, Participant[]][] = [
+    ['โฮสต์', shown.filter(hostLike)],
+    ['ผู้เข้าร่วม', shown.filter((p) => !hostLike(p))],
+  ];
+  // "Mute everyone" leaves the hosts and me alone.
+  const others = participants.filter((p) => !p.isLocal && !hostLike(p));
 
   async function act(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
@@ -349,67 +388,107 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
             </ul>
           </section>
         )}
-        <h3 className="panel-sub">ในห้อง</h3>
-        <ul className="people-list">
-          {participants.map((p) => {
-            const role = roleOf(p.identity);
-            return (
-              <li key={p.identity} data-identity={p.identity}>
-                <span className="person-name">
-                  {p.name || p.identity}
-                  {p.isLocal && ' (คุณ)'}
-                  {role === 'organizer' && <span className="tag">ผู้จัด</span>}
-                  {role === 'cohost' && <span className="tag">โฮสต์ร่วม</span>}
-                  {p.identity.startsWith('guest-') && <span className="tag guest">แขก</span>}
-                </span>
-                <span className="person-state">
-                  {p.isMicrophoneEnabled ? '🎙️' : '🔇'} {p.isCameraEnabled ? '📷' : ''}
-                </span>
-                {isHost && !p.isLocal && role !== 'organizer' && (
-                  <span className="person-actions">
-                    <button
-                      className="lk-button small"
-                      disabled={!p.isMicrophoneEnabled || busy !== ''}
-                      onClick={() => act('mute' + p.identity, () => api.hostMute(meeting.id, p.identity))}
-                    >
-                      ปิดไมค์
-                    </button>
-                    <button
-                      className="lk-button small danger"
-                      disabled={busy !== ''}
-                      onClick={() => {
-                        if (window.confirm(`เชิญ ${p.name || 'ผู้เข้าร่วม'} ออกจากห้อง?`)) act('remove' + p.identity, () => api.hostRemove(meeting.id, p.identity));
-                      }}
-                    >
-                      เชิญออก
-                    </button>
-                    {isOrganizer && !p.identity.startsWith('guest-') && (
-                      <button
-                        className="lk-button small"
-                        disabled={busy !== ''}
-                        onClick={() => act('role' + p.identity, () => api.setRole(meeting.id, p.identity, role === 'cohost' ? 'member' : 'cohost'))}
-                      >
-                        {role === 'cohost' ? 'ยกเลิกโฮสต์ร่วม' : 'ตั้งเป็นโฮสต์ร่วม'}
-                      </button>
-                    )}
-                    {isOrganizer && !p.identity.startsWith('guest-') && (
-                      <button
-                        className="lk-button small"
-                        disabled={busy !== ''}
-                        onClick={() => {
-                          if (window.confirm(`โอนการเป็นผู้จัดให้ ${p.name}? คุณจะเป็นโฮสต์ร่วมแทน`)) act('transfer' + p.identity, () => api.transfer(meeting.id, p.identity));
-                        }}
-                      >
-                        โอนเป็นผู้จัด
-                      </button>
-                    )}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <label className="people-search">
+          <Search size={15} aria-hidden />
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="ค้นหาชื่อ" aria-label="ค้นหาผู้เข้าร่วม" />
+        </label>
+        {groups.map(([label, list]) =>
+          list.length === 0 ? null : (
+            <section key={label} aria-label={label}>
+              <h3 className="panel-sub">
+                {label} ({list.length})
+              </h3>
+              <ul className="people-list">
+                {list.map((p) => {
+                  const role = roleOf(p.identity);
+                  return (
+                    <li key={p.identity} data-identity={p.identity}>
+                      <span className="person-name">
+                        {p.name || p.identity}
+                        {p.isLocal && ' (คุณ)'}
+                        {role === 'organizer' && <span className="tag">ผู้จัด</span>}
+                        {role === 'cohost' && <span className="tag">โฮสต์ร่วม</span>}
+                        {p.identity.startsWith('guest-') && <span className="tag guest">แขก</span>}
+                      </span>
+                      <span className="person-state">
+                        {hands.has(p.identity) && (
+                          <span className="person-hand" title="ยกมือ">
+                            ✋{handOrder.indexOf(p.identity) + 1}
+                          </span>
+                        )}
+                        {p.isMicrophoneEnabled ? <Mic size={16} aria-label="ไมค์เปิด" /> : <MicOff size={16} className="off" aria-label="ไมค์ปิด" />}
+                        {p.isCameraEnabled ? <Video size={16} aria-label="กล้องเปิด" /> : <VideoOff size={16} className="off" aria-label="กล้องปิด" />}
+                      </span>
+                      {isHost && hands.has(p.identity) && !p.isLocal && (
+                        <span className="person-actions">
+                          <button className="lk-button small" onClick={() => fx?.lower(p.identity)}>
+                            เอามือลง
+                          </button>
+                        </span>
+                      )}
+                      {isHost && !p.isLocal && role !== 'organizer' && (
+                        <span className="person-actions">
+                          <button
+                            className="lk-button small"
+                            disabled={!p.isMicrophoneEnabled || busy !== ''}
+                            onClick={() => act('mute' + p.identity, () => api.hostMute(meeting.id, p.identity))}
+                          >
+                            ปิดไมค์
+                          </button>
+                          <button
+                            className="lk-button small danger"
+                            disabled={busy !== ''}
+                            onClick={() => {
+                              if (window.confirm(`เชิญ ${p.name || 'ผู้เข้าร่วม'} ออกจากห้อง?`)) act('remove' + p.identity, () => api.hostRemove(meeting.id, p.identity));
+                            }}
+                          >
+                            เชิญออก
+                          </button>
+                          {isOrganizer && !p.identity.startsWith('guest-') && (
+                            <button
+                              className="lk-button small"
+                              disabled={busy !== ''}
+                              onClick={() => act('role' + p.identity, () => api.setRole(meeting.id, p.identity, role === 'cohost' ? 'member' : 'cohost'))}
+                            >
+                              {role === 'cohost' ? 'ยกเลิกโฮสต์ร่วม' : 'ตั้งเป็นโฮสต์ร่วม'}
+                            </button>
+                          )}
+                          {isOrganizer && !p.identity.startsWith('guest-') && (
+                            <button
+                              className="lk-button small"
+                              disabled={busy !== ''}
+                              onClick={() => {
+                                if (window.confirm(`โอนการเป็นผู้จัดให้ ${p.name}? คุณจะเป็นโฮสต์ร่วมแทน`)) act('transfer' + p.identity, () => api.transfer(meeting.id, p.identity));
+                              }}
+                            >
+                              โอนเป็นผู้จัด
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </li>
+                );
+                })}
+              </ul>
+            </section>
+          ),
+        )}
+        {find && groups.every(([, l]) => l.length === 0) && <p className="muted small">ไม่พบชื่อ "{find}"</p>}
       </div>
+      {isHost && (
+        <button
+          className="lk-button end-all"
+          title="ปิดไมค์ทุกคนยกเว้นโฮสต์ (เปิดเองได้อีกเมื่อจะพูด)"
+          disabled={busy !== '' || !others.some((p) => p.isMicrophoneEnabled)}
+          onClick={() =>
+            act('muteall', async () => {
+              for (const p of others) if (p.isMicrophoneEnabled) await api.hostMute(meeting.id, p.identity);
+            })
+          }
+        >
+          <MicOff size={16} aria-hidden /> ปิดไมค์ทุกคน
+        </button>
+      )}
       {isOrganizer && (
         <button
           className="lk-button danger end-all"
