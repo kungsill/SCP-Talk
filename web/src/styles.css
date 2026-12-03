@@ -1976,8 +1976,16 @@ button.read-mark:hover { text-decoration: underline; }
 .photo-title span { font-size: 0.78rem; opacity: 0.75; }
 .photo-btn { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgb(255 255 255 / 0.1); color: #fff; cursor: pointer; flex: none; }
 .photo-btn:hover { background: rgb(255 255 255 / 0.2); }
-.photo-stage { display: grid; place-items: center; min-height: 0; padding: 0 0 env(safe-area-inset-bottom); }
-.photo-stage img { max-width: 100vw; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.photo-btn:disabled { opacity: 0.35; cursor: default; }
+.photo-zoom { min-width: 52px; height: 32px; padding: 0 0.4rem; border-radius: 999px; border: 0; background: transparent; color: #fff; font: inherit; font-size: 0.8rem; opacity: 0.8; cursor: pointer; flex: none; }
+.photo-zoom:disabled { cursor: default; }
+@media (hover: none) { .photo-top .zoom-ctl { display: none; } } /* pinch instead */
+/* The whole picture fits under the top bar; zoom moves and scales it (photozoom.ts). */
+.photo-stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; cursor: zoom-in; }
+.photo-stage.zoomed { cursor: grab; }
+.photo-stage.zoomed:active { cursor: grabbing; }
+.photo-stage img { position: absolute; inset: 0 0 env(safe-area-inset-bottom); width: 100%; height: calc(100% - env(safe-area-inset-bottom)); object-fit: contain;
+  transform-origin: center; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .photo-stage .spinner { border-color: rgb(255 255 255 / 0.25); border-top-color: #fff; }
 .photo-nav { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0;
   background: rgb(255 255 255 / 0.14); color: #fff; cursor: pointer; }
