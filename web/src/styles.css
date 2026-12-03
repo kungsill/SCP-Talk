@@ -198,10 +198,6 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .lk-button.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
 .lk-button.danger { color: #ff7b72; }
 .end-all { margin: 0.75rem; justify-content: center; border: 1px solid #a33 !important; }
-@media (max-width: 700px) {
-  .room { flex-direction: column; }
-  .room-panel { width: 100%; max-height: 45%; border-left: 0; border-top: 1px solid #2b2b2b; }
-}
 
 .attendance { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .attendance th, .attendance td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
@@ -4134,9 +4130,85 @@ a.admin-exec-kpi { text-decoration: none; }
 .wb-sep { width: 1px; height: 22px; background: #3a3a3a; margin: 0 0.2rem; }
 .wb-area { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
 .wb-sheet { width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; background: #fff; border-radius: 6px; touch-action: none; cursor: crosshair; box-shadow: 0 4px 20px rgb(0 0 0 / 0.4); }
-/* Phones: one row of meeting buttons that swipes sideways, rather than three rows eating the pictures. */
+/* Meeting control bar: the main buttons in the middle, panels on the right, round icon buttons
+   (labels only where there is room; every button keeps its name for screen readers and tooltips). */
+.room { position: relative; }
+.room-bar.lk-control-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.5rem; max-height: none; padding: 0.55rem 0.75rem calc(0.55rem + env(safe-area-inset-bottom)); background: #161616; border-top: 1px solid #262626; }
+.bar-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.4rem; }
+.bar-panels { justify-content: flex-end; }
+.bar-main { flex: none; display: flex; align-items: center; gap: 0.45rem; }
+.room-bar .lk-button.bar-btn, .room-bar .bar-leave { position: relative; height: 44px; min-width: 44px; padding: 0 0.75rem; border: 0; border-radius: 22px; background: #26272b; color: #f1f1f1; gap: 0.4rem; font-size: 0.88rem; font-weight: 500; transition: background-color 0.15s; }
+.room-bar .lk-button.bar-btn:not(:disabled):hover { background: #34353a; }
+.room-bar .bar-btn svg { width: 20px; height: 20px; flex: none; }
+.room-bar .lk-button.bar-btn.active { background: #1f3a5f; color: #d6e8ff; }
+.room-bar .lk-button.bar-btn.hand-up { background: #f5b301; color: #1a1a1a; }
+.room-bar .lk-button.bar-btn.rec-on { background: #b91c1c; color: #fff; font-variant-numeric: tabular-nums; }
+.room-bar .lk-button.bar-btn[data-lk-enabled='false']:not([data-lk-source='screen_share']) { background: #46191c; color: #ff8f8f; }
+.room-bar .lk-button.bar-btn[data-lk-source='screen_share'][data-lk-enabled='true'] { background: #1d6fd6; color: #fff; }
+.room-bar .bar-leave { background: #dc2626; color: #fff; padding: 0 1rem; }
+.room-bar .bar-leave:not(:disabled):hover { background: #b91c1c; color: #fff; }
+.bar-device { height: 44px; align-items: stretch; }
+.room-bar .bar-device > .lk-button.bar-btn { border-radius: 22px 0 0 22px; padding-left: 0.85rem; padding-right: 0.55rem; }
+.room-bar .bar-device .lk-button-group-menu > .lk-button { width: 28px; min-width: 28px; padding: 0 4px 0 0; border-radius: 0 22px 22px 0; background: #26272b; border-left: 1px solid #161616; }
+.room-bar .bar-device .lk-button-group-menu > .lk-button::after { width: 0.4em; height: 0.4em; }
+.room-bar .bar-device:has([data-lk-enabled='false']) .lk-button-group-menu > .lk-button { background: #46191c; color: #ff8f8f; }
+.bar-label { display: none; }
+/* Labels follow the bar's own width, so an open side panel drops them before the bar gets crowded. */
+.room-bar.lk-control-bar { container-type: inline-size; }
+@container (min-width: 1000px) { .bar-label.md { display: inline; } }
+@container (min-width: 1200px) { .bar-label.lg { display: inline; } }
+.bar-count { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.room-bar .bar-btn .badge, .sheet-icon .badge { position: absolute; top: -4px; right: -4px; margin: 0; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; font-size: 0.7rem; line-height: 1; box-shadow: 0 0 0 2px #161616; }
+.rec-icon { display: block; width: 14px; height: 14px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 3px rgb(239 68 68 / 0.25); flex: none; }
+
+/* Side panels (chat, people, polls): beside the pictures on a computer, a drawer over them on a
+   tablet, a sheet from the bottom on a phone. */
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: none; } }
+.room-scrim { position: absolute; inset: 0; z-index: 25; background: rgb(0 0 0 / 0.5); animation: fade-in 0.15s ease-out; }
+@media (max-width: 1100px) {
+  .room-panel { position: absolute; top: 0; right: 0; bottom: calc(44px + 1.1rem + 1px + env(safe-area-inset-bottom)); z-index: 30; width: min(380px, 100%); box-shadow: -12px 0 32px rgb(0 0 0 / 0.55); animation: drawer-in 0.2s ease-out; }
+}
 @media (max-width: 700px) {
-  .room-bar.lk-control-bar { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; padding: 0.5rem; }
-  .room-bar > * { flex: none; }
-  .react-pop { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom)); left: 50%; }
+  .room-panel { top: auto; bottom: 0; left: 0; width: 100%; height: min(80dvh, 640px); border-left: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 32px rgb(0 0 0 / 0.55); padding-bottom: env(safe-area-inset-bottom); animation: sheet-up 0.22s ease-out; }
+  .room-panel header { position: relative; padding-top: 0.9rem; }
+  .room-panel header::before { content: ''; position: absolute; top: 0.4rem; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #555; }
+}
+
+/* Phone "more" sheet: a grid of round buttons. */
+.room-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; background: #1c1c1f; border-radius: 16px 16px 0 0; padding: 0.3rem 0.9rem calc(1rem + env(safe-area-inset-bottom)); box-shadow: 0 -12px 32px rgb(0 0 0 / 0.55); animation: sheet-up 0.22s ease-out; }
+.room-sheet-head { position: relative; display: flex; align-items: center; justify-content: center; height: 30px; }
+.room-sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: #555; }
+.room-sheet-close { position: absolute; right: -0.3rem; top: 0.1rem; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: #2a2b30; color: #ddd; cursor: pointer; }
+.room-sheet-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; padding-top: 0.3rem; }
+.sheet-item { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.5rem 0.1rem; border: 0; border-radius: 12px; background: transparent; color: #e8e8e8; font: inherit; font-size: 0.78rem; line-height: 1.3; text-align: center; cursor: pointer; }
+.sheet-item:disabled { opacity: 0.4; cursor: default; }
+.room-sheet .sheet-item.lk-button { height: auto; padding: 0.5rem 0.1rem; gap: 0.4rem; border-radius: 12px; background: transparent; color: #e8e8e8; font-size: 0.78rem; white-space: normal; justify-content: flex-start; }
+.room-sheet .sheet-item.lk-button:hover { background: transparent; }
+.sheet-icon, .sheet-item > svg { position: relative; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #2a2b30; box-sizing: border-box; }
+.sheet-item > svg { padding: 16px; }
+.sheet-item.active .sheet-icon, .sheet-item[aria-pressed='true'] > svg { background: #1f3a5f; color: #d6e8ff; }
+
+/* Phones: one row of the main buttons, the rest under "more"; slimmer header. */
+@media (max-width: 700px) {
+  .room-bar.lk-control-bar { padding: 0.45rem 0.4rem calc(0.45rem + env(safe-area-inset-bottom)); gap: 0; }
+  .bar-side { display: none; }
+  .bar-main { flex: 1; justify-content: space-evenly; gap: 0.25rem; }
+  .room-bar .lk-button.bar-btn, .room-bar .bar-leave { padding: 0 0.6rem; }
+  .room-bar .bar-device > .lk-button.bar-btn { padding: 0 0.4rem 0 0.65rem; }
+  .room-bar .bar-device .lk-button-group-menu > .lk-button { width: 24px; min-width: 24px; }
+  .room-stage { padding: 0.3rem; }
+  .meet-bar { padding: 0.35rem 0.75rem; }
+  .meet-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.95rem; }
+  .caption-status { flex-wrap: nowrap; justify-content: flex-start; gap: 0.4rem; padding: 0.25rem 0.6rem; font-size: 0.76rem; }
+  .caption-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-long { display: none; }
+  .caption-status .lk-button.small { flex: none; padding: 0.2rem 0.5rem; font-size: 0.74rem; }
+  .room-layout-text { display: none; }
+  .room-layout-btn { width: 34px; padding: 0; justify-content: center; }
+  .react-pop { position: fixed; bottom: calc(74px + env(safe-area-inset-bottom)); left: 50%; }
+}
+@media (max-width: 360px) {
+  .room-bar .bar-device .lk-button-group-menu { display: none; }
+  .room-bar .bar-device > .lk-button.bar-btn { border-radius: 22px; padding: 0 0.6rem; }
 }

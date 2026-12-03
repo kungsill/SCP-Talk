@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ConnectionStateToast,
-  DisconnectButton,
-  MediaDeviceMenu,
   RoomAudioRenderer,
   StartAudio,
-  TrackToggle,
   useChat,
   useParticipants,
   useRoomContext,
@@ -18,7 +15,9 @@ import { HandButton, MeetFxProvider, ReactButton, useMeetFx } from './MeetFx';
 import { RoomStage, useRoomView, ViewControls } from './RoomStage';
 import { PollPanel, useMeetPolls } from './MeetPoll';
 import { useBoard, Whiteboard } from './Whiteboard';
-import { Mic, MicOff, PenLine, Search, Video, VideoOff, Vote } from 'lucide-react';
+import { Ellipsis, MessageSquare, Mic, MicOff, MonitorUp, PenLine, Search, Users, Video, VideoOff, Vote } from 'lucide-react';
+import { BarButton, canShareScreen, DeviceToggle, LeaveButton, MoreSheet, SheetItem, ShareToggle, useNarrow } from './RoomBar';
+import { canRecord } from '../lib/recording';
 import { GuestLinkCard } from './GuestLink';
 import { RecordButton, RecordingBanner } from './Recording';
 import { Captions, useAnnounceTranscribe } from './Captions';
@@ -97,6 +96,28 @@ function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
   const polls = useMeetPolls();
   const wb = useBoard();
   const boardMine = wb.board.by === room.localParticipant.identity;
+  const boardLocked = wb.board.open && !isHost && !boardMine; // only its opener or a host closes it
+  const toggleBoard = () => wb.act({ t: wb.board.open ? 'close' : 'open' });
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!narrow) setMore(false);
+  }, [narrow]);
+  const moreBadge = (panel !== 'poll' ? polls.waiting : 0) + lobby.length + unread;
+  const pick = (p: Panel) => {
+    setMore(false);
+    toggle(p);
+  };
+  const boardButton = (
+    <BarButton
+      icon={<PenLine size={20} aria-hidden />}
+      label="ไวท์บอร์ด"
+      active={wb.board.open}
+      disabled={boardLocked}
+      title={boardLocked ? 'ไวท์บอร์ดเปิดอยู่ (ผู้เปิดหรือโฮสต์ปิดได้)' : 'ไวท์บอร์ด'}
+      onClick={toggleBoard}
+    />
+  );
 
   return (
     <div className="room">
@@ -112,65 +133,55 @@ function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
           <ViewControls {...view} sizeable={!screen && !wb.board.open && view.layout === 'grid'} />
           <RoomStage tracks={tracks} layout={view.layout} step={view.step} board={wb.board.open ? <Whiteboard state={wb} canManage={isHost || boardMine} /> : undefined} />
         </div>
-        <div className="room-bar lk-control-bar" role="toolbar" aria-label="ควบคุมการประชุม">
-          <div className="lk-button-group">
-            <TrackToggle source={Track.Source.Microphone} onDeviceError={() => undefined}>
-              ไมโครโฟน
-            </TrackToggle>
-            <div className="lk-button-group-menu">
-              <MediaDeviceMenu kind="audioinput" title="เลือกไมโครโฟน" />
-            </div>
-          </div>
-          <div className="lk-button-group">
-            <TrackToggle source={Track.Source.Camera} onDeviceError={() => undefined}>
-              กล้อง
-            </TrackToggle>
-            <div className="lk-button-group-menu">
-              <MediaDeviceMenu kind="videoinput" title="เลือกกล้อง" />
-            </div>
-          </div>
-          {canShare ? (
-            <ScreenShareToggle />
-          ) : (
-            <button className="lk-button" disabled title="ผู้จัดอนุญาตให้เฉพาะโฮสต์แชร์จอ">
-              แชร์จอ (เฉพาะโฮสต์)
-            </button>
-          )}
-          {isHost && <RecordButton title={meeting.title} date={meeting.startAt} myName={room.localParticipant.name || 'โฮสต์'} onRecording={setRecording} onError={onError} />}
-          <ReactButton />
-          <HandButton />
-          <button
-            className={'lk-button' + (wb.board.open ? ' active' : '')}
-            aria-pressed={wb.board.open}
-            disabled={wb.board.open && !isHost && !boardMine}
-            title={wb.board.open && !isHost && !boardMine ? 'ไวท์บอร์ดเปิดอยู่ (ผู้เปิดหรือโฮสต์ปิดได้)' : undefined}
-            onClick={() => wb.act({ t: wb.board.open ? 'close' : 'open' })}
-          >
-            <PenLine size={18} aria-hidden /> <span className="hide-phone">ไวท์บอร์ด</span>
-          </button>
-          <button className={'lk-button' + (panel === 'poll' ? ' active' : '')} aria-pressed={panel === 'poll'} onClick={() => toggle('poll')}>
-            <Vote size={18} aria-hidden /> โพล
-            {panel !== 'poll' && polls.waiting > 0 && (
-              <span className="badge" aria-label={`โพลรอตอบ ${polls.waiting}`}>
-                {polls.waiting}
-              </span>
+        <div className={'room-bar lk-control-bar' + (narrow ? ' narrow' : '')} role="toolbar" aria-label="ควบคุมการประชุม">
+          <div className="bar-side" aria-hidden />
+          <div className="bar-main">
+            <DeviceToggle kind="mic" />
+            <DeviceToggle kind="cam" />
+            {!narrow &&
+              (canShare ? (
+                <ShareToggle />
+              ) : (
+                <BarButton icon={<MonitorUp size={20} aria-hidden />} label="แชร์จอ (เฉพาะโฮสต์)" disabled title="ผู้จัดอนุญาตให้เฉพาะโฮสต์แชร์จอ" />
+              ))}
+            {isHost && (!narrow || canRecord()) && <RecordButton title={meeting.title} date={meeting.startAt} myName={room.localParticipant.name || 'โฮสต์'} onRecording={setRecording} onError={onError} />}
+            <ReactButton />
+            <HandButton />
+            {!narrow && boardButton}
+            {narrow && (
+              <BarButton icon={<Ellipsis size={20} aria-hidden />} label="เพิ่มเติม" active={more} aria-expanded={more} aria-pressed={undefined} badge={moreBadge} onClick={() => setMore((m) => !m)} />
             )}
-          </button>
-          <button className={'lk-button' + (panel === 'people' ? ' active' : '')} aria-pressed={panel === 'people'} onClick={() => toggle('people')}>
-            ผู้เข้าร่วม ({participants.length})
-            {lobby.length > 0 && <span className="badge">{lobby.length}</span>}
-          </button>
-          <button className={'lk-button' + (panel === 'chat' ? ' active' : '')} aria-pressed={panel === 'chat'} onClick={() => toggle('chat')}>
-            แชต
-            {unread > 0 && (
-              <span className="badge" aria-label={`ยังไม่อ่าน ${unread} ข้อความ`}>
-                {unread}
-              </span>
+            <LeaveButton />
+          </div>
+          <div className="bar-side bar-panels">
+            {!narrow && (
+              <>
+                <BarButton icon={<Vote size={20} aria-hidden />} label="โพล" wide="lg" active={panel === 'poll'} badge={panel !== 'poll' ? polls.waiting : 0} badgeLabel={`โพลรอตอบ ${polls.waiting}`} onClick={() => toggle('poll')} />
+                <BarButton
+                  icon={<Users size={20} aria-hidden />}
+                  label={`ผู้เข้าร่วม (${participants.length})`}
+                  count={participants.length}
+                  active={panel === 'people'}
+                  badge={lobby.length}
+                  badgeLabel={`รอเข้าห้อง ${lobby.length}`}
+                  onClick={() => toggle('people')}
+                />
+                <BarButton icon={<MessageSquare size={20} aria-hidden />} label="แชต" wide="lg" active={panel === 'chat'} badge={unread} badgeLabel={`ยังไม่อ่าน ${unread} ข้อความ`} onClick={() => toggle('chat')} />
+              </>
             )}
-          </button>
-          <DisconnectButton className="lk-disconnect-button">ออกจากห้อง</DisconnectButton>
+          </div>
         </div>
+        {narrow && more && (
+          <MoreSheet onClose={() => setMore(false)}>
+            {canShare && canShareScreen() && <ShareToggle sheet />}
+            <SheetItem icon={<PenLine size={22} aria-hidden />} label="ไวท์บอร์ด" active={wb.board.open} disabled={boardLocked} onClick={() => { toggleBoard(); setMore(false); }} />
+            <SheetItem icon={<Vote size={22} aria-hidden />} label="โพล" active={panel === 'poll'} badge={polls.waiting} onClick={() => pick('poll')} />
+            <SheetItem icon={<Users size={22} aria-hidden />} label={`ผู้เข้าร่วม (${participants.length})`} active={panel === 'people'} badge={lobby.length} onClick={() => pick('people')} />
+            <SheetItem icon={<MessageSquare size={22} aria-hidden />} label="แชต" active={panel === 'chat'} badge={unread} onClick={() => pick('chat')} />
+          </MoreSheet>
+        )}
       </div>
+      {panel !== 'none' && narrow && <div className="room-scrim" onClick={() => setPanel('none')} aria-hidden />}
       {panel === 'chat' && <ChatPanel chat={chat} onClose={() => setPanel('none')} />}
       {panel === 'poll' && <PollPanel state={polls} isHost={isHost} people={participants.length} onClose={() => setPanel('none')} />}
       {panel === 'people' && (
@@ -190,20 +201,6 @@ function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
       <StartAudio label="กดเพื่อเปิดเสียงการประชุม" />
       <ConnectionStateToast />
     </div>
-  );
-}
-
-export function ScreenShareToggle() {
-  const [on, setOn] = useState(false);
-  return (
-    <TrackToggle
-      source={Track.Source.ScreenShare}
-      captureOptions={{ audio: true, selfBrowserSurface: 'include' }}
-      onChange={(enabled) => setOn(enabled)}
-      onDeviceError={() => undefined}
-    >
-      {on ? 'หยุดแชร์จอ' : 'แชร์จอ'}
-    </TrackToggle>
   );
 }
 

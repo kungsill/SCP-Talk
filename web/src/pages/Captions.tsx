@@ -205,8 +205,9 @@ export function Captions({ transcribe, say }: { transcribe: boolean; say: (text:
     <>
       <div className="caption-status" role="status">
         <span className={'caption-dot' + (active ? ' on' : '')} aria-hidden />
-        <span>
-          ถอดเสียงเป็นข้อความเพื่อสรุปการประชุม · {status}
+        <span className="caption-text">
+          <span className="cap-long">ถอดเสียงเป็นข้อความเพื่อสรุปการประชุม · </span>
+          {status}
         </span>
         {support === 'ok' && !problem && (
           <button
@@ -220,8 +221,8 @@ export function Captions({ transcribe, say }: { transcribe: boolean; say: (text:
             {mine ? 'หยุดถอดเสียงของฉัน' : 'ถอดเสียงของฉัน'}
           </button>
         )}
-        <button type="button" className="lk-button small" aria-pressed={show} onClick={() => setShow(!show)} title={show ? 'ซ่อนคำบรรยาย' : 'แสดงคำบรรยาย'}>
-          {show ? <CaptionsOff size={15} aria-hidden /> : <CaptionsIcon size={15} aria-hidden />} {show ? 'ซ่อนคำบรรยาย' : 'คำบรรยาย'}
+        <button type="button" className="lk-button small" aria-pressed={show} onClick={() => setShow(!show)} aria-label={show ? 'ซ่อนคำบรรยาย' : 'คำบรรยาย'} title={show ? 'ซ่อนคำบรรยาย' : 'แสดงคำบรรยาย'}>
+          {show ? <CaptionsOff size={15} aria-hidden /> : <CaptionsIcon size={15} aria-hidden />} <span className="cap-long">{show ? 'ซ่อนคำบรรยาย' : 'คำบรรยาย'}</span>
         </button>
       </div>
       {show && (recent.length > 0 || interim) && (

@@ -78,9 +78,9 @@ test('host records the meeting to Downloads; everyone sees the notice; guests co
   await expect(host.getByLabel('แขกเข้าห้องได้ทันที ไม่ต้องรออนุญาต')).toBeChecked();
 
   // Only hosts have the record button.
-  await expect(member.getByRole('button', { name: '⏺ บันทึก' })).toHaveCount(0);
+  await expect(member.getByRole('button', { name: 'บันทึก', exact: true })).toHaveCount(0);
   host.on('dialog', (d) => void d.accept());
-  await host.getByRole('button', { name: '⏺ บันทึก' }).click();
+  await host.getByRole('button', { name: 'บันทึก', exact: true }).click();
   await expect(host.getByRole('button', { name: 'หยุดบันทึกและบันทึกไฟล์' })).toBeVisible({ timeout: 15_000 });
   await expect(host.getByTestId('recording-banner')).toContainText('คุณเป็นผู้บันทึก');
   await expect(member.getByTestId('recording-banner')).toContainText('กำลังบันทึกการประชุม โดย Alice', { timeout: 15_000 });

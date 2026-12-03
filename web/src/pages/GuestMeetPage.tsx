@@ -4,15 +4,12 @@ import { useParams } from 'react-router';
 import {
   CarouselLayout,
   ConnectionStateToast,
-  DisconnectButton,
   FocusLayoutContainer,
   GridLayout,
   LiveKitRoom,
-  MediaDeviceMenu,
   PreJoin,
   RoomAudioRenderer,
   StartAudio,
-  TrackToggle,
   useChat,
   useTracks,
   type LocalUserChoices,
@@ -21,7 +18,9 @@ import { DisconnectReason, Track, VideoPresets, type RoomOptions } from 'livekit
 import { errorMessage, guestApi, type GuestMeetingInfo, type JoinGrant } from '../lib/api';
 import { formatRange } from '../lib/time';
 import { askMediaPermission, availableInputs, deviceFailureMessage } from '../lib/devices';
-import { ChatPanel, ScreenShareToggle } from './Room';
+import { ChatPanel } from './Room';
+import { BarButton, canShareScreen, DeviceToggle, LeaveButton, ShareToggle, useNarrow } from './RoomBar';
+import { MessageSquare } from 'lucide-react';
 import { Captions } from './Captions';
 import { RecordingBanner } from './Recording';
 import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
@@ -311,6 +310,7 @@ function GuestRoom({ transcribe, say }: { transcribe: boolean; say: (text: strin
     if (chatOpen) setSeen(chat.chatMessages.length);
   }, [chatOpen, chat.chatMessages.length]);
   const unread = chatOpen ? 0 : chat.chatMessages.length - seen;
+  const narrow = useNarrow();
   return (
     <div className="room">
       <div className="room-main">
@@ -331,30 +331,19 @@ function GuestRoom({ transcribe, say }: { transcribe: boolean; say: (text: strin
           )}
         </div>
         <div className="room-bar lk-control-bar" role="toolbar" aria-label="ควบคุมการประชุม">
-          <div className="lk-button-group">
-            <TrackToggle source={Track.Source.Microphone} onDeviceError={() => undefined}>
-              ไมโครโฟน
-            </TrackToggle>
-            <div className="lk-button-group-menu">
-              <MediaDeviceMenu kind="audioinput" title="เลือกไมโครโฟน" />
-            </div>
+          <div className="bar-side" aria-hidden />
+          <div className="bar-main">
+            <DeviceToggle kind="mic" />
+            <DeviceToggle kind="cam" />
+            {canShareScreen() && <ShareToggle />}
+            <LeaveButton />
           </div>
-          <div className="lk-button-group">
-            <TrackToggle source={Track.Source.Camera} onDeviceError={() => undefined}>
-              กล้อง
-            </TrackToggle>
-            <div className="lk-button-group-menu">
-              <MediaDeviceMenu kind="videoinput" title="เลือกกล้อง" />
-            </div>
+          <div className="bar-side bar-panels">
+            <BarButton icon={<MessageSquare size={20} aria-hidden />} label="แชต" wide="lg" active={chatOpen} badge={unread} badgeLabel={`ยังไม่อ่าน ${unread} ข้อความ`} onClick={() => setChatOpen((v) => !v)} />
           </div>
-          <ScreenShareToggle />
-          <button className={'lk-button' + (chatOpen ? ' active' : '')} aria-pressed={chatOpen} onClick={() => setChatOpen((v) => !v)}>
-            แชต
-            {unread > 0 && <span className="badge">{unread}</span>}
-          </button>
-          <DisconnectButton className="lk-disconnect-button">ออกจากห้อง</DisconnectButton>
         </div>
       </div>
+      {chatOpen && narrow && <div className="room-scrim" onClick={() => setChatOpen(false)} aria-hidden />}
       {chatOpen && <ChatPanel chat={chat} onClose={() => setChatOpen(false)} />}
       <RoomAudioRenderer />
       <StartAudio label="กดเพื่อเปิดเสียงการประชุม" />

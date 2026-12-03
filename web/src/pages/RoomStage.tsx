@@ -123,8 +123,8 @@ export function ViewControls({ layout, setLayout, step, setStep, sizeable }: Ret
           </button>
         </div>
       )}
-      <button type="button" className="room-layout-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <LayoutGrid size={16} aria-hidden /> Layout
+      <button type="button" className="room-layout-btn" aria-label="Layout" title="เปลี่ยน Layout" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <LayoutGrid size={16} aria-hidden /> <span className="room-layout-text">Layout</span>
       </button>
       {open && (
         <ul className="room-layout-menu" role="menu" aria-label="เลือก Layout">

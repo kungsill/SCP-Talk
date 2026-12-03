@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDataChannel, useRoomContext } from '@livekit/components-react';
 import { RoomEvent, Track } from 'livekit-client';
 import { saveBlob } from '../lib/download';
+import { BarButton } from './RoomBar';
 import { canRecord, RECORDING_BEAT_MS, RECORDING_STALE_MS, RECORDING_TOPIC, recordingFileName, startRecording, type Recorder, type RecordingNotice } from '../lib/recording';
 
 const enc = new TextEncoder();
@@ -108,20 +109,15 @@ export function RecordButton({ title, date, myName, onRecording, onError }: { ti
     }
   }
 
+  const icon = <span className="rec-icon" aria-hidden />;
   if (!canRecord()) {
-    return (
-      <button className="lk-button" disabled title="บันทึกได้บนคอมพิวเตอร์ (Chrome / Edge)">
-        ⏺ บันทึก
-      </button>
-    );
+    return <BarButton icon={icon} label="บันทึก" disabled title="บันทึกได้บนคอมพิวเตอร์ (Chrome / Edge)" />;
   }
   return since ? (
-    <button className="lk-button rec-on" onClick={() => void finish()} aria-label="หยุดบันทึกและบันทึกไฟล์">
-      <span className="rec-dot" aria-hidden /> หยุดบันทึก {clock(Math.floor((now - since) / 1000))}
+    <button className="lk-button bar-btn rec-on" onClick={() => void finish()} aria-label="หยุดบันทึกและบันทึกไฟล์" title="หยุดบันทึกและบันทึกไฟล์">
+      <span className="rec-dot" aria-hidden /> <span className="bar-label md">หยุดบันทึก</span> {clock(Math.floor((now - since) / 1000))}
     </button>
   ) : (
-    <button className="lk-button" disabled={busy} onClick={() => void start()}>
-      ⏺ บันทึก
-    </button>
+    <BarButton icon={icon} label="บันทึก" title="บันทึกการประชุม" disabled={busy} onClick={() => void start()} />
   );
 }

@@ -3,6 +3,7 @@ import { useRoomContext } from '@livekit/components-react';
 import { ConnectionState, RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { Hand, SmilePlus } from 'lucide-react';
 import { pack, TOPIC, unpack } from '../lib/meetroom';
+import { BarButton } from './RoomBar';
 
 /**
  * Messages on one topic of the meeting's data channel: `onMsg` gets what others
@@ -193,9 +194,7 @@ export function HandButton() {
   const fx = useMeetFx();
   if (!fx) return null;
   return (
-    <button type="button" className={'lk-button' + (fx.myHand ? ' active' : '')} aria-pressed={fx.myHand} onClick={() => fx.setHand(!fx.myHand)}>
-      <Hand size={18} aria-hidden /> {fx.myHand ? 'เอามือลง' : 'ยกมือ'}
-    </button>
+    <BarButton icon={<Hand size={20} aria-hidden />} label={fx.myHand ? 'เอามือลง' : 'ยกมือ'} active={fx.myHand} className={fx.myHand ? 'hand-up' : ''} onClick={() => fx.setHand(!fx.myHand)} />
   );
 }
 
@@ -215,9 +214,7 @@ export function ReactButton() {
   if (!fx) return null;
   return (
     <div className="react-wrap" ref={box}>
-      <button type="button" className={'lk-button' + (open ? ' active' : '')} aria-expanded={open} aria-label="รีแอค" onClick={() => setOpen((o) => !o)}>
-        <SmilePlus size={18} aria-hidden /> <span className="hide-phone">รีแอค</span>
-      </button>
+      <BarButton icon={<SmilePlus size={20} aria-hidden />} label="รีแอค" active={open} aria-pressed={undefined} aria-expanded={open} onClick={() => setOpen((o) => !o)} />
       {open && (
         <div className="react-pop" role="menu" aria-label="เลือกรีแอคชัน">
           {EMOJIS.map((e) => (
