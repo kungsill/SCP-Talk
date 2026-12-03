@@ -24,6 +24,7 @@ import {
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, errorMessage, logout, type Org } from '../lib/api';
 import { enablePush, pushPermission, refreshPush } from '../lib/notify';
+import { newBuildOut } from '../lib/appversion';
 import { initEmbed, tabStore } from '../lib/embed';
 import { prefs, useSession } from '../lib/session';
 import { activeTab, DOC_SEGMENTS, TABS } from '../lib/tabs';
@@ -345,9 +346,45 @@ export function Layout() {
         {ready && !embedded && <IncomingCall />}
         {ready && !embedded && <LiveToastStack />}
         {ready && !embedded && <ChatAlerts />}
+        {ready && <NewVersionBar />}
         {user && termsVersion && user.termsVersion !== termsVersion && <TermsDialog onSignOut={signOut} />}
       </div>
     </NavBadgesContext.Provider>
+  );
+}
+
+/**
+ * After an update, a tab left open (a phone keeps SCP Talk open for days)
+ * offers to load the new version. Never reloads by itself: a draft or a call
+ * may be open. Checks on start, when the app comes back to the screen, and
+ * every 5 minutes.
+ */
+function NewVersionBar() {
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    if (out) return;
+    let live = true;
+    const check = () => void newBuildOut().then((n) => live && n && setOut(true));
+    const shown = () => document.visibilityState === 'visible' && check();
+    check();
+    const timer = window.setInterval(check, 5 * 60_000);
+    document.addEventListener('visibilitychange', shown);
+    window.addEventListener('online', check);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', shown);
+      window.removeEventListener('online', check);
+    };
+  }, [out]);
+  if (!out) return null;
+  return (
+    <div className="new-version" role="status">
+      <span>SCP Talk มีเวอร์ชันใหม่</span>
+      <button type="button" className="btn primary small" onClick={() => window.location.reload()}>
+        โหลดใหม่
+      </button>
+    </div>
   );
 }
 
