@@ -10,6 +10,7 @@ import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
 import { isLineBrowser } from '../lib/inapp';
 import { canJoin, formatRange, meetingPhase } from '../lib/time';
 import { askMediaPermission, availableInputs, deviceFailureMessage, loadSavedDevices, saveDevices } from '../lib/devices';
+import { ADAPTIVE, SCREEN_PUBLISH } from '../lib/screenshare';
 
 type Stage = 'prejoin' | 'waiting' | 'connecting' | 'room' | 'left' | 'dropped' | 'removed' | 'ended';
 
@@ -98,10 +99,11 @@ export function MeetPage() {
 
   const options = useMemo<RoomOptions>(
     () => ({
-      adaptiveStream: true,
+      adaptiveStream: ADAPTIVE,
       dynacast: true,
       videoCaptureDefaults: { deviceId: choices?.videoDeviceId || undefined, resolution: VideoPresets.h720.resolution },
       audioCaptureDefaults: { deviceId: choices?.audioDeviceId || undefined, echoCancellation: true, noiseSuppression: true },
+      publishDefaults: SCREEN_PUBLISH,
     }),
     [choices],
   );

@@ -27,6 +27,7 @@ import { RecordingBanner } from './Recording';
 import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
 import { isLineBrowser } from '../lib/inapp';
 import { RoomStage, useRoomView, ViewControls } from './RoomStage';
+import { ADAPTIVE, SCREEN_PUBLISH } from '../lib/screenshare';
 
 // /g/<token>: someone from outside the hospital joins one meeting. No account:
 // a name, then the waiting room until a host lets them in, then the room.
@@ -160,10 +161,11 @@ export function GuestMeetPage() {
 
   const options = useMemo<RoomOptions>(
     () => ({
-      adaptiveStream: true,
+      adaptiveStream: ADAPTIVE,
       dynacast: true,
       videoCaptureDefaults: { deviceId: choices?.videoDeviceId || undefined, resolution: VideoPresets.h720.resolution },
       audioCaptureDefaults: { deviceId: choices?.audioDeviceId || undefined, echoCancellation: true, noiseSuppression: true },
+      publishDefaults: SCREEN_PUBLISH,
     }),
     [choices],
   );

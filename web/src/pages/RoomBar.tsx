@@ -2,6 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from '
 import { DisconnectButton, MediaDeviceMenu, TrackToggle, useLocalParticipant } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import { PhoneOff, X } from 'lucide-react';
+import { SCREEN_CAPTURE } from '../lib/screenshare';
 
 /** True while the window is phone-sized (the bar then keeps only the main buttons). */
 export function useNarrow(query = '(max-width: 700px)') {
@@ -74,7 +75,7 @@ export function ShareToggle({ sheet }: { sheet?: boolean }) {
       className={sheet ? 'sheet-item' : 'lk-button bar-btn'}
       aria-label={label}
       title={label}
-      captureOptions={{ audio: true, selfBrowserSurface: 'include' }}
+      captureOptions={SCREEN_CAPTURE}
       onDeviceError={() => undefined}
     >
       <span className={sheet ? 'sheet-label' : 'bar-label md'}>{label}</span>
