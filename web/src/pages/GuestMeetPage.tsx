@@ -8,6 +8,7 @@ import {
   RoomAudioRenderer,
   StartAudio,
   useChat,
+  useParticipants,
   useTracks,
   type LocalUserChoices,
 } from '@livekit/components-react';
@@ -16,8 +17,11 @@ import { errorMessage, guestApi, type GuestMeetingInfo, type JoinGrant } from '.
 import { formatRange } from '../lib/time';
 import { askMediaPermission, availableInputs, deviceFailureMessage } from '../lib/devices';
 import { ChatPanel } from './Room';
-import { BarButton, canShareScreen, DeviceToggle, LeaveButton, ShareToggle, useNarrow } from './RoomBar';
-import { MessageSquare } from 'lucide-react';
+import { BarButton, canShareScreen, DeviceToggle, LeaveButton, MoreSheet, SheetItem, ShareToggle, useNarrow } from './RoomBar';
+import { HandButton, MeetFxProvider, ReactButton } from './MeetFx';
+import { PollPanel, useMeetPolls } from './MeetPoll';
+import { useBoard, Whiteboard } from './Whiteboard';
+import { Ellipsis, MessageSquare, Vote } from 'lucide-react';
 import { Captions } from './Captions';
 import { RecordingBanner } from './Recording';
 import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
@@ -303,9 +307,20 @@ export function GuestMeetPage() {
   );
 }
 
-/** The room for a guest: video, microphone/camera/screen, chat, leave. */
-function GuestRoom({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinked: boolean; say: (text: string, at: number) => Promise<unknown> }) {
-  const [chatOpen, setChatOpen] = useState(false);
+/** The room for a guest: video, microphone/camera/screen, reactions, raised hand, polls, chat, leave. */
+function GuestRoom(props: { transcribe: boolean; aiLinked: boolean; say: (text: string, at: number) => Promise<unknown> }) {
+  return (
+    <MeetFxProvider>
+      <GuestRoomInner {...props} />
+    </MeetFxProvider>
+  );
+}
+
+type GuestPanel = 'none' | 'chat' | 'poll';
+
+function GuestRoomInner({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinked: boolean; say: (text: string, at: number) => Promise<unknown> }) {
+  const [panel, setPanel] = useState<GuestPanel>('none');
+  const [more, setMore] = useState(false);
   const tracks = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
@@ -313,39 +328,71 @@ function GuestRoom({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinke
     ],
     { onlySubscribed: false },
   );
+  const participants = useParticipants();
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare && t.publication);
   const view = useRoomView();
+  const polls = useMeetPolls();
+  // A whiteboard opened by someone in the room: guests see it and draw on it; its opener or a host closes it.
+  const wb = useBoard();
   const chat = useChat();
   const [seen, setSeen] = useState(0);
   useEffect(() => {
-    if (chatOpen) setSeen(chat.chatMessages.length);
-  }, [chatOpen, chat.chatMessages.length]);
-  const unread = chatOpen ? 0 : chat.chatMessages.length - seen;
+    if (panel === 'chat') setSeen(chat.chatMessages.length);
+  }, [panel, chat.chatMessages.length]);
+  const unread = panel === 'chat' ? 0 : chat.chatMessages.length - seen;
   const narrow = useNarrow();
+  const toggle = (p: GuestPanel) => setPanel((cur) => (cur === p ? 'none' : p));
+  const pick = (p: GuestPanel) => {
+    setPanel(p);
+    setMore(false);
+  };
+  const pollBadge = panel !== 'poll' ? polls.waiting : 0;
   return (
     <div className="room">
       <div className="room-main">
         <RecordingBanner />
         <Captions transcribe={transcribe} aiLinked={aiLinked} say={say} />
         <div className="room-stage">
-          <ViewControls {...view} sizeable={!screen && view.layout === 'grid'} foldable={(!!screen || view.layout !== 'grid') && tracks.length > 1} />
-          <RoomStage tracks={tracks} layout={view.layout} step={view.step} strip={view.strip} onStrip={view.setStrip} />
+          <ViewControls
+            {...view}
+            sizeable={!screen && !wb.board.open && view.layout === 'grid'}
+            foldable={(!!screen || wb.board.open || view.layout !== 'grid') && tracks.length > (wb.board.open ? 0 : 1)}
+          />
+          <RoomStage tracks={tracks} layout={view.layout} step={view.step} strip={view.strip} onStrip={view.setStrip} board={wb.board.open ? <Whiteboard state={wb} canManage={false} /> : undefined} />
         </div>
-        <div className="room-bar lk-control-bar" role="toolbar" aria-label="ควบคุมการประชุม">
+        <div className={'room-bar lk-control-bar' + (narrow ? ' narrow' : '')} role="toolbar" aria-label="ควบคุมการประชุม">
           <div className="bar-side" aria-hidden />
           <div className="bar-main">
             <DeviceToggle kind="mic" />
             <DeviceToggle kind="cam" />
-            {canShareScreen() && <ShareToggle />}
+            {!narrow && canShareScreen() && <ShareToggle />}
+            <ReactButton />
+            <HandButton />
+            {narrow && (
+              <BarButton icon={<Ellipsis size={20} aria-hidden />} label="เพิ่มเติม" active={more} aria-expanded={more} aria-pressed={undefined} badge={pollBadge + unread} onClick={() => setMore((m) => !m)} />
+            )}
             <LeaveButton />
           </div>
           <div className="bar-side bar-panels">
-            <BarButton icon={<MessageSquare size={20} aria-hidden />} label="แชต" wide="lg" active={chatOpen} badge={unread} badgeLabel={`ยังไม่อ่าน ${unread} ข้อความ`} onClick={() => setChatOpen((v) => !v)} />
+            {!narrow && (
+              <>
+                <BarButton icon={<Vote size={20} aria-hidden />} label="โพล" wide="lg" active={panel === 'poll'} badge={pollBadge} badgeLabel={`โพลรอตอบ ${polls.waiting}`} onClick={() => toggle('poll')} />
+                <BarButton icon={<MessageSquare size={20} aria-hidden />} label="แชต" wide="lg" active={panel === 'chat'} badge={unread} badgeLabel={`ยังไม่อ่าน ${unread} ข้อความ`} onClick={() => toggle('chat')} />
+              </>
+            )}
           </div>
         </div>
+        {narrow && more && (
+          <MoreSheet onClose={() => setMore(false)}>
+            {canShareScreen() && <ShareToggle sheet />}
+            <SheetItem icon={<Vote size={22} aria-hidden />} label="โพล" active={panel === 'poll'} badge={polls.waiting} onClick={() => pick('poll')} />
+            <SheetItem icon={<MessageSquare size={22} aria-hidden />} label="แชต" active={panel === 'chat'} badge={unread} onClick={() => pick('chat')} />
+          </MoreSheet>
+        )}
       </div>
-      {chatOpen && narrow && <div className="room-scrim" onClick={() => setChatOpen(false)} aria-hidden />}
-      {chatOpen && <ChatPanel chat={chat} onClose={() => setChatOpen(false)} />}
+      {panel !== 'none' && narrow && <div className="room-scrim" onClick={() => setPanel('none')} aria-hidden />}
+      {panel === 'chat' && <ChatPanel chat={chat} onClose={() => setPanel('none')} />}
+      {panel === 'poll' && <PollPanel state={polls} isHost={false} people={participants.length} onClose={() => setPanel('none')} />}
       <RoomAudioRenderer />
       <StartAudio label="กดเพื่อเปิดเสียงการประชุม" />
       <ConnectionStateToast />
