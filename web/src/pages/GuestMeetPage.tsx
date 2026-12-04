@@ -2,10 +2,7 @@ import '@livekit/components-styles';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import {
-  CarouselLayout,
   ConnectionStateToast,
-  FocusLayoutContainer,
-  GridLayout,
   LiveKitRoom,
   PreJoin,
   RoomAudioRenderer,
@@ -25,7 +22,7 @@ import { Captions } from './Captions';
 import { RecordingBanner } from './Recording';
 import { LineBrowserHelp, MediaPermissionHelp } from './MediaPermissionHelp';
 import { isLineBrowser } from '../lib/inapp';
-import { Tile } from './Tile';
+import { RoomStage, useRoomView, ViewControls } from './RoomStage';
 
 // /g/<token>: someone from outside the hospital joins one meeting. No account:
 // a name, then the waiting room until a host lets them in, then the room.
@@ -317,6 +314,7 @@ function GuestRoom({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinke
     { onlySubscribed: false },
   );
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare && t.publication);
+  const view = useRoomView();
   const chat = useChat();
   const [seen, setSeen] = useState(0);
   useEffect(() => {
@@ -330,18 +328,8 @@ function GuestRoom({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinke
         <RecordingBanner />
         <Captions transcribe={transcribe} aiLinked={aiLinked} say={say} />
         <div className="room-stage">
-          {screen ? (
-            <FocusLayoutContainer>
-              <CarouselLayout tracks={tracks.filter((t) => t !== screen)}>
-                <Tile />
-              </CarouselLayout>
-              <Tile trackRef={screen} />
-            </FocusLayoutContainer>
-          ) : (
-            <GridLayout tracks={tracks}>
-              <Tile />
-            </GridLayout>
-          )}
+          <ViewControls {...view} sizeable={!screen && view.layout === 'grid'} foldable={(!!screen || view.layout !== 'grid') && tracks.length > 1} />
+          <RoomStage tracks={tracks} layout={view.layout} step={view.step} strip={view.strip} onStrip={view.setStrip} />
         </div>
         <div className="room-bar lk-control-bar" role="toolbar" aria-label="ควบคุมการประชุม">
           <div className="bar-side" aria-hidden />

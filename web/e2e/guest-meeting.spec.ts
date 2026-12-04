@@ -9,6 +9,8 @@ const tag = Date.now().toString(36);
 async function register(request: APIRequestContext, name: string) {
   const email = `${name.toLowerCase()}-${tag}@e2e.local`;
   const b = await (await request.post('/api/v1/auth/register', { data: { email, password: PASSWORD, displayName: name, platform: 'e2e' } })).json();
+  const info = await (await request.get('/api/v1/server-info')).json();
+  if (info.termsVersion) await request.post('/api/v1/me/terms', { headers: { Authorization: 'Bearer ' + b.accessToken }, data: { version: info.termsVersion } });
   return { email, token: b.accessToken as string, id: b.user.id as string };
 }
 
