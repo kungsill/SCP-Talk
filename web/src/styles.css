@@ -4238,3 +4238,13 @@ a.admin-exec-kpi { text-decoration: none; }
 .room-strip-tab { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; align-items: center; gap: 0.25rem; height: 40px; padding: 0 0.45rem 0 0.6rem; border: 1px solid #3a3a3a; border-left: 0; border-radius: 0 20px 20px 0; background: rgb(20 20 20 / 0.85); color: #eee; font: inherit; font-size: 0.85rem; cursor: pointer; }
 .room-strip-tab:hover { background: #2f3b4a; }
 .room:fullscreen { background: #111; }
+
+/* Slides on the whiteboard: page buttons under the sheet, a note while opening, a wait sign until the page arrives. */
+.wb-area { position: relative; }
+.wb-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #6b7280; font-size: 0.95rem; pointer-events: none; }
+.wb-note { align-self: center; margin: 0.3rem 0 0; padding: 0.3rem 0.7rem; border-radius: 8px; background: #222; color: #ddd; font-size: 0.85rem; }
+.wb-note.bad { background: #3b1212; color: #fca5a5; }
+.wb-pager { align-self: center; display: flex; align-items: center; gap: 0.35rem; margin: 0.35rem 0 0.1rem; padding: 0.2rem 0.5rem; border-radius: 10px; background: #222; color: #eee; max-width: 100%; }
+.wb-page { min-width: 4.5rem; text-align: center; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.wb-deck { max-width: 16rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #9aa0a6; font-size: 0.8rem; }
+@media (max-width: 700px) { .wb-deck { display: none; } }

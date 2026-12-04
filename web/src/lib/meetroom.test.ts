@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pickFocus, tileWidth, TILE_STEPS } from './meetroom';
 import { newPoll, reducePolls, tally, type Poll } from './meetpoll';
-import { chunkPts, emptyBoard, reduceBoard, type Stroke } from './board';
+import { chunkPts, emptyBoard, pageStrokes, reduceBoard, type Stroke } from './board';
 
 describe('meeting layout', () => {
   it('tile sizes: step 0 fits everyone, then fixed widths', () => {
@@ -60,6 +60,35 @@ describe('whiteboard', () => {
     expect(reduceBoard(b, { t: 'start', s: { ...s, pts: [0, 0] } }, 'host').strokes).toHaveLength(1);
     expect(reduceBoard(b, { t: 'clear' }, 'host').strokes).toEqual([]);
     expect(reduceBoard(b, { t: 'close' }, 'host').open).toBe(false);
+  });
+
+  it('slides: each page keeps its own drawing; the blank board keeps its own too', () => {
+    let b = reduceBoard(emptyBoard, { t: 'open' }, 'host');
+    b = reduceBoard(b, { t: 'start', s }, 'a'); // on the blank board
+    b = reduceBoard(b, { t: 'slides', id: 'd1', name: 'งบ.pdf', pages: 3 }, 'host');
+    expect(b.slides).toEqual({ id: 'd1', name: 'งบ.pdf', pages: 3, page: 0, by: 'host' });
+    expect(pageStrokes(b)).toEqual([]);
+    b = reduceBoard(b, { t: 'start', s: { ...s, id: 'p0', pg: 0 } }, 'a');
+    b = reduceBoard(b, { t: 'page', page: 2 }, 'host');
+    expect(pageStrokes(b)).toEqual([]);
+    b = reduceBoard(b, { t: 'start', s: { ...s, id: 'p2', pg: 2 } }, 'a');
+    // Clearing wipes this page only.
+    expect(pageStrokes(reduceBoard(b, { t: 'clear' }, 'host'))).toEqual([]);
+    expect(reduceBoard(b, { t: 'clear' }, 'host').strokes.map((x) => x.id)).toEqual(['s1', 'p0']);
+    b = reduceBoard(b, { t: 'page', page: 0 }, 'host');
+    expect(pageStrokes(b).map((x) => x.id)).toEqual(['p0']);
+    // Pages stay in range.
+    expect(reduceBoard(b, { t: 'page', page: 9 }, 'host').slides?.page).toBe(2);
+    expect(reduceBoard(b, { t: 'page', page: -1 }, 'host').slides?.page).toBe(0);
+    // A new deck starts clean; closing the slides goes back to the blank board's drawing.
+    expect(reduceBoard(b, { t: 'slides', id: 'd2', name: 'x.pdf', pages: 1 }, 'host').strokes.map((x) => x.id)).toEqual(['s1']);
+    const back = reduceBoard(b, { t: 'noslides' }, 'host');
+    expect(back.slides).toBeNull();
+    expect(pageStrokes(back).map((x) => x.id)).toEqual(['s1']);
+    // Nonsense is ignored.
+    expect(reduceBoard(b, { t: 'slides', id: '', name: 'x', pages: 0 }, 'host')).toBe(b);
+    expect(reduceBoard(b, { t: 'slides', id: 'd3', name: 'x', pages: 5000 }, 'host')).toBe(b);
+    expect(reduceBoard(emptyBoard, { t: 'page', page: 1 }, 'host')).toBe(emptyBoard);
   });
 
   it('long strokes go in pieces small enough to send', () => {
