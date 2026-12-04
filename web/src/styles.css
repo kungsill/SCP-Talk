@@ -4229,3 +4229,12 @@ a.admin-exec-kpi { text-decoration: none; }
   .room-bar .bar-device .lk-button-group-menu { display: none; }
   .room-bar .bar-device > .lk-button.bar-btn { border-radius: 22px; padding: 0 0.6rem; }
 }
+
+/* Fold the small pictures away: the big one (a shared screen, the whiteboard) takes the stage, a tab brings them back. */
+.room-icon-btn { width: 34px; padding: 0; justify-content: center; }
+.room-solo { position: relative; height: 100%; padding: var(--lk-grid-gap, 0.5rem); }
+.room-solo > .lk-participant-tile, .room-solo > .room-focus-board { height: 100%; min-height: 0; }
+.room-solo .lk-participant-tile video { object-fit: contain; background: #000; }
+.room-strip-tab { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; align-items: center; gap: 0.25rem; height: 40px; padding: 0 0.45rem 0 0.6rem; border: 1px solid #3a3a3a; border-left: 0; border-radius: 0 20px 20px 0; background: rgb(20 20 20 / 0.85); color: #eee; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.room-strip-tab:hover { background: #2f3b4a; }
+.room:fullscreen { background: #111; }

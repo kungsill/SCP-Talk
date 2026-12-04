@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { CarouselLayout, FocusLayoutContainer, GridLayout, TrackLoop, useSpeakingParticipants, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { Check, LayoutGrid, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, ChevronRight, LayoutGrid, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, Users, ZoomIn, ZoomOut } from 'lucide-react';
 import { pickFocus, tileWidth, TILE_STEPS, type Layout } from '../lib/meetroom';
 import { Tile } from './Tile';
 import { ReactionFeed } from './MeetFx';
@@ -25,10 +25,13 @@ export function useRoomView() {
   })();
   const [layout, setLayout] = useState<Layout>(saved.layout ?? 'grid');
   const [step, setStep] = useState(saved.step ?? 0);
+  // The small pictures beside a big one (a shared screen, the whiteboard):
+  // folded away they leave a tab on the edge. Not kept: each meeting starts with them shown.
+  const [strip, setStrip] = useState(true);
   useEffect(() => {
     localStorage.setItem('scp.meet.view', JSON.stringify({ layout, step }));
   }, [layout, step]);
-  return { layout, setLayout, step, setStep };
+  return { layout, setLayout, step, setStep, strip, setStrip };
 }
 
 /**
@@ -36,7 +39,22 @@ export function useRoomView() {
  * and scrolled), or one big picture (a shared screen, the whiteboard, else
  * whoever spoke last) with the rest small beside or above it.
  */
-export function RoomStage({ tracks, layout, step, board }: { tracks: TrackReferenceOrPlaceholder[]; layout: Layout; step: number; board?: ReactNode }) {
+export function RoomStage({
+  tracks,
+  layout,
+  step,
+  board,
+  strip = true,
+  onStrip,
+}: {
+  tracks: TrackReferenceOrPlaceholder[];
+  layout: Layout;
+  step: number;
+  board?: ReactNode;
+  /** Show the small pictures beside the big one; false folds them into a tab. */
+  strip?: boolean;
+  onStrip?: (show: boolean) => void;
+}) {
   useSpeakingParticipants(); // a new speaker changes who is big
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare && t.publication);
   const width = tileWidth(step);
@@ -68,8 +86,16 @@ export function RoomStage({ tracks, layout, step, board }: { tracks: TrackRefere
     const focus = tracks.find((t) => keyOf(t) === id);
     const rest = focus ? tracks.filter((t) => t !== focus) : tracks;
     const big = board ?? (focus ? <Tile trackRef={focus} /> : null);
-    stage =
-      layout === 'top' ? (
+    stage = !strip && rest.length > 0 ? (
+      <div className="room-solo">
+        {board ? <div className="room-focus-board">{board}</div> : big}
+        <button type="button" className="room-strip-tab" aria-label={`แสดงภาพผู้เข้าร่วม (${rest.length})`} title="แสดงภาพผู้เข้าร่วม" onClick={() => onStrip?.(true)}>
+          <Users size={16} aria-hidden />
+          <span>{rest.length}</span>
+          <ChevronRight size={14} aria-hidden />
+        </button>
+      </div>
+    ) : layout === 'top' ? (
         <div className="room-top">
           {rest.length > 0 && (
             <CarouselLayout tracks={rest} orientation="horizontal">
@@ -97,10 +123,43 @@ export function RoomStage({ tracks, layout, step, board }: { tracks: TrackRefere
   );
 }
 
-/** Top right of the stage: picture size and layout. */
-export function ViewControls({ layout, setLayout, step, setStep, sizeable }: ReturnType<typeof useRoomView> & { sizeable: boolean }) {
+/** The whole room (pictures and buttons) full screen, or back. */
+function useFullscreen(box: RefObject<HTMLElement | null>, onChange: (on: boolean) => void) {
+  const [on, setOn] = useState(false);
+  const change = useRef(onChange);
+  change.current = onChange;
+  useEffect(() => {
+    const h = () => {
+      const now = !!document.fullscreenElement;
+      setOn(now);
+      change.current(now);
+    };
+    document.addEventListener('fullscreenchange', h);
+    return () => document.removeEventListener('fullscreenchange', h);
+  }, []);
+  const can = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  const toggle = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void (box.current?.closest('.room') ?? document.documentElement).requestFullscreen().catch(() => undefined);
+  };
+  return { can, on, toggle };
+}
+
+/** Top right of the stage: picture size, fold the small pictures, full screen, layout. */
+export function ViewControls({
+  layout,
+  setLayout,
+  step,
+  setStep,
+  strip,
+  setStrip,
+  sizeable,
+  foldable,
+}: ReturnType<typeof useRoomView> & { sizeable: boolean; /** a big picture with small ones beside it */ foldable: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // Full screen is for watching what is shared: the small pictures fold away, and come back after.
+  const full = useFullscreen(box, (on) => setStrip(!on));
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -122,6 +181,16 @@ export function ViewControls({ layout, setLayout, step, setStep, sizeable }: Ret
             <ZoomIn size={16} aria-hidden />
           </button>
         </div>
+      )}
+      {foldable && (
+        <button type="button" className="room-layout-btn room-icon-btn" aria-label={strip ? 'ซ่อนภาพผู้เข้าร่วม' : 'แสดงภาพผู้เข้าร่วม'} title={strip ? 'ซ่อนภาพผู้เข้าร่วม' : 'แสดงภาพผู้เข้าร่วม'} aria-pressed={!strip} onClick={() => setStrip(!strip)}>
+          {strip ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+        </button>
+      )}
+      {full.can && (
+        <button type="button" className="room-layout-btn room-icon-btn" aria-label={full.on ? 'ออกจากเต็มจอ' : 'เต็มจอ'} title={full.on ? 'ออกจากเต็มจอ (Esc)' : 'เต็มจอ'} onClick={full.toggle}>
+          {full.on ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
+        </button>
       )}
       <button type="button" className="room-layout-btn" aria-label="Layout" title="เปลี่ยน Layout" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <LayoutGrid size={16} aria-hidden /> <span className="room-layout-text">Layout</span>

@@ -130,8 +130,12 @@ function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
           </button>
         )}
         <div className="room-stage">
-          <ViewControls {...view} sizeable={!screen && !wb.board.open && view.layout === 'grid'} />
-          <RoomStage tracks={tracks} layout={view.layout} step={view.step} board={wb.board.open ? <Whiteboard state={wb} canManage={isHost || boardMine} /> : undefined} />
+          <ViewControls
+            {...view}
+            sizeable={!screen && !wb.board.open && view.layout === 'grid'}
+            foldable={(!!screen || wb.board.open || view.layout !== 'grid') && tracks.length > (wb.board.open ? 0 : 1)}
+          />
+          <RoomStage tracks={tracks} layout={view.layout} step={view.step} strip={view.strip} onStrip={view.setStrip} board={wb.board.open ? <Whiteboard state={wb} canManage={isHost || boardMine} /> : undefined} />
         </div>
         <div className={'room-bar lk-control-bar' + (narrow ? ' narrow' : '')} role="toolbar" aria-label="ควบคุมการประชุม">
           <div className="bar-side" aria-hidden />
