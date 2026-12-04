@@ -8,6 +8,8 @@ import { ApiError } from '../lib/api';
 // is on; finished sentences go to the server (for the meeting page and the
 // person's AI app) and to everyone in the room as captions. The organizer can
 // switch it off for the room; each person can stop their own.
+// Nothing happens, and nothing shows, until someone invited has connected their
+// own AI app (aiLinked): the text is for that app.
 
 export const CAPTION_TOPIC = 'scp-caption';
 
@@ -73,7 +75,7 @@ export function useAnnounceTranscribe() {
   );
 }
 
-export function Captions({ transcribe, say }: { transcribe: boolean; say: (text: string, at: number) => Promise<unknown> }) {
+export function Captions({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinked: boolean; say: (text: string, at: number) => Promise<unknown> }) {
   const room = useRoomContext();
   const { isMicrophoneEnabled } = useLocalParticipant();
   const support = speechSupport();
@@ -107,7 +109,7 @@ export function Captions({ transcribe, say }: { transcribe: boolean; say: (text:
     }
   });
 
-  const active = roomOn && mine && isMicrophoneEnabled && support === 'ok' && !problem;
+  const active = roomOn && aiLinked && mine && isMicrophoneEnabled && support === 'ok' && !problem;
   const sayRef = useRef(say);
   sayRef.current = say;
 
@@ -185,7 +187,7 @@ export function Captions({ transcribe, say }: { transcribe: boolean; say: (text:
     };
   }, [active, add, room, send]);
 
-  if (!roomOn) return null;
+  if (!roomOn || !aiLinked) return null;
   const now = Date.now();
   const recent = lines.filter((l) => now - l.shownAt < SHOW_MS).slice(-3);
   const status =

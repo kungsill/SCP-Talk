@@ -173,6 +173,7 @@ type guestMeetingDTO struct {
 	EndAt     int64  `json:"endAt"`
 	State     string `json:"state"` // open | not_yet | ended | cancelled
 	Transcribe bool  `json:"transcribe"`
+	AILinked   bool  `json:"aiLinked"` // see meetingDTO.AILinked
 }
 
 func guestState(m *meetingDTO) string {
@@ -198,7 +199,7 @@ func (s *Server) guestMeeting(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := guestMeetingDTO{Title: m.Title, StartAt: m.StartAt, EndAt: m.EndAt, State: guestState(m), Transcribe: m.Transcribe}
+	out := guestMeetingDTO{Title: m.Title, StartAt: m.StartAt, EndAt: m.EndAt, State: guestState(m), Transcribe: m.Transcribe, AILinked: m.AILinked}
 	_ = s.DB.QueryRow(ctx, `SELECT name FROM organizations WHERE id = ?`, m.OrgID).Scan(&out.OrgName)
 	for _, p := range m.Participants {
 		if p.UserID == m.OrganizerID {

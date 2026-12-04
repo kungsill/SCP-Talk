@@ -25,6 +25,19 @@ func TestMeetingTranscript(t *testing.T) {
 	say := func(c *client, text string) int {
 		return c.call("POST", base+"/transcript", map[string]any{"text": text}, nil)
 	}
+	// Nobody has an AI app connected: nothing is transcribed, and the room is told so.
+	var m map[string]any
+	if host.call("GET", base, nil, &m); m["aiLinked"] != false {
+		t.Fatal("aiLinked without any AI app", m["aiLinked"])
+	}
+	if st := say(host, "ยังไม่มีใครต่อ AI"); st != 409 {
+		t.Fatal("line kept with no AI app connected", st)
+	}
+	// Once someone invited connects their AI app, speech is turned into text.
+	linkAI(e, bob)
+	if host.call("GET", base, nil, &m); m["aiLinked"] != true {
+		t.Fatal("aiLinked after Bob connected", m["aiLinked"])
+	}
 	if st := say(host, "  เริ่มประชุม   วาระที่ 1  "); st != 204 {
 		t.Fatal("host line", st)
 	}
@@ -72,7 +85,6 @@ func TestMeetingTranscript(t *testing.T) {
 	if st := host.call("PATCH", base+"/room", map[string]any{"transcribe": false}, nil); st != 200 {
 		t.Fatal("switch off", st)
 	}
-	var m map[string]any
 	bob.call("GET", base, nil, &m)
 	if m["transcribe"] != false {
 		t.Fatal("meeting still says transcribing", m["transcribe"])
@@ -92,7 +104,7 @@ func TestMeetingTranscript(t *testing.T) {
 	g := "/api/v1/guest/meetings/" + link.Token
 	var info map[string]any
 	anon.call("GET", g, nil, &info)
-	if info["transcribe"] != true {
+	if info["transcribe"] != true || info["aiLinked"] != true {
 		t.Fatal("guest page does not know about transcription", info)
 	}
 	var pass struct {
@@ -226,6 +238,18 @@ func mcp(e *env, token string, msg map[string]any) mcpReply {
 	return r
 }
 
+// linkAI turns the meeting site on and connects an AI app for person c.
+func linkAI(e *env, c *client) {
+	e.t.Helper()
+	e.app.Server.Cfg.MeetingURL = e.url
+	cb := "https://claude.ai/api/mcp/auth_callback"
+	var reg map[string]any
+	if st := e.call("", "POST", "/oauth/register", map[string]any{"client_name": "Claude", "redirect_uris": []string{cb}}, &reg); st != 201 {
+		e.t.Fatal("register", st, reg)
+	}
+	(&oauthApp{e: e, clientID: reg["client_id"].(string), redirect: cb}).connect(c)
+}
+
 // toolText calls a tool and returns its text and whether it was an error.
 func toolText(e *env, token, name string, args map[string]any) (string, bool) {
 	e.t.Helper()
@@ -245,7 +269,6 @@ func TestMeetingAIConnection(t *testing.T) {
 	carol := e.register("Carol", "web")
 	host, org := setupOrg(e, bob, carol)
 	mid := liveMeeting(e, host, org, bob)
-	bob.call("POST", "/api/v1/meetings/"+mid+"/transcript", map[string]any{"text": "งบประมาณปีหน้าเพิ่มร้อยละห้า"}, nil)
 
 	// The site says where to sign in; without a token /mcp answers 401 pointing there.
 	var prm, asm map[string]any
@@ -285,6 +308,9 @@ func TestMeetingAIConnection(t *testing.T) {
 	}
 
 	access, refresh := app.connect(bob)
+	if st := bob.call("POST", "/api/v1/meetings/"+mid+"/transcript", map[string]any{"text": "งบประมาณปีหน้าเพิ่มร้อยละห้า"}, nil); st != 204 {
+		t.Fatal("line after Bob connected his AI app", st)
+	}
 
 	t.Run("the app talks MCP", func(t *testing.T) {
 		r := mcp(e, access, map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "test", "version": "1"}}})

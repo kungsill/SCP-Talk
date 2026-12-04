@@ -123,7 +123,7 @@ function RoomInner({ meeting, me, isHost, onMeeting, onError }: RoomProps) {
     <div className="room">
       <div className="room-main">
         <RecordingBanner self={recording ? 'คุณ' : undefined} />
-        <Captions transcribe={meeting.transcribe} say={(text, at) => api.say(meeting.id, text, at)} />
+        <Captions transcribe={meeting.transcribe} aiLinked={!!meeting.aiLinked} say={(text, at) => api.say(meeting.id, text, at)} />
         {isHost && lobby.length > 0 && panel !== 'people' && (
           <button className="lobby-alert" onClick={() => setPanel('people')}>
             มีคนรอเข้าห้อง {lobby.length} คน — กดเพื่ออนุญาต
@@ -343,6 +343,7 @@ function PeoplePanel({ meeting, me, isHost, participants, lobby, onLobby, onMeet
               <input type="checkbox" checked={view.transcribe} disabled={busy !== ''} onChange={(e) => setting({ transcribe: e.target.checked })} />
               ถอดเสียงเป็นข้อความ (ใช้สรุปการประชุม)
             </label>
+            {view.transcribe && !meeting.aiLinked && <p className="muted small switch-note">เริ่มเมื่อมีผู้เข้าร่วมเชื่อม AI ของตัวเอง ตอนนี้ยังไม่มีใครเชื่อม จึงยังไม่ถอดเสียง</p>}
             <label className="switch">
               แชร์จอได้
               <select

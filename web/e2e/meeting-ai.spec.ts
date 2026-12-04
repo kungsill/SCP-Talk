@@ -20,6 +20,8 @@ async function register(request: APIRequestContext, name: string): Promise<Accou
   const r = await request.post('/api/v1/auth/register', { data: { email, password: PASSWORD, displayName: name, platform: 'e2e' } });
   expect(r.status(), await r.text()).toBe(201);
   const b = await r.json();
+  const info = await (await request.get('/api/v1/server-info')).json();
+  if (info.termsVersion) await request.post('/api/v1/me/terms', { headers: { Authorization: 'Bearer ' + b.accessToken }, data: { version: info.termsVersion } });
   return { email, token: b.accessToken, id: b.user.id };
 }
 const auth = (a: Account) => ({ Authorization: 'Bearer ' + a.token });
@@ -101,7 +103,37 @@ test('meeting site: captions become the transcript; an AI app connects, reads it
   await join(host);
   const member = await signIn(browser, bob, baseURL!, `/meet/${m.id}`);
   await join(member);
-  await expect(host.locator('.caption-status')).toContainText('ปิดไมค์อยู่');
+  // Nobody has an AI app connected yet: no transcription, and nothing about it on screen.
+  await expect(host.locator('.room-bar')).toBeVisible();
+  await expect(host.locator('.caption-status')).toHaveCount(0);
+  await expect(member.locator('.caption-status')).toHaveCount(0);
+
+  // Alice connects an AI app (in another tab): it registers, she allows it, it gets a token.
+  const ai = await host.context().newPage();
+  const reg = await (await request.post(MEET + '/oauth/register', { data: { client_name: 'Test AI', redirect_uris: [baseURL + '/oauth-done'] } })).json();
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: baseURL + '/oauth-done', code_challenge: challenge, code_challenge_method: 'S256', state: 'abc' });
+  await ai.goto(MEET + '/oauth/authorize?' + q);
+  await expect(ai.getByRole('heading', { name: 'เชื่อมแอป AI กับการประชุมของคุณ' })).toBeVisible();
+  await expect(ai.locator('.ai-consent')).toContainText('Test AI');
+  if (shots) await ai.screenshot({ path: `${shots}/ai-consent.png` });
+  const back = ai.waitForURL(/\/oauth-done\?/);
+  await ai.getByRole('button', { name: 'อนุญาต', exact: true }).click();
+  await back;
+  const done = new URL(ai.url());
+  expect(done.searchParams.get('state')).toBe('abc');
+  const tok = await (
+    await request.post(MEET + '/oauth/token', {
+      form: { grant_type: 'authorization_code', code: done.searchParams.get('code')!, client_id: reg.client_id, redirect_uri: baseURL + '/oauth-done', code_verifier: verifier },
+    })
+  ).json();
+  expect(tok.access_token).toBeTruthy();
+  await ai.close();
+
+  // The transcription bar now shows up for everyone in the room.
+  await expect(member.locator('.caption-status')).toBeVisible({ timeout: 20_000 });
+  await expect(host.locator('.caption-status')).toContainText('ปิดไมค์อยู่', { timeout: 20_000 });
   await host.getByRole('button', { name: /ไมโครโฟน/ }).first().click();
   await expect(host.locator('.caption-status')).toContainText('กำลังถอดเสียงของคุณ', { timeout: 15_000 });
   await expect.poll(() => host.evaluate(() => (window as unknown as { speak: (t: string) => boolean }).speak('ปีหน้าขอเพิ่มงบร้อยละห้า'))).toBe(true);
@@ -134,26 +166,7 @@ test('meeting site: captions become the transcript; an AI app connects, reads it
   const pasted = await host.evaluate(() => navigator.clipboard.readText());
   expect(pasted).toMatch(/^ช่วยสรุปการประชุม[\s\S]*มติที่ประชุม[\s\S]*ประชุมงบประมาณ[\s\S]*Alice: ปีหน้าขอเพิ่มงบร้อยละห้า/);
 
-  // An AI app connects: it registers, sends the person to allow it, gets a token.
-  const reg = await (await request.post(MEET + '/oauth/register', { data: { client_name: 'Test AI', redirect_uris: [baseURL + '/oauth-done'] } })).json();
-  const verifier = randomBytes(32).toString('base64url');
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
-  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: baseURL + '/oauth-done', code_challenge: challenge, code_challenge_method: 'S256', state: 'abc' });
-  await host.goto(MEET + '/oauth/authorize?' + q);
-  await expect(host.getByRole('heading', { name: 'เชื่อมแอป AI กับการประชุมของคุณ' })).toBeVisible();
-  await expect(host.locator('.ai-consent')).toContainText('Test AI');
-  if (shots) await host.screenshot({ path: `${shots}/ai-consent.png` });
-  const back = host.waitForURL(/\/oauth-done\?/);
-  await host.getByRole('button', { name: 'อนุญาต', exact: true }).click();
-  await back;
-  const done = new URL(host.url());
-  expect(done.searchParams.get('state')).toBe('abc');
-  const tok = await (
-    await request.post(MEET + '/oauth/token', {
-      form: { grant_type: 'authorization_code', code: done.searchParams.get('code')!, client_id: reg.client_id, redirect_uri: baseURL + '/oauth-done', code_verifier: verifier },
-    })
-  ).json();
-  expect(tok.access_token).toBeTruthy();
+  // The AI app reads what was said and saves the summary.
   const call = async (name: string, args: Record<string, unknown>) =>
     (await (await request.post(MEET + '/mcp', { headers: { Authorization: 'Bearer ' + tok.access_token }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } })).json()).result;
   const tr = await call('get_transcript', { meeting_id: m.id });

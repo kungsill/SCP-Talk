@@ -59,6 +59,8 @@ func (s *Server) addTranscriptLine(ctx context.Context, m *meetingDTO, userID, g
 		return errf(409, "meeting_cancelled", "การประชุมนี้ถูกยกเลิกแล้ว")
 	case !m.Transcribe:
 		return errf(409, "transcribe_off", "ผู้จัดปิดการถอดเสียงของห้องนี้")
+	case !m.AILinked:
+		return errf(409, "no_ai_linked", "ยังไม่มีผู้เข้าร่วมที่เชื่อม AI ไว้ จึงไม่ถอดเสียง")
 	case m.RoomClosed:
 		return errf(409, "meeting_ended", "การประชุมนี้สิ้นสุดแล้ว")
 	case time.Now().Before(time.UnixMilli(m.StartAt).Add(-transcriptEarly)):

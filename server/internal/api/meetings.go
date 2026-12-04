@@ -36,7 +36,11 @@ type meetingDTO struct {
 	LobbyEnabled  bool             `json:"lobbyEnabled"`
 	Locked        bool             `json:"locked"`
 	ScreenShare   string           `json:"screenShare"` // all | hosts
-	Transcribe    bool             `json:"transcribe"`  // people's browsers turn speech into text for the meeting record
+	Transcribe    bool             `json:"transcribe"`  // the organizer allows speech to be turned into text for the meeting record
+	// AILinked: someone invited has connected their own AI app (/mcp), the
+	// reason to turn speech into text. Until then nobody's speech is
+	// transcribed and the room shows nothing about it.
+	AILinked     bool             `json:"aiLinked"`
 	MyResponse    string           `json:"myResponse"`
 	Participants  []participantDTO `json:"participants"`
 }
@@ -77,7 +81,26 @@ func (s *Server) loadMeeting(ctx context.Context, q db.Querier, id, uid string) 
 	if !visible {
 		return nil, errNotFound
 	}
-	return m, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if m.AILinked, err = s.meetingAILinked(ctx, q, id); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// meetingAILinked: does anyone invited (the organizer included) have an AI
+// app connected through /mcp right now? Without the meeting site there is no
+// /mcp, so nobody can.
+func (s *Server) meetingAILinked(ctx context.Context, q db.Querier, meetingID string) (bool, error) {
+	if s.mcpURL() == "" {
+		return false, nil
+	}
+	var n int
+	err := q.QueryRow(ctx, `SELECT COUNT(*) FROM mcp_tokens t JOIN meeting_participants p ON p.user_id = t.user_id
+		WHERE p.meeting_id = ? AND t.revoked_at IS NULL AND t.refresh_expires_at > ?`, meetingID, now()).Scan(&n)
+	return n > 0, err
 }
 
 type meetingInput struct {

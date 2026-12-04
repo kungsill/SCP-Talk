@@ -116,6 +116,8 @@ export interface GuestMeetingInfo {
   state: 'open' | 'not_yet' | 'ended' | 'cancelled';
   /** People's browsers turn speech into text for this meeting. */
   transcribe?: boolean;
+  /** Someone invited has their own AI app connected; only then is speech transcribed. */
+  aiLinked?: boolean;
 }
 
 /** Public calls for a guest: no sign-in, no cookies. */
@@ -174,6 +176,8 @@ export interface Meeting {
   screenShare: 'all' | 'hosts';
   /** People's browsers turn speech into text for the meeting record (organizer can switch off). */
   transcribe: boolean;
+  /** Someone invited has their own AI app connected (/mcp); until then nothing is transcribed and the room says nothing about it. */
+  aiLinked?: boolean;
   myResponse: string;
   participants: Participant[];
 }

@@ -206,6 +206,7 @@ legend { padding: 0 0.3rem; font-weight: 500; }
 .panel-scroll { flex: 1; overflow: auto; min-height: 0; }
 .panel-sub { font-size: 0.8rem; color: #9a9a9a; font-weight: 600; margin: 0.75rem 0.75rem 0; }
 .host-settings { display: grid; gap: 0.45rem; padding: 0.75rem; border-bottom: 1px solid #2b2b2b; }
+.host-settings .switch-note { margin: -0.3rem 0 0 1.9rem; color: #9aa0a6; }
 .switch { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; color: #ddd; font-size: 0.9rem; }
 .switch input[type='checkbox'] { width: auto; }
 .switch select { width: auto; margin-left: auto; }

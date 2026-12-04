@@ -87,6 +87,18 @@ export function GuestMeetPage() {
       .catch((e) => setError(errorMessage(e)));
   }, [token]);
 
+  // In the room: notice when someone connects their AI app (captions start then).
+  useEffect(() => {
+    if (stage !== 'room') return;
+    const t = window.setInterval(() => {
+      guestApi
+        .info(token)
+        .then(setInfo)
+        .catch(() => undefined);
+    }, 10_000);
+    return () => window.clearInterval(t);
+  }, [stage, token]);
+
   // Back on the page (refresh) while still in the queue: keep waiting.
   useEffect(() => {
     if (place && stage === 'form' && choices === null) setStage('waiting');
@@ -194,6 +206,7 @@ export function GuestMeetPage() {
           </div>
           <GuestRoom
             transcribe={!!info?.transcribe}
+            aiLinked={!!info?.aiLinked}
             say={(text, at) => (place ? guestApi.say(token, { guestId: place.guestId, secret: place.secret, text, at }) : Promise.resolve())}
           />
         </LiveKitRoom>
@@ -294,7 +307,7 @@ export function GuestMeetPage() {
 }
 
 /** The room for a guest: video, microphone/camera/screen, chat, leave. */
-function GuestRoom({ transcribe, say }: { transcribe: boolean; say: (text: string, at: number) => Promise<unknown> }) {
+function GuestRoom({ transcribe, aiLinked, say }: { transcribe: boolean; aiLinked: boolean; say: (text: string, at: number) => Promise<unknown> }) {
   const [chatOpen, setChatOpen] = useState(false);
   const tracks = useTracks(
     [
@@ -315,7 +328,7 @@ function GuestRoom({ transcribe, say }: { transcribe: boolean; say: (text: strin
     <div className="room">
       <div className="room-main">
         <RecordingBanner />
-        <Captions transcribe={transcribe} say={say} />
+        <Captions transcribe={transcribe} aiLinked={aiLinked} say={say} />
         <div className="room-stage">
           {screen ? (
             <FocusLayoutContainer>
