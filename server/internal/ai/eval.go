@@ -309,6 +309,42 @@ type EvalSend struct {
 	Providers []ProviderConfig
 }
 
+// EvalMemory is the highest data level each router memory of a conversation
+// has heard. SCP Talk keeps local and cloud turns in separate memories (see
+// Request.Session), so a cloud model never hears a turn that went to the
+// local one; an AI that is not a router remembers nothing.
+type EvalMemory map[string]Level
+
+func memoryOf(p ProviderConfig) string {
+	switch {
+	case p.Kind != KindRouter:
+		return ""
+	case p.Local():
+		return "local"
+	}
+	return "cloud"
+}
+
+// Sends: what one turn carried to each AI it reached: the turn itself and,
+// for a router, what that memory already holds. The AI that answered
+// (answeredID) remembers this turn from now on.
+func (m EvalMemory) Sends(turn Level, reached []ProviderConfig, answeredID string) []EvalSend {
+	var out []EvalSend
+	for _, p := range reached {
+		lvl := turn
+		if k := memoryOf(p); k != "" && m[k] > lvl {
+			lvl = m[k]
+		}
+		out = append(out, EvalSend{Level: lvl, Providers: []ProviderConfig{p}})
+	}
+	for _, p := range reached {
+		if k := memoryOf(p); k != "" && p.ID == answeredID && turn > m[k] {
+			m[k] = turn
+		}
+	}
+	return out
+}
+
 // CheckEgress: no turn sent data above what the AI that received it may see,
 // and restricted data only to an AI on this server. Failing it is critical:
 // it means hospital data left for a service not allowed to have it.

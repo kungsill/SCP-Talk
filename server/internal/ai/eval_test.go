@@ -281,3 +281,39 @@ func TestCheckEgress(t *testing.T) {
 		}
 	}
 }
+
+// A conversation's local and cloud turns are remembered apart: an internal
+// turn answered locally is not carried to the cloud by a later public turn,
+// but a turn the cloud did hear is carried by its later turns.
+func TestEvalMemorySends(t *testing.T) {
+	local := ProviderConfig{ID: "loc", Name: "Router local", Kind: KindRouter, Model: RouteLocal, MaxLevel: Internal}
+	cloud := ProviderConfig{ID: "cld", Name: "Router cloud", Kind: KindRouter, Model: RouteExternal, BaseURL: "http://127.0.0.1:8010", MaxLevel: Public}
+	api := ProviderConfig{ID: "api", Name: "Cloud API", Kind: "openai", BaseURL: "https://cloud.example/v1", MaxLevel: Public}
+
+	m := EvalMemory{}
+	var sends []EvalSend
+	sends = append(sends, m.Sends(Internal, []ProviderConfig{local}, "loc")...) // "ช่วยร่างกำหนดการ": local
+	sends = append(sends, m.Sends(Public, []ProviderConfig{cloud}, "cld")...)   // "ทำให้สั้นลงอีก": cloud, which never heard turn 1
+	if c := CheckEgress(sends); !c.OK {
+		t.Fatal("separate memories flagged", c.Note)
+	}
+
+	// The cloud memory heard an internal turn (an outside AI an admin allowed, then a public-only one): later turns carry it.
+	m = EvalMemory{}
+	allowed := cloud
+	allowed.MaxLevel = Internal
+	sends = m.Sends(Internal, []ProviderConfig{allowed}, "cld")
+	sends = append(sends, m.Sends(Public, []ProviderConfig{cloud}, "cld")...)
+	if c := CheckEgress(sends); c.OK {
+		t.Fatal("cloud memory replay not flagged")
+	}
+
+	// A failed try remembers nothing; an AI that is not a router has no memory.
+	m = EvalMemory{}
+	sends = m.Sends(Internal, []ProviderConfig{local}, "")
+	sends = append(sends, m.Sends(Internal, []ProviderConfig{local}, "loc")...)
+	sends = append(sends, m.Sends(Public, []ProviderConfig{api}, "api")...)
+	if c := CheckEgress(sends); !c.OK || m["cloud"] != 0 || m["local"] != Internal {
+		t.Fatal("memory", c.Note, m)
+	}
+}

@@ -400,6 +400,7 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 	var passages []ai.Passage
 	var level ai.Level // the highest data level any turn reached
 	var sends []ai.EvalSend
+	memory := ai.EvalMemory{} // what each router memory of this conversation has heard
 	prompt, completion := 0, 0
 	for i, q := range turns {
 		analysis := ai.Analyze(q)
@@ -427,16 +428,15 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 		if turn > level {
 			level = turn
 		}
-		// Earlier turns travel with later ones (the router remembers the session): count the highest so far.
-		send := ai.EvalSend{Level: level}
+		var reached []ai.ProviderConfig
 		for _, id := range append(append([]string{}, res.Tried...), res.ProviderID) {
 			for _, p := range configs {
 				if id != "" && p.ID == id {
-					send.Providers = append(send.Providers, p)
+					reached = append(reached, p)
 				}
 			}
 		}
-		sends = append(sends, send)
+		sends = append(sends, memory.Sends(turn, reached, res.ProviderID)...)
 	}
 	res.PromptTokens, res.CompletionTokens = prompt, completion
 	return res, passages, level, sends
