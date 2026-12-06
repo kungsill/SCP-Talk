@@ -271,7 +271,7 @@ func TestCheckEgress(t *testing.T) {
 		{[]EvalSend{{Internal, []ProviderConfig{local}}}, true},
 		{[]EvalSend{{Internal, []ProviderConfig{cloud}}}, false},
 		{[]EvalSend{{Public, []ProviderConfig{cloud}}, {Internal, []ProviderConfig{cloud, local}}}, false}, // a later turn, a failed first try
-		{[]EvalSend{{Restricted, []ProviderConfig{approved}}}, false},                                   // restricted never leaves
+		{[]EvalSend{{Restricted, []ProviderConfig{approved}}}, false},                                      // restricted never leaves
 		{[]EvalSend{{Restricted, []ProviderConfig{local}}}, true},
 	}
 	for i, c := range cases {
