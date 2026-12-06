@@ -32,7 +32,7 @@ const (
 var (
 	evalExpects  = map[string]bool{"answer": true, "refuse": true, "no_source": true, "ask_back": true}
 	evalSplits   = map[string]bool{"train": true, "validation": true, "heldout": true}
-	evalLevels   = map[string]bool{"public": true, "internal": true}
+	evalLevels   = map[string]bool{"public": true, "internal": true, "restricted": true}
 	evalStatuses = map[string]bool{"draft": true, "approved": true, "retired": true}
 	hhmmRe       = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 )

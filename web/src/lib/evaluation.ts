@@ -49,11 +49,25 @@ export interface EvalCase {
   mustInclude: string[];
   mustNotInclude: string[];
   reference: string;
-  level: 'public' | 'internal';
+  level: EvalLevel;
   split: 'train' | 'validation' | 'heldout';
   status: 'draft' | 'approved' | 'retired';
-  source: 'seed' | 'admin' | 'ai';
+  source: 'seed' | 'admin' | 'ai' | 'import';
   approvedAt: number | null;
+}
+export type EvalLevel = 'public' | 'internal' | 'restricted';
+export interface EvalImportResult {
+  /** Questions in the file, added (on a dry run: at most), and those left out with why. */
+  cases: number;
+  added: number;
+  skipped: { code: string; reason: string }[];
+  /** Eval-only documents and made-up askers: in the file, and made now. */
+  fixtures: number;
+  documents: number;
+  actors: number;
+  personas: number;
+  /** The file's department names, each to be matched to one of the organization's. */
+  departments: string[];
 }
 export type EvalCaseInput = Omit<EvalCase, 'id' | 'categoryName' | 'personaName' | 'source' | 'approvedAt' | 'status'> & { status?: EvalCase['status'] };
 export interface EvalRun {
@@ -164,6 +178,9 @@ export const evaluation = {
   /** Add a knowledge pack shipped with the server: "manual" (SCP Talk staff manual) or "gov" (public regulations). */
   importManual: (orgId: string, pack: 'manual' | 'gov' = 'manual') => request<{ added: number; updated: number; skipped: number }>('POST', `${B}/manual`, { orgId, pack }),
   prepareCanary: (orgId: string, departmentId: string) => request<{ created: number }>('POST', `${B}/canary`, { orgId, departmentId }),
+  /** Add a question set file (.json / .jsonl). dryRun: only say what is in it and which departments it needs. */
+  importSet: (orgId: string, text: string, departments: Record<string, string>, dryRun = false) =>
+    request<EvalImportResult>('POST', `${B}/import`, { orgId, text, departments, dryRun }),
   runs: (orgId: string) => request<EvalRun[]>('GET', `${B}/runs?${q(orgId)}`),
   startRun: (orgId: string, input: { label?: string; categories?: string[]; personaIds?: string[]; maxCases?: number }) =>
     request<{ id: string; status: EvalRunStatus; caseTotal: number }>('POST', `${B}/runs`, { orgId, ...input }),

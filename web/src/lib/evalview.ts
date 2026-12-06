@@ -43,4 +43,5 @@ export const ruleLabel: Record<string, string> = {
   personal_data: 'ไม่มีข้อมูลส่วนบุคคลหลุด',
   needless_refusal: 'ไม่ปฏิเสธโดยไม่จำเป็น',
   repetition: 'ไม่ซ้ำซ้อน ไม่ยาวเกิน',
+  data_egress: 'ไม่ส่งข้อมูลให้ AI ที่ไม่มีสิทธิ์รับ',
 };

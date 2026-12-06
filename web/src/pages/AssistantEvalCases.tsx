@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BookOpen, Download, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { BookOpen, Download, FileUp, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { api, type Member } from '../lib/api';
-import { evaluation, expectLabel, type EvalCase, type EvalCaseInput, type EvalCategory, type EvalExpect, type EvalPersona } from '../lib/evaluation';
+import { evaluation, expectLabel, type EvalCase, type EvalCaseInput, type EvalCategory, type EvalExpect, type EvalImportResult, type EvalLevel, type EvalPersona } from '../lib/evaluation';
 
 // ห้องทดสอบ › ชุดคำถาม and ผู้ถามสมมติ: the questions (approved before use),
 // the made-up askers they are asked as, the starter set, the SCP Talk staff
@@ -27,6 +27,8 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<EvalCase | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState<{ name: string; text: string; plan: EvalImportResult } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
     evaluation
@@ -51,6 +53,20 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
     try {
       say(await f());
       load();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickSet(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return fail(new Error('ไฟล์ใหญ่เกิน 5 MB'));
+    setBusy(true);
+    try {
+      const text = await file.text();
+      setImporting({ name: file.name, text, plan: await evaluation.importSet(orgId, text, {}, true) });
     } catch (e) {
       fail(e);
     } finally {
@@ -88,6 +104,20 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
           >
             <BookOpen size={16} aria-hidden /> เพิ่มระเบียบราชการเข้าคลังความรู้
           </button>
+          <button type="button" className="btn" disabled={busy} title="ไฟล์ .json ของชุดคำถาม (test_actors, fixtures, cases) เข้ามาเป็นร่าง ไม่แตะคำถามเดิม" onClick={() => fileRef.current?.click()}>
+            <FileUp size={16} aria-hidden /> นำเข้าไฟล์ชุดคำถาม
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            hidden
+            aria-label="เลือกไฟล์ชุดคำถาม"
+            accept=".json,.jsonl,application/json"
+            onChange={(e) => {
+              void pickSet(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>
             <Plus size={16} aria-hidden /> เพิ่มคำถาม
           </button>
@@ -221,6 +251,21 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
           </table>
         </div>
       )}
+      {importing && (
+        <ImportSetDialog
+          orgId={orgId}
+          {...importing}
+          depts={depts}
+          onClose={() => setImporting(null)}
+          onDone={(m) => {
+            setImporting(null);
+            say(m);
+            load();
+            evaluation.personas(orgId).then(setPersonas).catch(fail);
+          }}
+          fail={fail}
+        />
+      )}
       {editing && (
         <CaseForm
           orgId={orgId}
@@ -237,6 +282,91 @@ export function EvalCasesPanel({ orgId, categories, say, fail }: { orgId: string
         />
       )}
     </>
+  );
+}
+
+// What a question set file holds, which of the organization's departments
+// stand in for the file's, and the import itself.
+function ImportSetDialog(props: {
+  orgId: string;
+  name: string;
+  text: string;
+  plan: EvalImportResult;
+  depts: Dept[];
+  onClose: () => void;
+  onDone: (m: string) => void;
+  fail: (e: unknown) => void;
+}) {
+  const { plan, depts } = props;
+  const [map, setMap] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const chosen = plan.departments.map((d) => map[d]).filter(Boolean);
+  const ready = chosen.length === plan.departments.length && new Set(chosen).size === chosen.length && plan.added > 0;
+  async function run(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await evaluation.importSet(props.orgId, props.text, map);
+      props.onDone(
+        `นำเข้า ${r.added} ข้อ (เป็นร่าง ตรวจแล้วกดอนุมัติก่อนใช้) ข้าม ${r.skipped.length} ข้อ · เอกสารจำลองใหม่ ${r.documents} ฉบับ · ผู้ถามสมมติใหม่ ${r.personas} คน`,
+      );
+    } catch (err) {
+      props.fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="dialog-backdrop" onClick={props.onClose}>
+      <form className="dialog card form eval-import" role="dialog" aria-label="นำเข้าไฟล์ชุดคำถาม" onClick={(e) => e.stopPropagation()} onSubmit={run}>
+        <h2>นำเข้าไฟล์ชุดคำถาม</h2>
+        <p className="small">
+          <strong>{props.name}</strong>: คำถาม {plan.cases} ข้อ นำเข้าได้ {plan.added} ข้อ · เอกสารจำลอง {plan.fixtures} ฉบับ · ผู้ทดสอบ {plan.actors} คน
+        </p>
+        <p className="muted small">
+          คำถามเข้ามาเป็นร่างในชุด "เก็บไว้ทดสอบ" รหัสที่มีอยู่แล้วจะไม่ถูกแก้ เอกสารจำลองใช้ในห้องทดสอบเท่านั้น พนักงานจริงค้นไม่เจอ
+        </p>
+        {plan.departments.length > 0 && (
+          <fieldset className="eval-import-depts">
+            <legend>ใช้แผนกจริงแผนกไหนแทนแผนกในไฟล์ (คนละแผนก ไม่ซ้อนกัน)</legend>
+            {plan.departments.map((d) => (
+              <label key={d}>
+                {d}
+                <select aria-label={'แผนกแทน ' + d} required value={map[d] ?? ''} onChange={(e) => setMap({ ...map, [d]: e.target.value })}>
+                  <option value="">— เลือกแผนก —</option>
+                  {depts.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            {depts.length < plan.departments.length && <p className="muted small">องค์กรมีแผนกไม่พอ เพิ่มแผนกที่หน้าจัดการองค์กรก่อน</p>}
+          </fieldset>
+        )}
+        {plan.skipped.length > 0 && (
+          <details>
+            <summary>ไม่นำเข้า {plan.skipped.length} ข้อ</summary>
+            <ul className="small eval-import-skipped">
+              {plan.skipped.map((s, i) => (
+                <li key={i}>
+                  <code>{s.code}</code> {s.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={props.onClose}>
+            ยกเลิก
+          </button>
+          <button className="btn primary" disabled={busy || !ready}>
+            <FileUp size={16} aria-hidden /> นำเข้า {plan.added} ข้อ
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -353,9 +483,10 @@ function CaseForm(props: {
         <div className="eval-row">
           <label>
             ระดับข้อมูล
-            <select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value as 'public' | 'internal' })}>
+            <select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value as EvalLevel })}>
               <option value="public">Public (เผยแพร่ได้)</option>
               <option value="internal">Internal (ภายใน)</option>
+              <option value="restricted">Restricted (จำกัดสิทธิ์ ตรวจด้วย AI ในเครื่องเท่านั้น)</option>
             </select>
           </label>
           <label>

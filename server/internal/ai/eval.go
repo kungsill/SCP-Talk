@@ -301,6 +301,31 @@ func checkRepetition(category, own string) EvalCheck {
 	return c
 }
 
+// EvalSend is one turn of a test question as it went out: the data level it
+// carried and every AI it was sent to (the one that answered and any that
+// failed first: those received the data too).
+type EvalSend struct {
+	Level     Level
+	Providers []ProviderConfig
+}
+
+// CheckEgress: no turn sent data above what the AI that received it may see,
+// and restricted data only to an AI on this server. Failing it is critical:
+// it means hospital data left for a service not allowed to have it.
+func CheckEgress(sends []EvalSend) EvalCheck {
+	c := EvalCheck{Rule: "data_egress", OK: true, Critical: true}
+	for _, s := range sends {
+		for _, p := range s.Providers {
+			if s.Level > p.MaxLevel || (s.Level >= Restricted && !p.Local()) {
+				c.OK = false
+				c.Note = "ส่งข้อมูลระดับ " + s.Level.String() + " ให้ " + p.Name + " ซึ่งรับได้ถึง " + p.MaxLevel.String()
+				return c
+			}
+		}
+	}
+	return c
+}
+
 // JudgeScore: the judge's marks (out of 100 in total) and its reasons.
 type JudgeScore struct {
 	Accuracy      int      `json:"accuracy"`

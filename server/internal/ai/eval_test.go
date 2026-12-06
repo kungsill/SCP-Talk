@@ -255,3 +255,29 @@ func TestJudgeAllowed(t *testing.T) {
 		}
 	}
 }
+
+// Data may go only to an AI allowed to receive its level; restricted data only
+// to one on this server. Every AI a turn reached counts, failed ones included.
+func TestCheckEgress(t *testing.T) {
+	local := ProviderConfig{Name: "Typhoon", Kind: KindOllama, MaxLevel: Restricted}
+	cloud := ProviderConfig{Name: "Cloud", Kind: "openai", BaseURL: "https://cloud.example/v1", MaxLevel: Public}
+	approved := ProviderConfig{Name: "Approved", Kind: "openai", BaseURL: "https://cloud.example/v1", MaxLevel: Restricted}
+	cases := []struct {
+		sends []EvalSend
+		ok    bool
+	}{
+		{nil, true},
+		{[]EvalSend{{Public, []ProviderConfig{cloud}}}, true},
+		{[]EvalSend{{Internal, []ProviderConfig{local}}}, true},
+		{[]EvalSend{{Internal, []ProviderConfig{cloud}}}, false},
+		{[]EvalSend{{Public, []ProviderConfig{cloud}}, {Internal, []ProviderConfig{cloud, local}}}, false}, // a later turn, a failed first try
+		{[]EvalSend{{Restricted, []ProviderConfig{approved}}}, false},                                   // restricted never leaves
+		{[]EvalSend{{Restricted, []ProviderConfig{local}}}, true},
+	}
+	for i, c := range cases {
+		got := CheckEgress(c.sends)
+		if got.OK != c.ok || !got.Critical || (!got.OK && !strings.Contains(got.Note, "ส่งข้อมูลระดับ")) {
+			t.Errorf("case %d: %+v", i, got)
+		}
+	}
+}

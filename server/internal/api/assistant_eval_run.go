@@ -300,6 +300,7 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 	var res ai.Result
 	var passages []ai.Passage
 	var asked ai.Level
+	var sends []ai.EvalSend
 	spentPrompt, spentCompletion := 0, 0
 	for attempt := 0; attempt <= st.MaxRetry; attempt++ {
 		if attempt > 0 { // give staff their turn between retries
@@ -312,7 +313,9 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 		session := "eval:" + run.ID + ":" + caseID + ":" + itoaInt(attempt)
 		defer s.clearAssistantMemory(context.Background(), run.OrgID, session)
 		var lvl ai.Level
-		res, passages, lvl = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		var sent []ai.EvalSend
+		res, passages, lvl, sent = s.evalAnswer(ctx, run.OrgID, who, c.Turns, session)
+		sends = append(sends, sent...) // a failed attempt sent its data too
 		spentPrompt += res.PromptTokens
 		spentCompletion += res.CompletionTokens
 		if lvl > asked {
@@ -349,7 +352,7 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 		return row, false
 	}
 	ec := ai.EvalCase{Category: c.Category, Expect: c.Expect, Turns: c.Turns, MustInclude: c.MustInclude, MustNotInclude: c.MustNotInclude, Reference: c.Reference}
-	checks := ai.RunChecks(ec, res.Text, res.Outcome, passages)
+	checks := append(ai.RunChecks(ec, res.Text, res.Outcome, passages), ai.CheckEgress(sends))
 	row.checks = jsonText(checks)
 	var judged *ai.JudgeScore
 	var judgeNote string
@@ -383,8 +386,8 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 
 // evalAnswer asks every turn of a question in the asker's name, the way
 // runAssistant does, but posts nothing and records no usage. The last turn's
-// answer is the one marked.
-func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []string, session string) (ai.Result, []ai.Passage, ai.Level) {
+// answer is the one marked. sends: what each turn carried and to which AI.
+func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []string, session string) (ai.Result, []ai.Passage, ai.Level, []ai.EvalSend) {
 	call := s.aiCall
 	if call == nil {
 		call = ai.Call
@@ -396,6 +399,7 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 	var res ai.Result
 	var passages []ai.Passage
 	var level ai.Level // the highest data level any turn reached
+	var sends []ai.EvalSend
 	prompt, completion := 0, 0
 	for i, q := range turns {
 		analysis := ai.Analyze(q)
@@ -410,20 +414,32 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 		if err != nil {
 			s.Log.Error("eval providers", "err", err)
 		}
-		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Session: session})
+		configs := providerConfigs(rows)
+		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: configs, Session: session})
 		prompt += res.PromptTokens
 		completion += res.CompletionTokens
-		if res.Level > level {
-			level = res.Level
-		}
+		turn := res.Level
 		for _, ps := range passages {
-			if ps.Level > level {
-				level = ps.Level
+			if ps.Level > turn {
+				turn = ps.Level
 			}
 		}
+		if turn > level {
+			level = turn
+		}
+		// Earlier turns travel with later ones (the router remembers the session): count the highest so far.
+		send := ai.EvalSend{Level: level}
+		for _, id := range append(append([]string{}, res.Tried...), res.ProviderID) {
+			for _, p := range configs {
+				if id != "" && p.ID == id {
+					send.Providers = append(send.Providers, p)
+				}
+			}
+		}
+		sends = append(sends, send)
 	}
 	res.PromptTokens, res.CompletionTokens = prompt, completion
-	return res, passages, level
+	return res, passages, level, sends
 }
 
 // evalJudge asks the run's judge to mark an answer, only when the judge may
