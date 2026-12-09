@@ -39,6 +39,7 @@ type Server struct {
 	limiter    *rateLimiter
 	msgLimiter *rateLimiter
 	fcmHTTP    *http.Client
+	apns       *apnsSender // iPhones (nil until an Apple key is configured)
 	vapid      *vapidKeys      // Web Push key pair (browser notifications)
 	gifs       giphyCache      // GIPHY search results and their media URLs
 	editing    editingRegistry // who has a Drive file open in SCP Office online
@@ -58,6 +59,7 @@ func New(d *db.DB, cfg *config.Config, pub *realtime.Publisher, hub *realtime.Hu
 		aiSem:      make(chan struct{}, 2),
 	}
 	s.initPush()
+	s.initAPNs()
 	s.initWebPush()
 	return s
 }
@@ -337,7 +339,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 			"maxUploadBytes":   s.Cfg.MaxUploadBytes,
 			"termsVersion":     s.termsVersion(),
 			"realtime":         s.Cfg.Role != "api",
-			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil, "videoConfigured": s.Cfg.VideoURL != "",
+			"smsConfigured":    s.Cfg.SMSURL != "", "pushConfigured": s.fcmHTTP != nil || s.apns != nil, "videoConfigured": s.Cfg.VideoURL != "",
 			"meetingConfigured": s.mediaConfigured(), "webUrl": s.Cfg.PublicURL,
 			"meetingUrl": s.Cfg.MeetingURL, "site": s.siteOf(r),
 			"officeApps": s.officeInstalled(),

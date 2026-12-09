@@ -16,9 +16,10 @@ class Notifier {
   Future<void> init() async {
     try {
       const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const darwin = DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false); // the push setup asks
       const windows = WindowsInitializationSettings(appName: 'SCP Talk', appUserModelId: 'TH.SCP.Talk', guid: '6f1c8a52-3c1e-4b8e-9a51-5c0c2b7e8d31');
       await _plugin.initialize(
-        const InitializationSettings(android: android, windows: windows),
+        const InitializationSettings(android: android, iOS: darwin, windows: windows),
         onDidReceiveNotificationResponse: (r) {
           if (r.payload != null) _taps.add(r.payload!);
         },
@@ -45,6 +46,7 @@ class Notifier {
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(channel, channel == 'messages' ? 'ข้อความ' : (channel == 'ding' ? 'DING ข้อความด่วน' : 'การแจ้งเตือน'), importance: channel == 'ding' ? Importance.max : Importance.high, priority: channel == 'ding' ? Priority.max : Priority.high),
+          iOS: const DarwinNotificationDetails(presentAlert: true, presentSound: true),
           windows: const WindowsNotificationDetails(),
         ),
         payload: payload,

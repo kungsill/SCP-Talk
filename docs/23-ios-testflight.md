@@ -1,0 +1,83 @@
+# แอป iPhone (TestFlight) และการสร้างแอปบน GitHub
+
+แอป SCP Talk ทำทั้ง Android และ iPhone จากโค้ดชุดเดียว (`app/`) iPhone แจกผ่าน TestFlight ส่วน Android อัปเดตในแอปเหมือนเดิม
+
+## สิ่งที่พร้อมแล้ว
+
+- **โปรเจกต์ iPhone อยู่ที่ `app/ios`**
+  - รหัสแอป (bundle ID) คือ `th.scp.talk` เหมือน Android ชื่อบนหน้าจอคือ "SCP Talk"
+  - ตั้งข้อความขอสิทธิ์ไว้ครบ: กล้อง ไมค์ รูปภาพ ตำแหน่ง และ Face ID
+- **แจ้งเตือนบน iPhone ส่งผ่าน Apple โดยตรง ไม่ใช้ Firebase**
+  - แอปส่งรหัสเครื่อง (`apns:...`) ให้เซิร์ฟเวอร์
+  - เซิร์ฟเวอร์ส่งข้อความกลาง ๆ เท่านั้น เหมือน Android
+  - ห้ามรบกวนและการปิดเสียงแชตใช้ได้เหมือนกัน
+- **หน้าที่ฝังในแอปเปิดใน iPhone ได้แล้ว:** หน้าโทร ลงเวลา และสแกน QR เข้าสู่ระบบ
+- **GitHub Actions** (`.github/workflows/mobile.yml` ชื่อ "Mobile apps") สร้างแอปบนเครื่องของ GitHub ไม่ต้องมี Mac หรือ Android SDK
+- **ยังไม่มี (รอบถัดไป):** สายเรียกเข้าแบบเต็มจอตอนปิดแอปบน iPhone (CallKit) ตอนนี้ขึ้นเป็นแจ้งเตือน "มีสายเรียกเข้า" แตะแล้วเข้าหน้ารับสาย
+
+## ระหว่างรอบัญชี Apple
+
+เจ้าหน้าที่ที่ใช้ iPhone ติดตั้งเว็บแอปลงหน้าจอโฮมได้เลย:
+
+1. เปิด SCP Talk ใน Safari
+2. กดปุ่ม "ติดตั้งแอป" บนหน้าเว็บ (มีวิธีทำเป็นภาษาไทยให้)
+
+iOS 16.4 ขึ้นไปรับแจ้งเตือนได้
+
+## ตรวจว่าแอป iPhone สร้างได้ (ทำได้เลย ไม่ต้องมีบัญชี Apple)
+
+1. push โค้ดขึ้น GitHub
+2. ไปที่ GitHub › Actions › **Mobile apps** › Run workflow (ไม่ต้องติ๊กอะไร)
+3. ถ้าขั้น "Compile (unsigned)" ผ่าน แปลว่าโค้ด iPhone คอมไพล์ได้
+
+เครื่อง Mac ของ GitHub คิดนาทีแพงกว่าปกติ (สำหรับ repo ส่วนตัวนับ 10 เท่า) ครั้งหนึ่งใช้ราว 10–15 นาที จึงตั้งให้รันเฉพาะเมื่อสั่ง
+
+## เมื่อได้บัญชี Apple Developer แล้ว
+
+1. **สมัคร Apple Developer Program** (99 ดอลลาร์ต่อปี)
+   - สมัครในนามโรงพยาบาลต้องมีเลข D-U-N-S (ขอฟรี ใช้เวลาหลายวัน)
+   - ลองขอยกเว้นค่าธรรมเนียมได้ถ้าเป็นหน่วยงานรัฐ
+2. **App Store Connect › แอป › +** สร้างแอปใหม่
+   - Platform: iOS · ชื่อ: SCP Talk · Bundle ID: `th.scp.talk` · SKU: `scp-talk`
+3. **App Store Connect › Users and Access › Integrations › App Store Connect API**
+   - สร้างกุญแจสิทธิ์ App Manager แล้วดาวน์โหลดไฟล์ `.p8` (ดาวน์โหลดได้ครั้งเดียว)
+   - จด Key ID และ Issuer ID
+4. **GitHub › Settings › Secrets and variables › Actions** เพิ่ม secrets:
+   - `ASC_KEY_ID`, `ASC_ISSUER_ID`
+   - `ASC_KEY_P8`: เนื้อไฟล์ `.p8` ทั้งไฟล์
+   - `APPLE_TEAM_ID`: ดูที่ developer.apple.com › Membership
+5. **รัน workflow "Mobile apps"** ติ๊ก **testflight**
+   - รอบแรกระบบจะสร้าง App ID และใบรับรองให้อัตโนมัติ
+   - รออีก 10–30 นาที รุ่นนั้นจะขึ้นใน App Store Connect › TestFlight
+6. **กุญแจแจ้งเตือน (APNs)**
+   - developer.apple.com › Keys › + › ติ๊ก Apple Push Notifications service › ดาวน์โหลด `.p8`
+   - วางไฟล์ไว้ที่ `C:\SCPTalk-Server\config\` แล้วเพิ่มใน `C:\SCPTalk-Server\config\scptalk.env`:
+     ```
+     SCP_APNS_KEY_FILE=C:\SCPTalk-Server\config\AuthKey_XXXXXXXXXX.p8
+     SCP_APNS_KEY_ID=XXXXXXXXXX
+     SCP_APNS_TEAM_ID=YYYYYYYYYY
+     ```
+   - restart เซิร์ฟเวอร์ (กุญแจนี้เป็นคนละอันกับกุญแจในข้อ 3)
+7. **แจกให้เจ้าหน้าที่:** TestFlight › External Testing › สร้างกลุ่ม › เปิด Public Link
+   - รุ่นแรกต้องส่งให้ Apple ตรวจ (Beta App Review) ราว 1–2 วัน
+   - ต้องใส่คำอธิบายแอป อีเมลติดต่อ และ**บัญชีทดลองให้ผู้ตรวจของ Apple เข้าระบบได้** ควรสร้างบัญชีทดสอบแยกไว้ ไม่ใช้บัญชีจริงของเจ้าหน้าที่
+8. **เจ้าหน้าที่ติดตั้ง:** ลงแอป TestFlight จาก App Store (ฟรี) แล้วกด Public Link
+   - รุ่นใหม่จะแจ้งเตือนในแอป TestFlight ให้อัปเดต
+   - แต่ละรุ่นใช้ได้ 90 วัน ต้องส่งรุ่นใหม่ก่อนหมดอายุ
+
+**ต้องยืนยันเอง:** ใน `Info.plist` ตั้ง `ITSAppUsesNonExemptEncryption = false` ไว้ หมายถึงแอปใช้การเข้ารหัสมาตรฐานเท่านั้น (HTTPS และแชตเข้ารหัสด้วยอัลกอริทึมมาตรฐาน) TestFlight จึงไม่ถามเรื่องการส่งออกการเข้ารหัสทุกครั้ง ถ้าฝ่ายกฎหมายเห็นต่าง ให้ลบบรรทัดนี้แล้วตอบคำถามใน App Store Connect แทน
+
+## Android บน GitHub (ไม่บังคับ)
+
+เดิมสร้าง APK จากเครื่องพัฒนา (`tools/publish-android.ps1`) ถ้าจะให้ GitHub สร้างแทน:
+
+1. **ใช้กุญแจเซ็นตัวเดิมของ APK ที่ติดตั้งอยู่แล้วเท่านั้น** ถ้าใช้กุญแจอื่น มือถือที่ติดตั้งไว้จะอัปเดตไม่ได้
+2. เพิ่ม secrets:
+   - `ANDROID_KEYSTORE_BASE64`: ไฟล์ keystore แปลงเป็น base64
+   - `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+   - `FIREBASE_LOCAL_JSON`: เนื้อไฟล์ `app/firebase.local.json`
+3. รัน workflow ติ๊ก **android** แล้วดาวน์โหลด APK จากหน้าผลการรัน
+4. เผยแพร่ด้วยคำสั่งด้านล่าง (ใส่ APK ไว้ที่ `app/build/app/outputs/flutter-apk/app-release.apk` ก่อน):
+   ```
+   .\tools\publish-android.ps1 -SkipBuild -AppDir C:\SCPTalk-Server\app
+   ```

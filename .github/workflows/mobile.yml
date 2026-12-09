@@ -1,0 +1,118 @@
+# Builds the phone apps on GitHub's machines (no Mac or Android SDK needed here).
+#   iPhone: always checks that the app compiles; with "testflight" ticked and the
+#           Apple secrets set, signs it and sends it to TestFlight.
+#   Android: with the signing secrets set, builds the signed APK to download and
+#           publish with tools/publish-android.ps1 -SkipBuild.
+# Run it from GitHub: Actions › Mobile apps › Run workflow. Setup: docs/23-ios-testflight.md
+name: Mobile apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Send the iPhone build to TestFlight
+        type: boolean
+        default: false
+      android:
+        description: Build the signed Android APK
+        type: boolean
+        default: false
+
+env:
+  FLUTTER_VERSION: 3.50.0
+  SCP_SERVER: ${{ vars.SCP_SERVER || 'https://talk.kpsnana.com' }}
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number counts commits, like Android
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build number and revision
+        run: |
+          echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          echo "BUILD_REV=$(git rev-parse --short HEAD)-$(date +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
+      - run: flutter pub get
+      - name: Compile (unsigned)
+        run: flutter build ios --release --no-codesign --build-number "$BUILD_NUMBER" --dart-define=SCP_SERVER="$SCP_SERVER" --dart-define=SCP_BUILD_REV="$BUILD_REV"
+      - name: App Store Connect key
+        if: inputs.testflight
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          test -n "$ASC_KEY_P8" || { echo "::error::ASC_KEY_P8 is not set (see docs/23-ios-testflight.md)"; exit 1; }
+          mkdir -p ~/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/private_keys/AuthKey_$ASC_KEY_ID.p8
+      - name: Archive and sign
+        if: inputs.testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          auth="-allowProvisioningUpdates -authenticationKeyPath $HOME/private_keys/AuthKey_$ASC_KEY_ID.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          xcodebuild archive -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -archivePath build/Runner.xcarchive -destination 'generic/platform=iOS' \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic $auth
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportPath build/ipa \
+            -exportOptionsPlist ios/ExportOptions.plist $auth
+      - name: Upload to TestFlight
+        if: inputs.testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: xcrun altool --upload-app --type ios --file build/ipa/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+  android:
+    if: inputs.android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Signing key and Firebase settings
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FIREBASE_LOCAL_JSON: ${{ secrets.FIREBASE_LOCAL_JSON }}
+        run: |
+          # Phones only accept an update signed with the key of the installed app.
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set (see docs/23-ios-testflight.md)"; exit 1; }
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > android/key.properties
+          printf '%s' "${FIREBASE_LOCAL_JSON:-{\}}" > firebase.local.json
+          echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          echo "BUILD_REV=$(git rev-parse --short HEAD)-$(date +%Y%m%d%H%M%S)" >> "$GITHUB_ENV"
+      - run: flutter pub get
+      - run: flutter build apk --release --build-number "$BUILD_NUMBER" --dart-define-from-file=firebase.local.json --dart-define=SCP_SERVER="$SCP_SERVER" --dart-define=SCP_BUILD_REV="$BUILD_REV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scp-talk-android
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14

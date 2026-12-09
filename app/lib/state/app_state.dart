@@ -66,13 +66,13 @@ class AppState extends ChangeNotifier {
   final navRequests = StreamController<String>.broadcast();
 
   String get serverUrl => prefs.getString('server_url') ?? defaultServer;
-  String get platformName => Platform.isAndroid ? 'android' : (Platform.isWindows ? 'windows' : Platform.operatingSystem);
+  String get platformName => Platform.isAndroid ? 'android' : (Platform.isWindows ? 'windows' : Platform.operatingSystem); // 'ios' on iPhone
   User? get me => api.me;
   RtState get connection => rt?.state ?? RtState.offline;
 
   String get _deviceName {
     try {
-      return '${Platform.isAndroid ? 'Android' : 'Windows'} · ${Platform.localHostname}';
+      return '${Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'iPhone' : 'Windows')} · ${Platform.localHostname}';
     } catch (_) {
       return platformName;
     }

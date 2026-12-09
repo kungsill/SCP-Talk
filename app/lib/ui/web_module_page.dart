@@ -18,7 +18,7 @@ import 'theme.dart';
 import 'web_nav_policy.dart';
 
 /// Web views are embedded on Android; elsewhere pages open in the browser.
-bool get embedsWeb => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+bool get embedsWeb => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 /// Opens a website page from the app: inside the app on Android, otherwise in
 /// the default browser, signed in through the one-time handoff link.
@@ -220,6 +220,7 @@ class ScpWebViewState extends State<ScpWebView> {
             useHybridComposition: true,
             geolocationEnabled: true,
             mediaPlaybackRequiresUserGesture: !widget.media,
+            allowsInlineMediaPlayback: true, // iPhone: video calls play in the page, not full screen
             supportMultipleWindows: false,
             javaScriptCanOpenWindowsAutomatically: false,
             allowFileAccessFromFileURLs: false,
@@ -259,6 +260,8 @@ class ScpWebViewState extends State<ScpWebView> {
             for (final r in req.resources) {
               if (r == PermissionResourceType.MICROPHONE && await Permission.microphone.request().isGranted) granted.add(r);
               if (r == PermissionResourceType.CAMERA && await Permission.camera.request().isGranted) granted.add(r);
+              // iPhone asks for both at once.
+              if (r == PermissionResourceType.CAMERA_AND_MICROPHONE && await Permission.microphone.request().isGranted && await Permission.camera.request().isGranted) granted.add(r);
             }
             return PermissionResponse(resources: granted, action: granted.isEmpty ? PermissionResponseAction.DENY : PermissionResponseAction.GRANT);
           },

@@ -420,7 +420,7 @@ class _ApproveQrPageState extends State<ApproveQrPage> {
         const Text(
           'อนุมัติเฉพาะ QR จากอุปกรณ์ที่คุณเป็นผู้เริ่มเข้าสู่ระบบเอง',
         ),
-        if (Platform.isAndroid)
+        if (Platform.isAndroid || Platform.isIOS)
           OutlinedButton.icon(
             onPressed: _busy ? null : _scan,
             icon: const Icon(Icons.qr_code_scanner),

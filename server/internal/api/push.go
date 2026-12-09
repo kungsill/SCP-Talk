@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -62,8 +63,11 @@ func (s *Server) registerPush(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(204)
 	return nil
 }
+// pushReady: some way to reach a phone or browser is configured.
+func (s *Server) pushReady() bool { return s.fcmHTTP != nil || s.apns != nil || s.webPushReady() }
+
 func (s *Server) queuePush(ctx context.Context, users []string, title, body string, data map[string]string) {
-	if s.fcmHTTP == nil && !s.webPushReady() {
+	if !s.pushReady() {
 		return
 	}
 	raw, err := json.Marshal(data)
@@ -133,7 +137,7 @@ func fcmPayload(token, title, body string, fields map[string]string) []byte {
 }
 
 func (s *Server) RunPush(ctx context.Context) {
-	if s.fcmHTTP == nil && !s.webPushReady() {
+	if !s.pushReady() {
 		return
 	}
 	t := time.NewTicker(2 * time.Second)
@@ -179,6 +183,24 @@ func (s *Server) pushOnce(ctx context.Context) {
 		if s.webPushReady() && s.webPushJob(ctx, uid, title, body, fields) {
 			failed = true
 		}
+		// iPhones go through Apple; the rest through Firebase.
+		fcmTokens := tokens[:0]
+		for _, token := range tokens {
+			device, ok := strings.CutPrefix(token, apnsTokenPrefix)
+			if !ok {
+				fcmTokens = append(fcmTokens, token)
+				continue
+			}
+			if s.apns == nil {
+				continue
+			}
+			retry, gone := s.apns.send(ctx, device, title, body, fields)
+			if gone {
+				_, _ = s.DB.Exec(ctx, `DELETE FROM push_tokens WHERE token = ?`, token)
+			}
+			failed = failed || retry
+		}
+		tokens = fcmTokens
 		if s.fcmHTTP == nil {
 			tokens = nil
 		}

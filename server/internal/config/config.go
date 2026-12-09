@@ -40,6 +40,12 @@ type Config struct {
 	SMSToken       string
 	FCMProject     string
 	FCMCredentials string
+	// iPhones: Apple's push service with a token key (.p8) from the Apple Developer account.
+	APNSKeyFile string
+	APNSKeyID   string
+	APNSTeamID  string
+	APNSTopic   string // the iOS app's bundle ID
+	APNSHost    string
 	VideoURL       string
 	// Web-first meetings.
 	PublicURL     string // e.g. https://talk.example.org; used for links handed to apps
@@ -139,6 +145,8 @@ func Load() (*Config, error) {
 		TLSKey:           env("SCP_TLS_KEY", ""),
 		SMSURL:           env("SCP_SMS_URL", ""), SMSToken: env("SCP_SMS_TOKEN", ""),
 		FCMProject: env("SCP_FCM_PROJECT", ""), FCMCredentials: env("SCP_FCM_CREDENTIALS", ""),
+		APNSKeyFile: env("SCP_APNS_KEY_FILE", ""), APNSKeyID: env("SCP_APNS_KEY_ID", ""), APNSTeamID: env("SCP_APNS_TEAM_ID", ""),
+		APNSTopic: env("SCP_APNS_TOPIC", "th.scp.talk"), APNSHost: env("SCP_APNS_HOST", "https://api.push.apple.com"),
 		VideoURL: strings.TrimRight(env("SCP_VIDEO_URL", ""), "/"),
 	}
 	secret := env("SCP_JWT_SECRET", "")
@@ -160,6 +168,9 @@ func Load() (*Config, error) {
 	}
 	if (c.FCMProject == "") != (c.FCMCredentials == "") {
 		return nil, fmt.Errorf("SCP_FCM_PROJECT and SCP_FCM_CREDENTIALS must be configured together")
+	}
+	if (c.APNSKeyFile == "") != (c.APNSKeyID == "") || (c.APNSKeyFile == "") != (c.APNSTeamID == "") {
+		return nil, fmt.Errorf("SCP_APNS_KEY_FILE, SCP_APNS_KEY_ID and SCP_APNS_TEAM_ID must be configured together")
 	}
 
 	var err error

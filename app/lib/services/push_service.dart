@@ -15,8 +15,9 @@ class PushService {
   static const _channel = MethodChannel('th.scp.talk/push');
 
   Future<void> init(void Function(String) onTap) async {
-    if (!Platform.isAndroid ||
-        [_apiKey, _appId, _sender, _project].any((s) => s.isEmpty)) {
+    // Android through Firebase (needs its settings); iPhone through Apple directly.
+    if (!(Platform.isAndroid || Platform.isIOS) ||
+        (Platform.isAndroid && [_apiKey, _appId, _sender, _project].any((s) => s.isEmpty))) {
       return;
     }
     try {
@@ -67,6 +68,6 @@ class PushService {
   }
 
   void dispose() {
-    if (Platform.isAndroid) _channel.setMethodCallHandler(null);
+    if (Platform.isAndroid || Platform.isIOS) _channel.setMethodCallHandler(null);
   }
 }
