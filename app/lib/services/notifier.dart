@@ -28,7 +28,7 @@ class Notifier {
         final impl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
         await impl?.createNotificationChannel(const AndroidNotificationChannel('messages', 'ข้อความ', description: 'ข้อความแชตใหม่', importance: Importance.high));
         await impl?.createNotificationChannel(const AndroidNotificationChannel('alerts', 'การแจ้งเตือน', description: 'การประชุมและการแจ้งเตือนระบบ', importance: Importance.high));
-        await impl?.createNotificationChannel(const AndroidNotificationChannel('ding', 'DING ข้อความด่วน', description: 'ข้อความที่ต้องยืนยันการอ่าน', importance: Importance.max));
+        await impl?.createNotificationChannel(const AndroidNotificationChannel('ding', 'ข้อความด่วน', description: 'ข้อความที่ต้องยืนยันการอ่าน', importance: Importance.max));
         await impl?.requestNotificationsPermission();
       }
       _ready = true;
@@ -45,7 +45,7 @@ class Notifier {
         title,
         body,
         NotificationDetails(
-          android: AndroidNotificationDetails(channel, channel == 'messages' ? 'ข้อความ' : (channel == 'ding' ? 'DING ข้อความด่วน' : 'การแจ้งเตือน'), importance: channel == 'ding' ? Importance.max : Importance.high, priority: channel == 'ding' ? Priority.max : Priority.high),
+          android: AndroidNotificationDetails(channel, channel == 'messages' ? 'ข้อความ' : (channel == 'ding' ? 'ข้อความด่วน' : 'การแจ้งเตือน'), importance: channel == 'ding' ? Importance.max : Importance.high, priority: channel == 'ding' ? Priority.max : Priority.high),
           iOS: const DarwinNotificationDetails(presentAlert: true, presentSound: true),
           windows: const WindowsNotificationDetails(),
         ),

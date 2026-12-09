@@ -390,7 +390,7 @@ void main() {
       state.engine!.adopt(room('one', 'ทีมเวร'));
       state.engine!.changes.listen((_) => state.notifyListeners());
       await show(tester, const ChatPage(conversationId: 'one'));
-      expect(find.textContaining('DING รอยืนยัน 1'), findsOneWidget);
+      expect(find.textContaining('ข้อความด่วนรอรับทราบ 1'), findsOneWidget);
       expect(api.ackCount, 0);
       await tester.tap(find.byKey(const Key('ding-ack')));
       await tester.pumpAndSettle();

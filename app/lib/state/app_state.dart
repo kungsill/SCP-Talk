@@ -233,7 +233,7 @@ class AppState extends ChangeNotifier {
       'sticker' => 'ส่งสติกเกอร์',
       _ => m.body,
     };
-    notifier.show(m.ding ? 'DING · $title' : title, body, channel: m.ding ? 'ding' : 'messages', payload: 'conv:${m.conversationId}');
+    notifier.show(m.ding ? 'ข้อความด่วน · $title' : title, body, channel: m.ding ? 'ding' : 'messages', payload: 'conv:${m.conversationId}');
   }
 
   Future<void> _stopEngine() async {

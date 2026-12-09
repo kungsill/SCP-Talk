@@ -179,7 +179,7 @@ class _ChatPageState extends State<ChatPage> {
     final recipients = await _st.api.dingState(m.id);
     if (!mounted) return;
     await showDialog(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('สถานะยืนยัน DING'),
+      title: const Text('สถานะข้อความด่วน'),
       content: SizedBox(width: 400, child: ListView(shrinkWrap: true, children: [
         for (final r in recipients) ListTile(title: Text(r.displayName),
           leading: Icon(r.ackedAt == null ? Icons.hourglass_empty : Icons.check_circle,
@@ -235,7 +235,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!m.recalled && !m.isPending && !m.isSystem) const PopupMenuDivider(),
       if (!m.recalled && !m.isPending && !m.isSystem) const PopupMenuItem(value:'reply',child:ListTile(leading:Icon(Icons.reply),title:Text('ตอบกลับ'))),
       if (!m.recalled && !m.isPending && !m.isSystem && _engine?.conversations[m.conversationId]?.secret != true) const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward), title: Text('ส่งต่อ...'))),
-      if (m.ding && !m.recalled && !m.isPending) const PopupMenuItem(value: 'ding-status', child: ListTile(leading: Icon(Icons.fact_check), title: Text('ดูการยืนยัน DING'))),
+      if (m.ding && !m.recalled && !m.isPending) const PopupMenuItem(value: 'ding-status', child: ListTile(leading: Icon(Icons.fact_check), title: Text('ดูผู้รับทราบข้อความด่วน'))),
       if (m.type == 'text' && !m.recalled) const PopupMenuItem(value: 'copy', child: ListTile(leading: Icon(Icons.copy), title: Text('คัดลอก'))),
       if (m.file != null && !m.recalled) const PopupMenuItem(value: 'save', child: ListTile(leading: Icon(Icons.download), title: Text('บันทึกไฟล์'))),
       if (canRecall) const PopupMenuItem(value: 'recall', child: ListTile(leading: Icon(Icons.undo), title: Text('ดึงข้อความกลับ'))),
@@ -330,7 +330,7 @@ class _ChatPageState extends State<ChatPage> {
         if (pending.isNotEmpty) MaterialBanner(
           backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
           leading: const Icon(Icons.notification_important, color: Colors.deepOrange),
-          content: Text('DING รอยืนยัน ${pending.length} ข้อความ\n${pending.first.senderName}: ${pending.first.body}', maxLines: 4, overflow: TextOverflow.ellipsis),
+          content: Text('ข้อความด่วนรอรับทราบ ${pending.length} ข้อความ\n${pending.first.senderName}: ${pending.first.body}', maxLines: 4, overflow: TextOverflow.ellipsis),
           actions: [FilledButton(key: const Key('ding-ack'), onPressed: _acking ? null : () => _ack(pending.first), child: const Text('ยืนยันว่าอ่านแล้ว'))],
         ),
         Expanded(
@@ -389,7 +389,7 @@ class _ChatPageState extends State<ChatPage> {
             width: double.infinity,
             color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.5),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text('${_peer!.quietText} · ข้อความจะส่งถึง แต่${conv.name}จะไม่ได้รับการแจ้งเตือน (รวมถึง DING และสายโทร)', style: const TextStyle(fontSize: 12.5)),
+            child: Text('${_peer!.quietText} · ข้อความจะส่งถึง แต่${conv.name}จะไม่ได้รับการแจ้งเตือน (รวมถึงข้อความด่วนและสายโทร)', style: const TextStyle(fontSize: 12.5)),
           ),
         if(_replyTo!=null) ListTile(dense:true,leading:const Icon(Icons.reply),title:Text('ตอบกลับ ${_replyTo!.senderName}'),
           subtitle:Text(_replyTo!.body.startsWith('enc:v1:')?'🔒 ข้อความเข้ารหัส':(_replyTo!.file?.name??_replyTo!.body),maxLines:2,overflow:TextOverflow.ellipsis),
@@ -402,7 +402,7 @@ class _ChatPageState extends State<ChatPage> {
               if(!conv.secret) IconButton(key: const Key('attach'), tooltip: 'แนบไฟล์', icon: const Icon(Icons.attach_file), onPressed: _attach),
               if(!conv.secret) IconButton(key: const Key('sticker'), tooltip: 'สติกเกอร์', icon: const Icon(Icons.emoji_emotions_outlined), onPressed: _sticker),
               if(!conv.secret && conv.retentionSeconds==0)
-              IconButton(key: const Key('ding-toggle'), tooltip: 'DING · ขอให้ผู้รับยืนยันการอ่าน',
+              IconButton(key: const Key('ding-toggle'), tooltip: 'ข้อความด่วน · ผู้รับต้องกดรับทราบ',
                 isSelected: _ding, color: _ding ? Colors.deepOrange : null,
                 icon: const Icon(Icons.notification_important_outlined), selectedIcon: const Icon(Icons.notification_important),
                 onPressed: () => setState(() => _ding = !_ding)),
@@ -534,7 +534,7 @@ class _Bubble extends StatelessWidget {
     }
     if (!m.recalled && (m.ding || m.forwardedFrom.isNotEmpty)) {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (m.ding) const Text('🔔 DING · ต้องยืนยันการอ่าน', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        if (m.ding) const Text('🔔 ข้อความด่วน · ต้องกดรับทราบ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
         if (m.forwardedFrom.isNotEmpty) Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.forward, size: 13, color: cs.onSurfaceVariant),
           const SizedBox(width: 3),

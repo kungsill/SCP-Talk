@@ -151,7 +151,7 @@ export function useProvideNavBadges(org: Org | null, pathname: string): NavBadge
           ...prev,
           '/chats':
             dingConvs > 0
-              ? { text: `DING ${dingConvs > 99 ? '99+' : dingConvs}`, tone: 'danger', title: `ข้อความ DING ด่วน ${dingConvs} รายการ` }
+              ? { text: `ด่วน ${dingConvs > 99 ? '99+' : dingConvs}`, tone: 'danger', title: `ข้อความด่วน ${dingConvs} รายการ` }
               : countBadge(unread, 'brand', `ข้อความยังไม่อ่าน ${unread} รายการ`),
         }));
       })
@@ -471,7 +471,7 @@ export function useProvideNavBadges(org: Org | null, pathname: string): NavBadge
           const kind: LiveToastItem['kind'] = m.ding ? 'ding' : isAi ? 'ai' : 'chat';
           playAlertSound(kind);
           const title = m.ding
-            ? `🚨 DING ด่วน · ${m.senderName || conv?.name || 'แชต'}`
+            ? `🚨 ข้อความด่วน · ${m.senderName || conv?.name || 'แชต'}`
             : conv?.name && conv.name !== m.senderName
               ? `${m.senderName} (${conv.name})`
               : m.senderName || conv?.name || 'ข้อความใหม่';

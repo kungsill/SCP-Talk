@@ -116,7 +116,7 @@ func (s *Server) pushMessage(ctx context.Context, m *messageDTO, members []strin
 	users = s.offDutyGroupSilence(ctx, m, users)
 	title := "SCP Talk"
 	if m.Ding {
-		title = "DING · SCP Talk"
+		title = "ข้อความด่วน · SCP Talk"
 	}
 	// Never send clinical content, encryption material or sender names to FCM.
 	s.queuePush(ctx, users, title, "คุณมีข้อความใหม่", map[string]string{"conversationId": m.ConversationID, "ding": fmt.Sprint(m.Ding)})

@@ -885,7 +885,7 @@ type knowledgePack struct {
 }
 
 var knowledgePacks = []knowledgePack{
-	{Key: "manual", Dir: "assets/manual", Category: "คู่มือระบบ SCP Talk", Version: "2569-12-02", Label: "คู่มือ SCP Talk"},
+	{Key: "manual", Dir: "assets/manual", Category: "คู่มือระบบ SCP Talk", Version: "2569-12-09", Label: "คู่มือ SCP Talk"},
 	// Public Thai regulations (Royal Gazette texts) for civil servants, plus a
 	// general IT help sheet. Sources and versions are written in each file.
 	{Key: "gov", Dir: "assets/govregs", Category: "ระเบียบราชการ (เผยแพร่)", Version: "2569-12-03", Label: "ระเบียบราชการ"},

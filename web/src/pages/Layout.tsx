@@ -405,7 +405,7 @@ function ChatAlerts() {
       <BellRing size={22} aria-hidden />
       <span className="grow">
         <strong>เปิดการแจ้งเตือน</strong>
-        <span className="muted small"> ไม่พลาดข้อความ DING และสายเรียกเข้า แม้ปิดหน้านี้อยู่</span>
+        <span className="muted small"> ไม่พลาดข้อความด่วนและสายเรียกเข้า แม้ปิดหน้านี้อยู่</span>
       </span>
       <button
         className="btn primary small"

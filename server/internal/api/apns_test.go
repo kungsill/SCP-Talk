@@ -105,7 +105,7 @@ func TestAPNsDelivery(t *testing.T) {
 		t.Fatal("not delivered", got, paths)
 	}
 	aps := got[0]["aps"].(map[string]any)
-	if alert := aps["alert"].(map[string]any); alert["title"] != "DING · SCP Talk" || alert["body"] != "คุณมีข้อความใหม่" || got[0]["conversationId"] != "c" || aps["thread-id"] != "c" {
+	if alert := aps["alert"].(map[string]any); alert["title"] != "ข้อความด่วน · SCP Talk" || alert["body"] != "คุณมีข้อความใหม่" || got[0]["conversationId"] != "c" || aps["thread-id"] != "c" {
 		t.Fatal("payload", got[0])
 	}
 

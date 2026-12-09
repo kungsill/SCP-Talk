@@ -24,7 +24,7 @@ String previewOf(Message? m, String? meId) {
     'image' => '$who🖼️ รูปภาพ',
     'sticker' => '$whoส่งสติกเกอร์',
     'system' => m.senderId != null && RegExp(r'^(โทรเสียง|วิดีโอคอล) · ').hasMatch(m.body) ? '📞 ${m.body}' : m.body,
-    _ => '${m.ding ? '🔔 DING · ' : ''}$who${m.body}',
+    _ => '${m.ding ? '🔔 ด่วน · ' : ''}$who${m.body}',
   };
 }
 

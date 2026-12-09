@@ -477,7 +477,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
             <div key={d.id} className="ding-item">
               <BellRing size={18} aria-hidden className="ding-icon" />
               <span className="grow ding-text">
-                <span className="small">DING จาก {d.senderName}</span>
+                <span className="small">ข้อความด่วนจาก {d.senderName}</span>
                 <span className="ding-body">{preview(d)}</span>
               </span>
               <button
@@ -583,7 +583,7 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
           {peer?.quiet && (
             <p className="notice quiet-notice" role="status">
               {peer.quiet === 'dnd' ? '⛔' : '📅'} {conv.name} {quietLabel[peer.quiet]}
-              {peer.quietUntil ? ` ถึง ${formatTime(peer.quietUntil)}` : ''} · ข้อความจะส่งถึง แต่ผู้รับจะไม่ได้รับการแจ้งเตือน (รวมถึง DING และสายโทร)
+              {peer.quietUntil ? ` ถึง ${formatTime(peer.quietUntil)}` : ''} · ข้อความจะส่งถึง แต่ผู้รับจะไม่ได้รับการแจ้งเตือน (รวมถึงข้อความด่วนและสายโทร)
             </p>
           )}
           <Composer
@@ -751,7 +751,7 @@ function MessageRow(p: RowProps) {
           )}
           {m.ding && (
             <span className="ding-tag">
-              <BellRing size={12} aria-hidden /> DING
+              <BellRing size={12} aria-hidden /> ด่วน
             </span>
           )}
           {m.forwardedFrom && (
@@ -868,7 +868,7 @@ function MessageRow(p: RowProps) {
                 )}
                 {mine && m.ding && (
                   <button role="menuitem" onClick={act(p.onDing)}>
-                    สถานะ DING
+                    สถานะข้อความด่วน
                   </button>
                 )}
                 {mine && recent && (
@@ -1334,7 +1334,7 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
           {conv.retentionSeconds === 0 && (
             <button type="button" role="menuitemcheckbox" aria-checked={ding} onClick={() => (setPlus(false), setDing((v) => !v))}>
               <span className={'plus-icon c-ding' + (ding ? ' on' : '')}><BellRing size={22} aria-hidden /></span>
-              {ding ? 'ปิด DING' : 'DING'}
+              {ding ? 'ยกเลิกข้อความด่วน' : 'ข้อความด่วน'}
             </button>
           )}
           {onAnnounce && (
@@ -1354,9 +1354,9 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
       {ding && !editing && (
         <div className="composer-context ding-on phone-only">
           <span>
-            <BellRing size={15} aria-hidden /> <strong>DING</strong> ผู้รับต้องกดรับทราบ
+            <BellRing size={15} aria-hidden /> <strong>ข้อความด่วน</strong> ผู้รับต้องกดรับทราบ
           </span>
-          <button type="button" className="icon-btn" aria-label="ปิด DING" onClick={() => setDing(false)}>
+          <button type="button" className="icon-btn" aria-label="ยกเลิกข้อความด่วน" onClick={() => setDing(false)}>
             <X size={16} aria-hidden />
           </button>
         </div>
@@ -1366,7 +1366,7 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
         <input ref={imageInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => stage(e.target.files)} aria-label="แนบรูป" />
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => stage(e.target.files)} aria-label="ถ่ายรูป" />
         {!editing && (
-          <button type="button" data-picker-toggle className={'icon-btn plus-btn' + (plus ? ' on' : '')} onClick={() => (setPlus((v) => !v), setPicker('none'))} disabled={sending} title="ส่งไฟล์ รูป DING โหวต" aria-label="เพิ่มเติม" aria-expanded={plus}>
+          <button type="button" data-picker-toggle className={'icon-btn plus-btn' + (plus ? ' on' : '')} onClick={() => (setPlus((v) => !v), setPicker('none'))} disabled={sending} title="ส่งไฟล์ รูป ข้อความด่วน โหวต" aria-label="เพิ่มเติม" aria-expanded={plus}>
             <Plus size={24} aria-hidden />
           </button>
         )}
@@ -1417,10 +1417,10 @@ function Composer({ conv, me, replyTo, editing, onCancel, onSent, onError, stick
           </button>
         </div>
         {!editing && conv.retentionSeconds === 0 && (
-          <label className={'ding-toggle hide-phone' + (ding ? ' on' : '')} title="DING: ผู้รับต้องกดรับทราบ">
+          <label className={'ding-toggle hide-phone' + (ding ? ' on' : '')} title="ข้อความด่วน: ผู้รับต้องกดรับทราบ">
             <input type="checkbox" checked={ding} onChange={(e) => setDing(e.target.checked)} />
             <BellRing size={16} aria-hidden />
-            <span>DING</span>
+            <span>ด่วน</span>
           </label>
         )}
         {!editing && !text.trim() ? (
@@ -1500,7 +1500,7 @@ function DingDialog({ msg, onClose }: { msg: Message; onClose: () => void }) {
     chat.dingState(msg.id).then(setRows).catch(() => setRows([]));
   }, [msg.id]);
   return (
-    <Dialog title="สถานะ DING" onClose={onClose}>
+    <Dialog title="สถานะข้อความด่วน" onClose={onClose}>
       {rows === null ? (
         <p className="muted">กำลังโหลด…</p>
       ) : (

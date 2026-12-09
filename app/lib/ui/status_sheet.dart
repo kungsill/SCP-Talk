@@ -109,7 +109,7 @@ class _StatusSheetState extends State<_StatusSheet> {
           group('meeting'),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Text('ระหว่างห้ามรบกวนหรือประชุมอยู่ ข้อความยังส่งถึงคุณตามปกติ แต่จะไม่มีเสียง หรือแจ้งเตือนบนมือถือ รวมถึงข้อความด่วน (DING) และสายโทรเข้า', style: muted),
+            child: Text('ระหว่างห้ามรบกวนหรือประชุมอยู่ ข้อความยังส่งถึงคุณตามปกติ แต่จะไม่มีเสียง หรือแจ้งเตือนบนมือถือ รวมถึงข้อความด่วนและสายโทรเข้า', style: muted),
           ),
         ]),
       ),

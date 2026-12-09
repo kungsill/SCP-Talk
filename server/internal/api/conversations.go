@@ -939,7 +939,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if retention > 0 && in.Ding {
-		return badRequest("ไม่สามารถส่ง DING ในห้องที่ลบข้อความอัตโนมัติ")
+		return badRequest("ไม่สามารถส่งข้อความด่วนในห้องที่ลบข้อความอัตโนมัติ")
 	}
 	switch in.Type {
 	case "", "text":
@@ -977,7 +977,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("ประเภทข้อความไม่ถูกต้อง")
 	}
 	if in.Ding && in.Type != "text" {
-		return badRequest("DING ต้องเป็นข้อความ")
+		return badRequest("ข้อความด่วนต้องเป็นข้อความตัวอักษร")
 	}
 	if in.ReplyTo != nil {
 		var n int
