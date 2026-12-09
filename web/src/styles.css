@@ -1730,7 +1730,27 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 /* Presence */
 .presence { display: inline-flex; align-items: center; gap: 0.3rem; }
 .presence i { width: 8px; height: 8px; border-radius: 50%; background: #9a94a3; display: inline-block; }
-.presence.on_duty i, .presence.online i { background: #22a565; box-shadow: 0 0 0 2px color-mix(in srgb, #22a565 25%, transparent); }
+.presence.is-online i { background: #22a565; box-shadow: 0 0 0 2px color-mix(in srgb, #22a565 25%, transparent); }
+.quiet-tag { margin-left: 0.4rem; padding: 0 0.45rem; border-radius: 999px; font-size: 0.8em; font-weight: 600; background: color-mix(in srgb, #d64545 14%, transparent); color: #b23434; }
+.quiet-tag.meeting { background: color-mix(in srgb, #d98a1a 16%, transparent); color: #a2640c; }
+.quiet-notice { margin: 0 0.75rem 0.4rem; font-size: 0.85rem; }
+/* My status (top bar) */
+.status-btn { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
+.status-btn i, .status-free i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: #22a565; }
+.status-btn.dnd i { background: #d64545; }
+.status-btn.meeting i { background: #d98a1a; }
+.status-btn.dnd { color: #b23434; font-weight: 600; }
+.status-btn.meeting { color: #a2640c; font-weight: 600; }
+.status-pop { display: grid; gap: 0.35rem; }
+.status-free { display: flex; align-items: center; gap: 0.45rem; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 1px solid transparent; border-radius: 8px; padding: 0.45rem 0.5rem; cursor: pointer; }
+.status-free:hover, .status-group:hover { background: var(--bg); }
+.status-free.on, .status-group.on { border-color: var(--brand); }
+.status-group { display: grid; gap: 0.35rem; border: 1px solid transparent; border-radius: 8px; padding: 0.45rem 0.5rem; }
+.status-choices { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.status-choices .chip { background: var(--surface, #fff); color: var(--text); cursor: pointer; font: inherit; font-size: 0.8rem; padding: 0.2rem 0.6rem; }
+.status-choices .chip:hover { border-color: var(--brand); color: var(--brand); }
+.status-auto { margin: 0; }
+@media (max-width: 720px) { .status-btn-label { display: none; } }
 .presence.on_duty { color: #1b8a52; font-weight: 600; }
 .profile-top .presence { color: #fff; font-size: 0.9rem; font-weight: 500; }
 .profile-top .presence i { box-shadow: 0 0 0 2px rgb(255 255 255 / 0.6); }

@@ -444,6 +444,8 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/messages/{id}/reads", s.messageReads)
 		private("GET /api/v1/conversations/{id}/pins", s.listPins)
 		private("GET /api/v1/presence", s.presence)
+		private("GET /api/v1/me/status", s.getMyStatus)
+		private("PUT /api/v1/me/status", s.putMyStatus)
 		private("GET /api/v1/me/chat-prefs", s.getChatPrefs)
 		private("PUT /api/v1/me/chat-prefs", s.putChatPrefs)
 		private("POST /api/v1/me/chat-background", s.chatBackground)

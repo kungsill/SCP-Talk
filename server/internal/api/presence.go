@@ -13,10 +13,14 @@ import (
 // out is on duty; after clocking out they are off duty. People who never use
 // clocking in show online/offline from the app being open, as before.
 // Off duty, group chats do not notify them (direct chats, DING and calls do).
+// Online (the app open) and a quiet status (quiet.go) are given alongside.
 
 type presenceOut struct {
-	Status string `json:"status"` // on_duty | off_duty | online | offline
-	Since  *int64 `json:"since,omitempty"`
+	Status     string `json:"status"` // on_duty | off_duty | online | offline
+	Since      *int64 `json:"since,omitempty"`
+	Online     bool   `json:"online"`
+	Quiet      string `json:"quiet,omitempty"` // dnd | meeting
+	QuietUntil *int64 `json:"quietUntil,omitempty"`
 }
 
 // dutyOf returns, for people who use clocking in, whether they are on duty now
@@ -68,8 +72,11 @@ func (s *Server) dutyOf(ctx context.Context, uids []string) (map[string]bool, ma
 
 func (s *Server) presenceFor(ctx context.Context, uids []string) map[string]presenceOut {
 	on, since := s.dutyOf(ctx, uids)
+	quiet := s.quietOf(ctx, uids)
 	out := map[string]presenceOut{}
 	for _, u := range uids {
+		online := s.Hub != nil && s.Hub.IsOnline(u)
+		q := quiet[u]
 		if duty, ok := on[u]; ok {
 			p := presenceOut{Status: "off_duty"}
 			if duty {
@@ -79,14 +86,15 @@ func (s *Server) presenceFor(ctx context.Context, uids []string) map[string]pres
 				v := t
 				p.Since = &v
 			}
+			p.Online, p.Quiet, p.QuietUntil = online, q.Mode, q.Until
 			out[u] = p
 			continue
 		}
 		st := "offline"
-		if s.Hub != nil && s.Hub.IsOnline(u) {
+		if online {
 			st = "online"
 		}
-		out[u] = presenceOut{Status: st}
+		out[u] = presenceOut{Status: st, Online: online, Quiet: q.Mode, QuietUntil: q.Until}
 	}
 	return out
 }

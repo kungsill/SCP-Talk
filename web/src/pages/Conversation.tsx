@@ -23,7 +23,8 @@ import { SendToDialog } from './SendToDialog';
 import { ChatBoard, type BoardTab } from './ChatBoard';
 import { AudioMessage, isVoice, PollCard, PollCreate, TypingLine, VideoMessage, VoiceRecorder, useTyping, useTypingSender } from './ChatExtras';
 import { ChatLookDialog } from './ChatLook';
-import { presenceLabel, useChatLook, usePresence } from '../lib/chatlook';
+import { useChatLook, usePresence } from '../lib/chatlook';
+import { presenceParts, quietLabel } from '../lib/quiet';
 import type { Presence, ServerInfo } from '../lib/api';
 import { PhotoEditor } from './PhotoEditor';
 import { MAX_STAGED, releaseStaged, stageFiles, UploadPreview, videoThumbnail, type Staged } from './UploadPreview';
@@ -578,27 +579,35 @@ export function ConversationView({ id, conversations, onChanged }: { id: string;
       ) : conv?.bot ? (
         <BotChatFooter bot={conv.bot} conversationId={id} onMessages={merge} onChanged={onChanged} />
       ) : conv ? (
-        <Composer
-          conv={conv}
-          me={user?.id ?? ''}
-          replyTo={replyTo}
-          editing={editing}
-          onCancel={() => {
-            setReplyTo(null);
-            setEditing(null);
-          }}
-          onSent={(m) => {
-            merge([m]);
-            setReplyTo(null);
-            setEditing(null);
-          }}
-          onError={setError}
-          stickers={stickers}
-          onPoll={() => setMakingPoll(true)}
-          onAnnounce={() => setAnnouncing(true)}
-          incoming={incoming}
-          onIncomingTaken={() => setIncoming(null)}
-        />
+        <>
+          {peer?.quiet && (
+            <p className="notice quiet-notice" role="status">
+              {peer.quiet === 'dnd' ? '⛔' : '📅'} {conv.name} {quietLabel[peer.quiet]}
+              {peer.quietUntil ? ` ถึง ${formatTime(peer.quietUntil)}` : ''} · ข้อความจะส่งถึง แต่ผู้รับจะไม่ได้รับการแจ้งเตือน (รวมถึง DING และสายโทร)
+            </p>
+          )}
+          <Composer
+            conv={conv}
+            me={user?.id ?? ''}
+            replyTo={replyTo}
+            editing={editing}
+            onCancel={() => {
+              setReplyTo(null);
+              setEditing(null);
+            }}
+            onSent={(m) => {
+              merge([m]);
+              setReplyTo(null);
+              setEditing(null);
+            }}
+            onError={setError}
+            stickers={stickers}
+            onPoll={() => setMakingPoll(true)}
+            onAnnounce={() => setAnnouncing(true)}
+            incoming={incoming}
+            onIncomingTaken={() => setIncoming(null)}
+          />
+        </>
       ) : null}
 
       {overlay.kind === 'forward' && <ForwardDialog msg={overlay.msg} conversations={conversations} orgId={conv?.orgId ?? org?.id ?? null} me={user?.id ?? ''} onClose={() => setOverlay({ kind: 'none' })} onError={setError} onDone={onChanged} />}
@@ -1634,12 +1643,12 @@ function FileLink({ id, name, size, mime }: { id: string; name: string; size: nu
 
 /** A person's card: big picture, name, chat / call / video call. */
 function PresenceText({ p }: { p: Presence }) {
+  const { online, text, quiet } = presenceParts(p);
   return (
-    <span className={'presence ' + p.status}>
+    <span className={'presence ' + p.status + (online ? ' is-online' : '')}>
       <i aria-hidden />
-      {presenceLabel[p.status]}
-      {p.since && p.status === 'on_duty' && ` · เข้างาน ${formatTime(p.since)}`}
-      {p.since && p.status === 'off_duty' && ` · ออกงาน ${formatTime(p.since)}`}
+      {text}
+      {quiet && <span className={'quiet-tag ' + p.quiet}>{quiet}</span>}
     </span>
   );
 }

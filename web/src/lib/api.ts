@@ -594,6 +594,11 @@ export interface Conversation {
 export interface Presence {
   status: 'on_duty' | 'off_duty' | 'online' | 'offline';
   since?: number;
+  /** The app is open, whatever the duty status. */
+  online?: boolean;
+  /** "Do not disturb" or "in a meeting": nothing notifies them. */
+  quiet?: 'dnd' | 'meeting';
+  quietUntil?: number;
 }
 
 export interface Poll {

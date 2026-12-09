@@ -195,6 +195,11 @@ func (s *Server) startCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	id := newID()
 	t := now()
+	others, err := activeMembers(ctx, s.DB, convID)
+	if err != nil {
+		return err
+	}
+	quiet := s.quietOf(ctx, others) // they are not rung: missed from the start
 	err = s.DB.InTx(ctx, func(tx *db.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO calls (id, conversation_id, org_id, caller_id, kind, status, created_at) VALUES (?, ?, ?, ?, ?, 'ringing', ?)`, id, convID, org, me, in.Kind, t); err != nil {
 			return err
@@ -207,6 +212,8 @@ func (s *Server) startCall(w http.ResponseWriter, r *http.Request) error {
 			state, joined := "ringing", any(nil)
 			if uid == me {
 				state, joined = "joined", t
+			} else if _, q := quiet[uid]; q {
+				state = "missed"
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO call_members (call_id, user_id, state, joined_at) VALUES (?, ?, ?, ?)`, id, uid, state, joined); err != nil {
 				return err
@@ -226,6 +233,13 @@ func (s *Server) startCall(w http.ResponseWriter, r *http.Request) error {
 		if m.State == "ringing" {
 			ringing = append(ringing, m.UserID)
 		}
+	}
+	if len(ringing) == 0 && len(c.Members) > 1 {
+		// Everyone else is "do not disturb" or in a meeting.
+		if err := s.endCall(ctx, c, "quiet"); err != nil {
+			return err
+		}
+		return errf(409, "recipient_quiet", "ผู้รับตั้งห้ามรบกวนหรือประชุมอยู่ สายจึงไม่ดัง ส่งข้อความไว้ก่อนได้ค่ะ")
 	}
 	s.Pub.To(ctx, ringing, "call.ringing", c)
 	// Neutral text only: names never go to the push provider.
@@ -405,6 +419,8 @@ func callSummary(kind, outcome string, length int64) string {
 		return label + " · ปฏิเสธสาย"
 	case "cancelled":
 		return label + " · ยกเลิกการโทร"
+	case "quiet":
+		return label + " · ผู้รับตั้งห้ามรบกวน"
 	}
 	return label + " · ไม่มีผู้รับสาย"
 }

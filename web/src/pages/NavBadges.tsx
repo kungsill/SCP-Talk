@@ -25,6 +25,7 @@ import { useApprovalsEnabled, useTrainingEnabled } from '../lib/features';
 import { forms } from '../lib/forms';
 import { playAlertSound, setUnreadTitle, showDesktopNotification } from '../lib/notify';
 import { subscribe } from '../lib/realtime';
+import { isQuietNow, startMyStatusSync } from '../lib/quiet';
 import { scpNotify } from '../lib/scpnotify';
 import { useSession } from '../lib/session';
 import { canJoin, meetingPhase } from '../lib/time';
@@ -350,7 +351,7 @@ export function useProvideNavBadges(org: Org | null, pathname: string): NavBadge
           const ids = members.slice(0, 300).map((m) => m.userId);
           if (!ids.length) return;
           return request<Record<string, Presence>>('GET', '/api/v1/presence?ids=' + encodeURIComponent(ids.join(','))).then((pres) => {
-            const onCount = Object.values(pres).filter((p) => p.status === 'online' || p.status === 'on_duty').length;
+            const onCount = Object.values(pres).filter((p) => p.online ?? (p.status === 'online' || p.status === 'on_duty')).length;
             setByPath((prev) => ({
               ...prev,
               '/contacts':
@@ -458,11 +459,13 @@ export function useProvideNavBadges(org: Org | null, pathname: string): NavBadge
       debounce = window.setTimeout(loadAll, 550);
     };
 
+    // "Do not disturb" or "in a meeting": lists still update, but no sound, pop-up or desktop notification.
+    startMyStatusSync();
     const off = subscribe((ev) => {
       if (ev.type === 'message.new') {
         const m = ev.data as Message;
         const here = pathRef.current === '/chats/' + m.conversationId && !document.hidden;
-        if (m.senderId && m.senderId !== user.id && m.type !== 'system' && !here) {
+        if (m.senderId && m.senderId !== user.id && m.type !== 'system' && !here && !isQuietNow()) {
           const conv = convNamesRef.current.get(m.conversationId);
           const isAi = conv?.assistant || m.senderName.includes('น้องชมพู');
           const kind: LiveToastItem['kind'] = m.ding ? 'ding' : isAi ? 'ai' : 'chat';
@@ -500,7 +503,7 @@ export function useProvideNavBadges(org: Org | null, pathname: string): NavBadge
         scheduleFast();
       } else if (ev.type === 'notification.new') {
         const n = ev.data as AppNotification | undefined;
-        if (n && n.title) {
+        if (n && n.title && !isQuietNow()) {
           const d = n.data ?? {};
           let to = '/notify';
           if (d.conversationId) to = `/chats/${d.conversationId}`;

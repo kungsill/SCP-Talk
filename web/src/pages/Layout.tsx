@@ -36,6 +36,7 @@ import { Avatar } from './Avatar';
 import { IncomingCall } from './IncomingCall';
 import { Loading } from './Loading';
 import { NotificationBell } from './Notifications';
+import { StatusMenu } from './StatusMenu';
 import { LiveToastStack, NavBadgePill, NavBadgesContext, useNavBadges, useProvideNavBadges } from './NavBadges';
 import { DailyBriefingBanner, GlobalQuickSearch, PwaInstallButton } from './QuickFeatures';
 import { useAppTheme } from '../lib/chatlook';
@@ -283,6 +284,7 @@ export function Layout() {
             <span className="spacer" />
             {ready && <GlobalQuickSearch org={org} />}
             {ready && <PwaInstallButton />}
+            {ready && <StatusMenu />}
             {ready && <NotificationBell />}
           </header>
         )}
@@ -305,6 +307,7 @@ export function Layout() {
             <span className="spacer" />
             {orgs && orgs.length > 0 && <GlobalQuickSearch org={org} />}
             {orgs && orgs.length > 0 && <PwaInstallButton />}
+            {orgs && orgs.length > 0 && <StatusMenu />}
             {orgs && orgs.length > 0 && <NotificationBell />}
             <Link to="/me" className="user user-chip" title={user?.email}>
               <Avatar name={user?.displayName ?? '?'} size="sm" userId={user?.id} fileId={user?.avatarFileId} />

@@ -70,6 +70,11 @@ func (s *Server) queuePush(ctx context.Context, users []string, title, body stri
 	if err != nil {
 		return
 	}
+	// Nothing notifies someone who set "do not disturb" or is in a meeting;
+	// a call ending still reaches them so a phone that rang stops ringing.
+	if data["type"] != "call.end" {
+		users = s.dropQuiet(ctx, users)
+	}
 	// Only people with a phone or browser to notify (big groups have many who do not).
 	reachable := map[string]bool{}
 	if ids, err := queryStrings(ctx, s.DB, `SELECT user_id FROM web_push_subs UNION SELECT user_id FROM push_tokens`); err == nil {
