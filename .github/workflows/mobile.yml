@@ -7,6 +7,15 @@
 name: Mobile apps
 
 on:
+  # The compile check also runs by itself when the iPhone project or the app's
+  # plugins change (Mac minutes are dear, so not on every push). The "Run
+  # workflow" button only appears once this file is on the default branch.
+  push:
+    paths:
+      - app/ios/**
+      - app/pubspec.yaml
+      - app/pubspec.lock
+      - .github/workflows/mobile.yml
   workflow_dispatch:
     inputs:
       testflight:

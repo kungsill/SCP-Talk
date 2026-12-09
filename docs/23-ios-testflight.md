@@ -26,11 +26,11 @@ iOS 16.4 ขึ้นไปรับแจ้งเตือนได้
 
 ## ตรวจว่าแอป iPhone สร้างได้ (ทำได้เลย ไม่ต้องมีบัญชี Apple)
 
-1. push โค้ดขึ้น GitHub
-2. ไปที่ GitHub › Actions › **Mobile apps** › Run workflow (ไม่ต้องติ๊กอะไร)
-3. ถ้าขั้น "Compile (unsigned)" ผ่าน แปลว่าโค้ด iPhone คอมไพล์ได้
+1. **รันเอง:** ทุกครั้งที่ push ไฟล์ใน `app/ios/`, `app/pubspec.yaml` หรือ `app/pubspec.lock` (ทุก branch) workflow **Mobile apps** จะรันขั้นคอมไพล์เอง
+2. **ดูผล:** GitHub › Actions › Mobile apps ถ้าขั้น "Compile (unsigned)" ผ่าน แปลว่าโค้ด iPhone คอมไพล์ได้
+3. **ปุ่ม Run workflow:** ปุ่มนี้ (และการติ๊ก testflight / android) จะขึ้นก็ต่อเมื่อไฟล์ `.github/workflows/mobile.yml` อยู่ใน branch หลักของ repo แล้ว (ตอนนี้คือ `feature/dingtalk-mobile-app`) ต้อง merge ก่อนส่งขึ้น TestFlight ครั้งแรก
 
-เครื่อง Mac ของ GitHub คิดนาทีแพงกว่าปกติ (สำหรับ repo ส่วนตัวนับ 10 เท่า) ครั้งหนึ่งใช้ราว 10–15 นาที จึงตั้งให้รันเฉพาะเมื่อสั่ง
+เครื่อง Mac ของ GitHub คิดนาทีแพงกว่าปกติ (สำหรับ repo ส่วนตัวนับ 10 เท่า) ครั้งหนึ่งใช้ราว 10–15 นาที จึงไม่รันทุกครั้งที่ push ต้องเป็นไฟล์ฝั่ง iPhone หรือปลั๊กอินเท่านั้น
 
 ## เมื่อได้บัญชี Apple Developer แล้ว
 
