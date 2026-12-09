@@ -1402,3 +1402,7 @@ Migration ทำอัตโนมัติเมื่อเริ่ม server
   - สายเรียกเข้าแบบเต็มจอบน iPhone ตอนปิดแอป (CallKit/PushKit) ตอนนี้ขึ้นเป็นแจ้งเตือน "มีสายเรียกเข้า"
   - ทดลองบนเครื่องจริง
   - การเซ็นและส่ง TestFlight (รอบัญชี Apple)
+- **push ขึ้น GitHub แล้ว (`feature/nong-chompoo`, 9 ธ.ค.):**
+  - ปุ่ม Run workflow ของ GitHub ขึ้นเฉพาะ workflow ที่อยู่ใน branch หลัก (`feature/dingtalk-mobile-app`) ซึ่งยังไม่มีไฟล์นี้
+  - จึงเพิ่มให้ workflow "Mobile apps" รันขั้นคอมไพล์เองเมื่อ push ไฟล์ `app/ios/`, `app/pubspec.*` หรือตัว workflow (commit `d3236b8`) รอบนี้จึงรันเองแล้ว
+  - ก่อนส่ง TestFlight ครั้งแรกต้อง merge เข้า branch หลักให้ปุ่มขึ้น
