@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../services/push_service.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 import 'web_module_page.dart';
@@ -69,7 +70,7 @@ Future<void> openCallScreen(BuildContext context, String callId, {bool answer = 
   final path = '/call/$callId${answer ? '?answer=1' : ''}';
   if (!embedsWeb) return openInBrowser(context, path);
   final orgId = context.read<AppState>().org?.id;
-  await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => CallWebPage(path: embedPath(path, orgId), video: video)));
+  await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => CallWebPage(path: embedPath(path, orgId), video: video, callId: callId)));
 }
 
 /// Starts a call from a chat and opens the call screen.
@@ -87,7 +88,8 @@ Future<void> startCall(BuildContext context, String conversationId, {required bo
 class CallWebPage extends StatefulWidget {
   final String path;
   final bool video;
-  const CallWebPage({super.key, required this.path, this.video = false});
+  final String? callId;
+  const CallWebPage({super.key, required this.path, this.video = false, this.callId});
 
   @override
   State<CallWebPage> createState() => _CallWebPageState();
@@ -95,11 +97,25 @@ class CallWebPage extends StatefulWidget {
 
 class _CallWebPageState extends State<CallWebPage> {
   bool _ready = false;
+  StreamSubscription? _hangup;
+  PushService? _push;
 
   @override
   void initState() {
     super.initState();
     unawaited(_prepare());
+    // iPhone: the phone's own call screen shows this call until it closes,
+    // and hanging up there ends it here.
+    final id = widget.callId;
+    if (id != null) {
+      final st = context.read<AppState>();
+      _push = st.push;
+      unawaited(st.push.callShown(id));
+      _hangup = st.push.callKit.stream.where((e) => e.event == 'hangup' && e.callId == id).listen((_) {
+        unawaited(st.api.leaveCall(id).catchError((_) {}));
+        if (mounted) Navigator.of(context).maybePop();
+      });
+    }
   }
 
   // Ask for the microphone (and camera) before the page does, so the call can
@@ -118,6 +134,9 @@ class _CallWebPageState extends State<CallWebPage> {
   @override
   void dispose() {
     unawaited(CallRinger.callEnded());
+    _hangup?.cancel();
+    final id = widget.callId;
+    if (id != null) unawaited(_push?.endCallKit(id));
     super.dispose();
   }
 

@@ -26,6 +26,12 @@ import (
 
 const apnsTokenPrefix = "apns:"
 
+// voipTokenPrefix: the iPhone's PushKit token, used for incoming calls only.
+// A VoIP push makes iOS show its own full-screen incoming call (CallKit) even
+// when the app is closed; Apple requires the app to report a call for every
+// one, so nothing else is ever sent to it.
+const voipTokenPrefix = "voip:"
+
 type apnsSender struct {
 	key    *ecdsa.PrivateKey
 	keyID  string
@@ -122,10 +128,26 @@ func apnsPayload(title, body string, fields map[string]string) []byte {
 	return payload
 }
 
+// voipPayload: what the app needs to ring with CallKit and to decline
+// without opening: the call, its kind and a token good for declining only
+// that call. No names: the phone shows "SCP Talk".
+func voipPayload(fields map[string]string) []byte {
+	out := map[string]any{"aps": map[string]any{}}
+	for k, v := range fields {
+		out[k] = v
+	}
+	payload, _ := json.Marshal(out)
+	return payload
+}
+
 // send delivers one notification. retry: Apple or the network failed for now;
-// gone: the device token is no longer valid and should be forgotten.
-func (a *apnsSender) send(ctx context.Context, device, title, body string, fields map[string]string) (retry, gone bool) {
+// gone: the device token is no longer valid and should be forgotten. voip:
+// a call to ring with CallKit (fields only, sent to the PushKit token).
+func (a *apnsSender) send(ctx context.Context, device, title, body string, fields map[string]string, voip bool) (retry, gone bool) {
 	payload := apnsPayload(title, body, fields)
+	if voip {
+		payload = voipPayload(fields)
+	}
 	if payload == nil {
 		return false, false
 	}
@@ -137,8 +159,12 @@ func (a *apnsSender) send(ctx context.Context, device, title, body string, field
 	req.Header.Set("authorization", "bearer "+bearer)
 	req.Header.Set("apns-topic", a.topic)
 	req.Header.Set("apns-push-type", "alert")
+	if voip {
+		req.Header.Set("apns-topic", a.topic+".voip")
+		req.Header.Set("apns-push-type", "voip")
+	}
 	req.Header.Set("apns-priority", "10")
-	if fields["type"] == "call" {
+	if t := fields["type"]; t == "call" || t == "call.end" {
 		req.Header.Set("apns-expiration", fmt.Sprint(time.Now().Add(30*time.Second).Unix())) // a ring is useless later
 	}
 	resp, err := a.http.Do(req)

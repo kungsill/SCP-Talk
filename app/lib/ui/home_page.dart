@@ -34,7 +34,10 @@ class HomePageState extends State<HomePage> {
   StreamSubscription? _nav;
   StreamSubscription? _announce;
   StreamSubscription? _calls;
+  StreamSubscription? _callKit;
   String? _ringing; // the call whose incoming screen is showing
+  Route? _ringRoute;
+  final _onCallKit = <String>{}; // calls the iPhone's own call screen is ringing
 
   static const wideBreakpoint = 840.0;
   static bool _updateChecked = false; // once per app launch
@@ -56,6 +59,13 @@ class HomePageState extends State<HomePage> {
       if (me != null && c.ringingFor(me)) _ring(c);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkCalls());
+    // iPhone: a call ringing on the phone's own call screen (CallKit) does not
+    // ring here as well.
+    _callKit = st.push.callKit.stream.where((e) => e.event == 'ringing').listen((e) {
+      _onCallKit.add(e.callId);
+      final route = _ringRoute;
+      if (mounted && _ringing == e.callId && route != null && route.isActive) Navigator.of(context).removeRoute(route);
+    });
     if (Platform.isAndroid && !_updateChecked) {
       _updateChecked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -82,26 +92,51 @@ class HomePageState extends State<HomePage> {
   }
 
   void _ring(ChatCall c) {
-    if (!mounted || _ringing != null) return;
+    if (!mounted || _ringing != null || _onCallKit.contains(c.id)) return;
     final st = context.read<AppState>();
     _ringing = c.id;
-    Navigator.of(context)
-        .push(MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => IncomingCallPage(
-            call: c,
-            api: st.api,
-            me: st.me!.id,
-            updates: st.engine?.calls,
-            onAnswer: (call) => openCallScreen(context, call.id, answer: true, video: call.isVideo),
-          ),
-        ))
-        .whenComplete(() => _ringing = null);
+    final route = MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => IncomingCallPage(
+        call: c,
+        api: st.api,
+        me: st.me!.id,
+        updates: st.engine?.calls,
+        onAnswer: (call) => openCallScreen(context, call.id, answer: true, video: call.isVideo),
+      ),
+    );
+    _ringRoute = route;
+    Navigator.of(context).push(route).whenComplete(() {
+      _ringing = _ringRoute = null;
+      // Answered or declined here: the phone's call screen, if it caught up, stops too.
+      if (!_onCallKit.contains(c.id)) unawaited(st.push.endCallKit(c.id));
+    });
+  }
+
+  /// "รับสาย" on the iPhone's own call screen: straight into the call.
+  Future<void> _answer(String id) async {
+    final st = context.read<AppState>();
+    final me = st.me?.id;
+    if (me == null) return;
+    try {
+      final c = await st.api.call(id);
+      if (!mounted) return;
+      if (!c.ringingFor(me)) {
+        unawaited(st.push.endCallKit(id)); // too late: the call ended or was answered elsewhere
+        return;
+      }
+      final route = _ringRoute;
+      if (_ringing == id && route != null && route.isActive) Navigator.of(context).removeRoute(route);
+      await openCallScreen(context, id, answer: true, video: c.isVideo);
+    } catch (_) {
+      unawaited(st.push.endCallKit(id));
+    }
   }
 
   @override
   void dispose() {
     _calls?.cancel();
+    _callKit?.cancel();
     _announce?.cancel();
     _nav?.cancel();
     super.dispose();
@@ -109,7 +144,9 @@ class HomePageState extends State<HomePage> {
 
   void _handleNav(String target) {
     if (!mounted) return;
-    if (target.startsWith('call:')) {
+    if (target.startsWith('answer:')) {
+      _answer(target.substring(7));
+    } else if (target.startsWith('call:')) {
       _checkCalls(target.substring(5));
     } else if (target.startsWith('conv:')) {
       openConversation(target.substring(5));

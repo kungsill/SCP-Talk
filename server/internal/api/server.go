@@ -527,6 +527,7 @@ func (s *Server) Routes(ws http.Handler) http.Handler {
 		private("GET /api/v1/calls/{id}", s.getCall)
 		private("POST /api/v1/calls/{id}/accept", s.acceptCall)
 		private("POST /api/v1/calls/{id}/decline", s.declineCall)
+		public("POST /api/v1/calls/{id}/push-decline", s.pushDeclineCall) // the iPhone's CallKit screen, signed by the VoIP push
 		private("POST /api/v1/calls/{id}/leave", s.leaveCall)
 		private("GET /api/v1/meetings", s.listMeetings)
 		private("POST /api/v1/meetings", s.createMeeting)

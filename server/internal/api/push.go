@@ -164,10 +164,24 @@ func (s *Server) pushOnce(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		tokens, err := queryStrings(ctx, s.DB, `SELECT p.token FROM push_tokens p JOIN sessions s ON s.id = p.session_id JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.disabled = FALSE`, uid, now())
+		rows, err := s.DB.Query(ctx, `SELECT p.token, p.session_id FROM push_tokens p JOIN sessions s ON s.id = p.session_id JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.disabled = FALSE`, uid, now())
 		if err != nil {
 			continue
 		}
+		var tokens []string
+		sessions := map[string]string{} // token → session
+		callKit := map[string]bool{}    // sessions whose iPhone rings calls with CallKit
+		for rows.Next() {
+			var token, session string
+			if rows.Scan(&token, &session) == nil {
+				tokens = append(tokens, token)
+				sessions[token] = session
+				if strings.HasPrefix(token, voipTokenPrefix) {
+					callKit[session] = true
+				}
+			}
+		}
+		rows.Close()
 		var fields map[string]string
 		if json.Unmarshal([]byte(data), &fields) != nil {
 			_, _ = s.DB.Exec(ctx, `DELETE FROM push_jobs WHERE id = ?`, id)
@@ -183,18 +197,30 @@ func (s *Server) pushOnce(ctx context.Context) {
 		if s.webPushReady() && s.webPushJob(ctx, uid, title, body, fields) {
 			failed = true
 		}
-		// iPhones go through Apple; the rest through Firebase.
+		// iPhones go through Apple; the rest through Firebase. A call rings an
+		// iPhone through CallKit (its VoIP token) instead of a notification.
+		isCall := fields["type"] == "call" || fields["type"] == "call.end"
 		fcmTokens := tokens[:0]
 		for _, token := range tokens {
-			device, ok := strings.CutPrefix(token, apnsTokenPrefix)
-			if !ok {
-				fcmTokens = append(fcmTokens, token)
-				continue
+			device, voip := strings.CutPrefix(token, voipTokenPrefix)
+			if !voip {
+				var ok bool
+				if device, ok = strings.CutPrefix(token, apnsTokenPrefix); !ok {
+					fcmTokens = append(fcmTokens, token)
+					continue
+				}
 			}
-			if s.apns == nil {
-				continue
+			if s.apns == nil || voip && !isCall || !voip && isCall && callKit[sessions[token]] {
+				continue // VoIP is for calls only; an iPhone with CallKit gets no call notification
 			}
-			retry, gone := s.apns.send(ctx, device, title, body, fields)
+			send := fields
+			if voip && fields["type"] == "call" {
+				send = map[string]string{"declineToken": s.CallPushToken(fields["callId"], uid, time.Now().Add(10*time.Minute))}
+				for k, v := range fields {
+					send[k] = v
+				}
+			}
+			retry, gone := s.apns.send(ctx, device, title, body, send, voip)
 			if gone {
 				_, _ = s.DB.Exec(ctx, `DELETE FROM push_tokens WHERE token = ?`, token)
 			}

@@ -82,7 +82,7 @@ class AppState extends ChangeNotifier {
     api = ScpApi(baseUrl: serverUrl, store: sessionStore, platform: platformName, deviceName: _deviceName);
     _subs.add(api.onAuthLost.listen((_) => _onAuthLost()));
     _subs.add(notifier.taps.listen(navRequests.add));
-    await push.init(navRequests.add);
+    await push.init(navRequests.add, server: api.baseUrl);
     pendingPushTarget = push.initialTarget;
     _subs.add(Connectivity().onConnectivityChanged.listen((r) {
       if (!r.contains(ConnectivityResult.none)) rt?.nudge();

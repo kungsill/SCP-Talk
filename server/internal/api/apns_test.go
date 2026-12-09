@@ -59,14 +59,12 @@ func TestAPNsDelivery(t *testing.T) {
 
 	status, reason := 200, ""
 	var got []map[string]any
-	var paths []string
+	var paths, kinds []string
 	apple := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor != 2 {
 			t.Error("APNs needs HTTP/2, got", r.Proto)
 		}
-		if r.Header.Get("apns-topic") != "th.scp.talk" || r.Header.Get("apns-push-type") != "alert" {
-			t.Error("headers", r.Header)
-		}
+		kinds = append(kinds, r.Header.Get("apns-push-type")+" "+r.Header.Get("apns-topic"))
 		checkAPNsToken(t, strings.TrimPrefix(r.Header.Get("authorization"), "bearer "), &key.PublicKey)
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), "PRIVATE CLINICAL BODY") || strings.Contains(string(body), "Doctor Name") {
@@ -131,6 +129,45 @@ func TestAPNsDelivery(t *testing.T) {
 	s.pushOnce(ctx)
 	if count("push_tokens") != 0 || count("push_jobs") != 0 {
 		t.Fatal("dead token kept", count("push_tokens"), count("push_jobs"))
+	}
+	for i, k := range kinds {
+		if k != "alert th.scp.talk" {
+			t.Fatal("notification headers", i, k)
+		}
+	}
+
+	// An iPhone with CallKit: calls ring through its VoIP token (the full
+	// screen incoming call), never as a notification; messages never use it.
+	status, reason, got, paths, kinds = 200, "", nil, nil, nil
+	voip := strings.Repeat("cd", 32)
+	for _, q := range []string{
+		`INSERT INTO push_tokens(token,user_id,session_id,updated_at) VALUES ('apns:` + device + `','u','s',0)`,
+		`INSERT INTO push_tokens(token,user_id,session_id,updated_at) VALUES ('voip:` + voip + `','u','s',0)`,
+	} {
+		if _, err := d.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.queuePush(ctx, []string{"u"}, "SCP Talk", "มีสายเรียกเข้า", map[string]string{"type": "call", "callId": "k", "kind": "video", "conversationId": "c"})
+	s.pushOnce(ctx)
+	if len(got) != 1 || paths[0] != "/3/device/"+voip || kinds[0] != "voip th.scp.talk.voip" || got[0]["callId"] != "k" || got[0]["kind"] != "video" || got[0]["alert"] != nil {
+		t.Fatal("call through CallKit", paths, kinds, got)
+	}
+	if uid, ok := s.callPushUser("k", got[0]["declineToken"].(string)); !ok || uid != "u" {
+		t.Fatal("decline token", got[0]["declineToken"])
+	}
+	if _, ok := s.callPushUser("other", got[0]["declineToken"].(string)); ok {
+		t.Fatal("decline token works for another call")
+	}
+	s.queuePush(ctx, []string{"u"}, "", "", map[string]string{"type": "call.end", "callId": "k"})
+	s.pushOnce(ctx)
+	if len(got) != 2 || paths[1] != "/3/device/"+voip || got[1]["type"] != "call.end" || got[1]["declineToken"] != nil {
+		t.Fatal("a ringing iPhone stops", paths, got)
+	}
+	s.pushMessage(ctx, m, []string{"u"})
+	s.pushOnce(ctx)
+	if len(got) != 3 || paths[2] != "/3/device/"+device || kinds[2] != "alert th.scp.talk" {
+		t.Fatal("messages are notifications", paths, kinds)
 	}
 }
 
