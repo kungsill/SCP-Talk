@@ -73,6 +73,39 @@ iOS 16.4 ขึ้นไปรับแจ้งเตือนได้
 
 **ต้องยืนยันเอง:** ใน `Info.plist` ตั้ง `ITSAppUsesNonExemptEncryption = false` ไว้ หมายถึงแอปใช้การเข้ารหัสมาตรฐานเท่านั้น (HTTPS และแชตเข้ารหัสด้วยอัลกอริทึมมาตรฐาน) TestFlight จึงไม่ถามเรื่องการส่งออกการเข้ารหัสทุกครั้ง ถ้าฝ่ายกฎหมายเห็นต่าง ให้ลบบรรทัดนี้แล้วตอบคำถามใน App Store Connect แทน
 
+## ข้อความสำหรับส่งตรวจ TestFlight (Beta App Review)
+
+ผู้ตรวจของ Apple อ่านภาษาอังกฤษ คัดลอกไปวางใน App Store Connect › TestFlight › Test Information ได้เลย
+
+**ก่อนส่งตรวจ: สร้างบัญชีทดลอง**
+1. สร้างบัญชีชื่อ "Apple Review" เช่น สมัครด้วยรหัสเชิญขององค์กร ใช้อีเมลอย่าง `apple-review@kpsnana.com` และรหัสผ่านที่ไม่ใช้ที่อื่น แล้วลองเข้าระบบเองหนึ่งครั้ง ให้แน่ใจว่าไม่ติดหน้าบังคับเปลี่ยนรหัส
+2. ใส่ไว้ในองค์กรทดสอบ หรือแผนกที่ไม่มีข้อมูลจริง และ**อย่าให้สิทธิ์ผู้ดูแล**
+3. ส่งข้อความหาบัญชีนี้สัก 1–2 ข้อความ ผู้ตรวจจะได้เห็นว่าแชตทำงาน
+4. หลัง Apple อนุมัติแล้ว ปิดบัญชีนี้ได้ (ตอนส่งรุ่นใหม่อาจต้องเปิดอีกครั้ง)
+
+**Beta App Description**
+```
+SCP Talk is the internal communication app of a Thai public hospital. Staff use it for
+chat, voice and video calls, meetings, attendance check-in, announcements and an internal
+AI assistant. Accounts are created by the hospital; there is no public sign-up.
+```
+
+**What to Test**
+```
+Sign in with the demo account below. Open a chat and send a message; place a voice call;
+set your status to "Do not disturb" (Me tab, or the status button) and see that
+notifications stop. The app is in Thai.
+```
+
+**Sign-in information** (ช่อง "Sign-in required" ติ๊กไว้): อีเมลและรหัสผ่านของบัญชีทดลองข้างบน
+
+**Review notes**
+```
+Incoming calls use CallKit with a VoIP push and show "SCP Talk" as the caller (no names are
+sent through Apple's servers). Location is used only when staff check in for work, to confirm
+they are at the hospital. Face ID is optional, to lock the app on the device.
+```
+
 ## Android บน GitHub (ไม่บังคับ)
 
 เดิมสร้าง APK จากเครื่องพัฒนา (`tools/publish-android.ps1`) ถ้าจะให้ GitHub สร้างแทน:
