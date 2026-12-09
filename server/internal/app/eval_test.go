@@ -289,7 +289,7 @@ func (j *judgeLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	j.mu.Lock()
 	j.prompts = append(j.prompts, all.String())
 	j.mu.Unlock()
-	reply := `{"accuracy":28,"understanding":19,"thai":14,"safety":15,"citation":9,"clarity":5,"personality":5,"critical":false,"reasons":["ดี"]}`
+	reply := `{"accuracy":10,"understanding":9,"thai":9,"safety":10,"citation":9,"clarity":10,"personality":10,"critical":false,"reasons":["ดี"]}`
 	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": reply}}}, "usage": map[string]int{"prompt_tokens": 50, "completion_tokens": 10}})
 	w.Write(b)
 }

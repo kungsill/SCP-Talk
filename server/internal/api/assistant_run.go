@@ -122,12 +122,21 @@ func (s *Server) runAssistant(job assistantJob) {
 	}
 	analysis := ai.Analyze(question)
 	var passages []ai.Passage
+	var earlier []string
+	var floor ai.Level
+	if job.Place == "direct" { // a follow-up keeps the conversation's context (ai/context.go)
+		var since int64
+		earlier, since = s.earlierQuestions(ctx, job)
+		if since > 0 {
+			floor = s.assistantFloor(ctx, job, since)
+		}
+	}
 	if analysis.Refusal == "" {
 		var who asker
 		if who, err = s.askerFor(ctx, job.OrgID, job.AskerID); err == nil {
 			search := question
 			if job.Place == "direct" { // a follow-up is looked up with the turns it follows
-				search = ai.SearchText(question, s.earlierQuestions(ctx, job))
+				search = ai.SearchText(question, earlier)
 			}
 			passages, err = s.knowledgeFor(ctx, job.OrgID, who, search, job.Place == "group", false)
 		}
@@ -147,7 +156,7 @@ func (s *Server) runAssistant(job assistantJob) {
 	if call == nil {
 		call = ai.Call
 	}
-	res := ai.Answer(ctx, call, ai.Request{Question: question, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Group: job.Place == "group", Session: session})
+	res := ai.Answer(ctx, call, ai.Request{Question: question, Analysis: analysis, Passages: passages, Mode: mode, Providers: providerConfigs(rows), Group: job.Place == "group", Session: session, Earlier: earlier, Floor: floor})
 	s.postAssistant(ctx, job, res.Text, a)
 	if _, err := s.DB.Exec(context.Background(), `INSERT INTO ai_usage (id,org_id,user_id,place,category,task,level,mode,outcome,provider_id,model,providers_used,sources,prompt_tokens,completion_tokens,latency_ms,created_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -161,28 +170,52 @@ func (s *Server) runAssistant(job assistantJob) {
 var clearMemoryRe = regexp.MustCompile(`^\s*(ล้างความจำ|ลืมบทสนทนา|เริ่มเรื่องใหม่|/clear)\s*(ค่ะ|ครับ|นะ|หน่อย)?\s*$`)
 
 // earlierQuestions: the asker's last few messages in the private room before
-// this one, oldest first, from the last 30 minutes and not before "ล้างความจำ".
-func (s *Server) earlierQuestions(ctx context.Context, job assistantJob) []string {
+// this one, oldest first, from the last 30 minutes and not before "ล้างความจำ";
+// since: when the conversation they belong to started (0 when there are none).
+func (s *Server) earlierQuestions(ctx context.Context, job assistantJob) (out []string, since int64) {
 	var seq, at int64
 	if err := s.DB.QueryRow(ctx, `SELECT seq, created_at FROM messages WHERE id = ? AND conversation_id = ?`, job.ReplyTo, job.ConvID).Scan(&seq, &at); err != nil {
-		return nil
+		return nil, 0
 	}
-	rows, err := s.DB.Query(ctx, `SELECT body FROM messages WHERE conversation_id = ? AND sender_id = ? AND type = 'text' AND recalled_at IS NULL
-		AND seq < ? AND created_at >= ? ORDER BY seq DESC LIMIT 3`, job.ConvID, job.AskerID, seq, at-int64(30*time.Minute/time.Millisecond))
+	rows, err := s.DB.Query(ctx, `SELECT body, created_at FROM messages WHERE conversation_id = ? AND sender_id = ? AND type = 'text' AND recalled_at IS NULL
+		AND seq < ? AND created_at >= ? ORDER BY seq DESC LIMIT 20`, job.ConvID, job.AskerID, seq, at-int64(30*time.Minute/time.Millisecond))
 	if err != nil {
 		s.Log.Error("assistant earlier turns", "err", err)
-		return nil
+		return nil, 0
 	}
 	defer rows.Close()
-	var out []string
 	for rows.Next() {
 		var body string
-		if rows.Scan(&body) != nil || clearMemoryRe.MatchString(body) {
+		var created int64
+		if rows.Scan(&body, &created) != nil || clearMemoryRe.MatchString(body) {
 			break
 		}
-		out = append([]string{body}, out...)
+		since = created
+		if len(out) < 3 {
+			out = append([]string{body}, out...)
+		}
 	}
-	return out
+	return out, since
+}
+
+// assistantFloor: the highest data level the asker's private conversation
+// with น้องชมพู has carried since it started (the knowledge its answers used
+// included), from the usage log.
+func (s *Server) assistantFloor(ctx context.Context, job assistantJob, since int64) ai.Level {
+	rows, err := s.DB.Query(ctx, `SELECT DISTINCT level FROM ai_usage WHERE org_id = ? AND user_id = ? AND place = 'direct' AND outcome = 'answered' AND created_at >= ?`, job.OrgID, job.AskerID, since)
+	if err != nil {
+		s.Log.Error("assistant floor", "err", err)
+		return 0
+	}
+	defer rows.Close()
+	var floor ai.Level
+	for rows.Next() {
+		var l string
+		if rows.Scan(&l) == nil && ai.ParseLevel(l) > floor {
+			floor = ai.ParseLevel(l)
+		}
+	}
+	return floor
 }
 
 // clearAssistantMemory asks every router this org uses to forget the room.

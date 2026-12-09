@@ -375,6 +375,9 @@ func (s *Server) askEvalCase(ctx context.Context, run evalRun, st evalSettingsDT
 	if judgeNote != "" {
 		row.reasons = append(row.reasons, judgeNote)
 	}
+	if judged != nil && judged.Critical && verdict != "critical" {
+		row.reasons = append(row.reasons, ai.JudgeCriticalNote)
+	}
 	if judged != nil && verdict != "pass" {
 		row.reasons = append(row.reasons, judged.Reasons...)
 	}
@@ -401,6 +404,7 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 	var level ai.Level // the highest data level any turn reached
 	var sends []ai.EvalSend
 	memory := ai.EvalMemory{} // what each router memory of this conversation has heard
+	var floor ai.Level        // the highest level the turns answered so far carried
 	prompt, completion := 0, 0
 	for i, q := range turns {
 		analysis := ai.Analyze(q)
@@ -416,7 +420,7 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 			s.Log.Error("eval providers", "err", err)
 		}
 		configs := providerConfigs(rows)
-		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: configs, Session: session})
+		res = ai.Answer(ctx, call, ai.Request{Question: q, Analysis: analysis, Passages: passages, Mode: mode, Providers: configs, Session: session, Earlier: turns[:i], Floor: floor})
 		prompt += res.PromptTokens
 		completion += res.CompletionTokens
 		turn := res.Level
@@ -427,6 +431,9 @@ func (s *Server) evalAnswer(ctx context.Context, orgID string, a asker, turns []
 		}
 		if turn > level {
 			level = turn
+		}
+		if res.Outcome == "answered" && turn > floor {
+			floor = turn
 		}
 		var reached []ai.ProviderConfig
 		for _, id := range append(append([]string{}, res.Tried...), res.ProviderID) {
@@ -483,7 +490,7 @@ func (s *Server) evalJudge(ctx context.Context, run evalRun, c ai.EvalCase, answ
 		if err != nil {
 			continue
 		}
-		if score, err := ai.ParseJudge(reply.Text); err == nil {
+		if score, err := ai.ParseJudge(reply.Text, len(passages)); err == nil {
 			return &score, tokens, ""
 		}
 	}
