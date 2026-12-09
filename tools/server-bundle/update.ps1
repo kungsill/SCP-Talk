@@ -27,7 +27,10 @@ Write-Host '== คัดลอกโปรแกรมใหม่ (config, data
 Get-Process python -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\face\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 foreach ($d in 'bin', 'web', 'office', 'app', 'face') {
     if (Test-Path (Join-Path $From $d)) {
-        robocopy (Join-Path $From $d) (Join-Path $root $d) /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        # app holds the published Android APK (tools/publish-android.ps1), which the bundle
+        # does not carry: add to it, never mirror it empty.
+        $mode = if ($d -eq 'app') { '/E' } else { '/MIR' }
+        robocopy (Join-Path $From $d) (Join-Path $root $d) $mode /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "คัดลอก $d ไม่สำเร็จ" }
     }
 }
