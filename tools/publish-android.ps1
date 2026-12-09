@@ -58,6 +58,7 @@ Move-Item $tmp (Join-Path $AppDir 'android.json') -Force
 Get-ChildItem $AppDir -Filter 'scp-talk-*.apk' | Where-Object { $_.Name -ne $name } | Remove-Item -Force
 
 $dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item $apk (Join-Path $dist 'SCP-Talk-Android.apk') -Force
 $sums = Join-Path $dist 'SHA256SUMS.txt'
 $lines = @(Get-Content $sums -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '\sSCP-Talk-Android\.apk$' })
