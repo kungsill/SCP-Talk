@@ -9,6 +9,7 @@ import 'api.dart';
 import 'models.dart';
 import 'realtime.dart';
 import 'secret_chat.dart';
+import 'status.dart';
 
 /// Simple string key/value persistence (SharedPreferences in the app).
 abstract class KeyValueStore {
@@ -159,6 +160,27 @@ class ChatEngine {
   final Map<String, Future<void>> _catchingUp = {};
   final List<OutboxItem> _outbox = [];
   final Set<String> onlineUsers = {};
+
+  /// My "do not disturb" / "in a meeting" status: kept current on connect,
+  /// from my other devices, and each minute (meeting rooms set it by themselves).
+  MyStatus myStatus = MyStatus.available;
+  Timer? _statusTimer;
+
+  /// Should this app stay silent now (no notifications of its own)?
+  bool get quietNow => myStatus.quietAt(DateTime.now());
+
+  Future<void> refreshMyStatus() async {
+    try {
+      myStatus = await api.myStatus();
+      _emit();
+    } catch (_) {}
+  }
+
+  Future<MyStatus> setMyStatus(String mode, {DateTime? until}) async {
+    myStatus = await api.setMyStatus(mode, until: until);
+    _emit();
+    return myStatus;
+  }
   final Map<String, Map<String, DateTime>> _typing = {};
   int unreadNotifications = 0;
   String? activeConversationId;
@@ -226,11 +248,16 @@ class ChatEngine {
       }
     }
     _subs.add(rt.events.listen(_onEvent));
+    _statusTimer = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(refreshMyStatus()));
     _subs.add(rt.states.listen((s) {
-      if (s == RtState.online) unawaited(resync());
+      if (s == RtState.online) {
+        unawaited(resync());
+        unawaited(refreshMyStatus());
+      }
       _emit();
     }));
     rt.start();
+    unawaited(refreshMyStatus());
     try {
       await resync();
     } catch (_) {
@@ -245,6 +272,7 @@ class ChatEngine {
     _subs.clear();
     _readDebounce?.cancel();
     _expiryTimer?.cancel();
+    _statusTimer?.cancel();
     await rt.stop();
     _started = false;
   }
@@ -574,6 +602,9 @@ class ChatEngine {
         _emit();
       case 'call.ringing' || 'call.updated':
         if (!_calls.isClosed) _calls.add(ChatCall.fromJson(d));
+      case 'status.updated':
+        myStatus = MyStatus.fromJson(d);
+        _emit();
       case 'presence':
         final uid = d['userId'] as String;
         if (d['online'] == true) {

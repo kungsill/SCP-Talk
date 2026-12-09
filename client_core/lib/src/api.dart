@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'models.dart';
+import 'status.dart';
 
 class ApiException implements Exception {
   final int status;
@@ -362,6 +363,20 @@ class ScpApi {
   }
 
   Future<void> changePassword(String current, String next) => _send('POST', '/api/v1/me/password', body: {'currentPassword': current, 'newPassword': next});
+
+  /// My "do not disturb" / "in a meeting" status.
+  Future<MyStatus> myStatus() async => MyStatus.fromJson(((await _send('GET', '/api/v1/me/status')) as Map).cast<String, dynamic>());
+
+  /// Sets 'dnd' or 'meeting' until [until] (or until turned off when null); mode '' clears it.
+  Future<MyStatus> setMyStatus(String mode, {DateTime? until}) async => MyStatus.fromJson(
+      ((await _send('PUT', '/api/v1/me/status', body: {'mode': mode, 'until': mode.isEmpty ? null : until?.millisecondsSinceEpoch})) as Map).cast<String, dynamic>());
+
+  /// Presence of up to 300 people who share an organization with me.
+  Future<Map<String, Presence>> presence(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final j = ((await _send('GET', '/api/v1/presence', query: {'ids': ids.take(300).join(',')})) as Map).cast<String, dynamic>();
+    return {for (final e in j.entries) e.key: Presence.fromJson((e.value as Map).cast<String, dynamic>())};
+  }
 
   Future<List<DeviceSession>> sessions() async =>
       ((await _send('GET', '/api/v1/me/sessions')) as List).map((e) => DeviceSession.fromJson((e as Map).cast<String, dynamic>())).toList();

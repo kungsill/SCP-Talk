@@ -16,6 +16,7 @@ import 'avatar_photos.dart';
 import 'security_page.dart';
 import 'update_prompt.dart';
 import 'org_files_page.dart';
+import 'status_sheet.dart';
 
 /// Set by tools/publish-android.ps1; also proves the APK carries fresh Dart code.
 const _buildRev = String.fromEnvironment('SCP_BUILD_REV');
@@ -31,6 +32,7 @@ class MePage extends StatelessWidget {
       appBar: AppBar(title: const Text('ฉัน')),
       body: ListView(children: [
         const _ProfileHeader(),
+        const MyStatusTile(),
         const Divider(),
         if (org != null)
           ListTile(

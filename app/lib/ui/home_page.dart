@@ -15,6 +15,7 @@ import 'docs_tab_page.dart';
 import 'me_page.dart';
 import 'meetings_page.dart';
 import 'notifications_page.dart';
+import 'status_sheet.dart';
 import 'theme.dart';
 import 'update_prompt.dart';
 import 'workbench_page.dart';
@@ -151,7 +152,11 @@ class HomePageState extends State<HomePage> {
       (Icons.people_outline, Icons.people, 'รายชื่อ', 0),
       (Icons.person_outline, Icons.person, 'ฉัน', 0),
     ];
-    Widget badge(IconData i, int n) => Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), child: Icon(i));
+    // A coloured dot on "ฉัน" while "do not disturb" or "in a meeting" is on.
+    final quiet = engine != null && engine.quietNow ? engine.myStatus.mode : '';
+    Widget badge(IconData i, int n, [String label = '']) => label == 'ฉัน' && quiet.isNotEmpty
+        ? Badge(key: const Key('quiet-dot'), smallSize: 10, backgroundColor: quietColor(quiet), child: Icon(i))
+        : Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), child: Icon(i));
 
     final body = switch (tab) {
       0 => _wide
@@ -199,7 +204,7 @@ class HomePageState extends State<HomePage> {
               ]),
             ),
             destinations: [
-              for (final d in destinations) NavigationRailDestination(icon: badge(d.$1, d.$4), selectedIcon: badge(d.$2, d.$4), label: Text(d.$3)),
+              for (final d in destinations) NavigationRailDestination(icon: badge(d.$1, d.$4, d.$3), selectedIcon: badge(d.$2, d.$4, d.$3), label: Text(d.$3)),
             ],
           ),
           const VerticalDivider(width: 1),
@@ -212,7 +217,7 @@ class HomePageState extends State<HomePage> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: [for (final d in destinations) NavigationDestination(icon: badge(d.$1, d.$4), selectedIcon: badge(d.$2, d.$4), label: d.$3)],
+        destinations: [for (final d in destinations) NavigationDestination(icon: badge(d.$1, d.$4, d.$3), selectedIcon: badge(d.$2, d.$4, d.$3), label: d.$3)],
       ),
     );
   }

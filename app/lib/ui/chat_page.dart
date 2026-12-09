@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:client_core/client_core.dart';
@@ -72,6 +73,8 @@ class _ChatPageState extends State<ChatPage> {
   late final AppState _st;
   final Map<String, String> _downloaded = {}; // fileId -> local path
   final Map<String, double> _progress = {};
+  Presence? _peer; // the other person of a direct chat: online, duty, quiet
+  Timer? _peerTimer;
 
   ChatEngine? get _engine => _st.engine;
 
@@ -83,12 +86,24 @@ class _ChatPageState extends State<ChatPage> {
     _focusedMessage = widget.initialMessage;
     _loadingFocus = _focusedMessage != null;
     _open();
+    _peerTimer = Timer.periodic(const Duration(minutes: 1), (_) => _loadPeer());
+  }
+
+  Future<void> _loadPeer() async {
+    final conv = _engine?.conversations[widget.conversationId];
+    final peer = conv?.peerId;
+    if (conv == null || conv.isGroup || peer == null) return;
+    try {
+      final p = (await _st.api.presence([peer]))[peer];
+      if (mounted) setState(() => _peer = p);
+    } catch (_) {}
   }
 
   Future<void> _open() async {
     try {
       await _engine?.open(widget.conversationId);
       if (_focusedMessage != null) await _engine?.reveal(_focusedMessage!);
+      unawaited(_loadPeer());
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -99,6 +114,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _engine?.close(widget.conversationId);
+    _peerTimer?.cancel();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -276,7 +292,7 @@ class _ChatPageState extends State<ChatPage> {
         ? '${typing.join(', ')} กำลังพิมพ์...'
         : conv.isGroup
             ? '${conv.memberCount} คน'
-            : (peerOnline ? 'ออนไลน์' : 'ออฟไลน์');
+            : [_peer?.text ?? (peerOnline ? 'ออนไลน์' : 'ออฟไลน์'), if (_peer?.quietText != null) _peer!.quietText!].join(' · ');
 
     return Scaffold(
       appBar: AppBar(
@@ -367,6 +383,14 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         const Divider(height: 1),
+        if (_peer?.quietText != null)
+          Container(
+            key: const Key('peer-quiet'),
+            width: double.infinity,
+            color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.5),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Text('${_peer!.quietText} · ข้อความจะส่งถึง แต่${conv.name}จะไม่ได้รับการแจ้งเตือน (รวมถึง DING และสายโทร)', style: const TextStyle(fontSize: 12.5)),
+          ),
         if(_replyTo!=null) ListTile(dense:true,leading:const Icon(Icons.reply),title:Text('ตอบกลับ ${_replyTo!.senderName}'),
           subtitle:Text(_replyTo!.body.startsWith('enc:v1:')?'🔒 ข้อความเข้ารหัส':(_replyTo!.file?.name??_replyTo!.body),maxLines:2,overflow:TextOverflow.ellipsis),
           trailing:IconButton(tooltip:'ยกเลิกตอบกลับ',onPressed:()=>setState(()=>_replyTo=null),icon:const Icon(Icons.close))),

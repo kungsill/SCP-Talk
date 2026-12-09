@@ -7,3 +7,4 @@ export 'src/engine.dart';
 export 'src/models.dart';
 export 'src/realtime.dart';
 export 'src/secret_chat.dart';
+export 'src/status.dart';

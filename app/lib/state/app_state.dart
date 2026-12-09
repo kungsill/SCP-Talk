@@ -192,6 +192,7 @@ class AppState extends ChangeNotifier {
     _engineSubs.add(e.changes.listen((_) => notifyListeners()));
     _engineSubs.add(e.incoming.listen(_onIncoming));
     _engineSubs.add(e.notifications.listen((n) {
+      if (e.quietNow) return; // "do not disturb" / "in a meeting": it waits in the list
       final target = n.data['conversationId'] != null ? 'conv:${n.data['conversationId']}' : (n.data['meetingId'] != null ? 'meeting:${n.data['meetingId']}' : 'notifications');
       notifier.show(n.title, n.body, channel: 'alerts', payload: target);
     }));
@@ -209,12 +210,22 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Does a new message get a notification from this app? Not while "do not
+  /// disturb" or "in a meeting" is on (DING included), not in a muted chat
+  /// (unless DING), not in the chat open on screen.
+  bool notifiesFor(Message m) {
+    final e = engine;
+    if (e == null || e.quietNow) return false;
+    final conv = e.conversations[m.conversationId];
+    if (conv?.muted == true && !m.ding) return false;
+    if (appInForeground && e.activeConversationId == m.conversationId && !m.ding) return false;
+    return true;
+  }
+
   void _onIncoming(Message m) {
     final e = engine;
-    if (e == null) return;
+    if (e == null || !notifiesFor(m)) return;
     final conv = e.conversations[m.conversationId];
-    if (conv?.muted == true && !m.ding) return;
-    if (appInForeground && e.activeConversationId == m.conversationId && !m.ding) return;
     final title = conv == null || !conv.isGroup ? m.senderName : '${conv.name} · ${m.senderName}';
     final body = m.body.startsWith('enc:v1:') ? '🔒 ข้อความเข้ารหัส' : switch (m.type) {
       'file' => '📎 ${m.file?.name ?? 'ไฟล์'}',

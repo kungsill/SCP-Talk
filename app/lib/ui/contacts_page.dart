@@ -39,6 +39,7 @@ class _ContactsPageState extends State<ContactsPage> {
   void _showProfile(Member m) {
     final st = context.read<AppState>();
     final self = m.userId == st.me?.id;
+    final presence = self ? null : st.api.presence([m.userId]).catchError((_) => <String, Presence>{}); // no status shown when it cannot be read
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
@@ -67,6 +68,18 @@ class _ContactsPageState extends State<ContactsPage> {
               Text(m.displayName, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
               if (m.title.isNotEmpty) Text(m.title, textAlign: TextAlign.center),
               if (m.departmentName != null) Text(m.departmentName!, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              if (presence != null)
+                FutureBuilder<Map<String, Presence>>(
+                  future: presence,
+                  builder: (_, snap) {
+                    final p = snap.data?[m.userId];
+                    if (p == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text([p.text, if (p.quietText != null) p.quietText!].join(' · '), key: const Key('profile-presence'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+                    );
+                  },
+                ),
               const SizedBox(height: 16),
               if (!self)
                 Row(children: [
